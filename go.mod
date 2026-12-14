@@ -4,25 +4,25 @@ go 1.27
 
 require (
 	github.com/luminyra/codec v0.3.0
-	github.com/luminyra/conf v0.2.0
-	github.com/luminyra/conf/consul v0.2.0
-	github.com/luminyra/disc v0.2.0
-	github.com/luminyra/disc/consul v0.2.0
+	github.com/luminyra/conf v0.3.0
+	github.com/luminyra/conf/consul v0.3.0
+	github.com/luminyra/disc v0.3.0
+	github.com/luminyra/disc/consul v0.3.0
 	github.com/luminyra/disc/k8s v0.1.0
-	github.com/luminyra/glot v0.0.0
+	github.com/luminyra/glot v0.1.0
 	github.com/luminyra/lane v0.1.0
 	github.com/luminyra/mint v0.1.0
-	github.com/luminyra/obs/telemetry v0.4.0
-	github.com/luminyra/resil v0.4.0
-	github.com/luminyra/seal v0.2.0
-	github.com/luminyra/sl v0.2.0
-	github.com/luminyra/srv v0.3.0
-	github.com/luminyra/trans v0.4.0
-	github.com/luminyra/trans/rest v0.2.1
-	github.com/luminyra/trans/rpc v0.3.0
+	github.com/luminyra/obs/telemetry v0.5.0
+	github.com/luminyra/resil v0.5.0
+	github.com/luminyra/seal v0.3.0
+	github.com/luminyra/sl v0.3.0
+	github.com/luminyra/srv v0.4.0
+	github.com/luminyra/trans v0.5.0
+	github.com/luminyra/trans/rest v0.3.0
+	github.com/luminyra/trans/rpc v0.4.0
 	github.com/luminyra/trans/sse v0.2.0
-	github.com/luminyra/trans/ws v0.3.0
-	github.com/luminyra/veto v0.2.0
+	github.com/luminyra/trans/ws v0.4.0
+	github.com/luminyra/veto v0.3.0
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0
 	go.opentelemetry.io/otel/trace v1.48.0
@@ -40,7 +40,7 @@ require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0 // indirect
 	github.com/luminyra/coll v0.1.2 // indirect
-	github.com/luminyra/conc v0.2.0 // indirect
+	github.com/luminyra/conc v0.3.0 // indirect
 	github.com/luminyra/errs v0.2.0 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
 	github.com/luminyra/obs v0.1.2 // indirect
@@ -54,16 +54,8 @@ require (
 	go.opentelemetry.io/otel/metric v1.48.0 // indirect
 	go.opentelemetry.io/otel/sdk/metric v1.48.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261202194610-22e8acf14972 // indirect
 )
-
-replace github.com/luminyra/disc/k8s v0.1.0 => ../disc/k8s
-
-replace github.com/luminyra/glot v0.0.0 => ../glot
-
-replace github.com/luminyra/lane v0.1.0 => ../lane
-
-replace github.com/luminyra/mint v0.1.0 => ../mint
