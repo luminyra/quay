@@ -1,3 +1,5 @@
+<img align="right" src="https://images.luminyra.dev/luminyra/github/quay/logo.webp?v=1" alt="A striped harbor lighthouse with a teal roof beside a wooden pier." width="96" height="96">
+
 # quay
 
 A gRPC-first API gateway assembled from the [Luminyra](https://github.com/luminyra) libraries. One binary and one YAML file give you:
@@ -10,11 +12,15 @@ A gRPC-first API gateway assembled from the [Luminyra](https://github.com/luminy
 - discovery by DNS, Consul or Kubernetes EndpointSlices;
 - hot reload, graceful shutdown, zero-downtime binary upgrade, metrics and tracing.
 
+<p align="center"><img src="https://images.luminyra.dev/luminyra/github/quay/cover.webp?v=1" alt="A lighthouse overlooks a teal tugboat moored at a wooden quay." width="640"></p>
+
 ## Status
 
 Pre-release. Some Luminyra libraries that quay uses (lane, mint, disc/k8s, and unreleased changes of others) have no published version yet, so quay builds only inside the Luminyra workspace: check out the libraries next to quay, with their `go.work`. The `replace` directives at the end of `go.mod` go away with the first releases, and `go install` works from then on.
 
 ## Quickstart
+
+<p align="center"><a href="https://images.luminyra.dev/luminyra/github/quay/demo.webp?v=1"><img src="https://images.luminyra.dev/luminyra/github/quay/demo.webp?v=1" alt="quay translates an HTTP GET request for /v1/echo/hello into a gRPC call to Echo.Say." width="760"></a></p>
 
 In two terminals, from the `quay` directory:
 
