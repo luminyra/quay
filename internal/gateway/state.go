@@ -13,6 +13,7 @@ import (
 	"github.com/luminyra/lane"
 	"github.com/luminyra/mint"
 	"github.com/luminyra/quay/internal/config"
+	"github.com/luminyra/resil"
 	"github.com/luminyra/trans"
 )
 
@@ -256,7 +257,7 @@ func Check(cfg *config.Config) error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
-	g := New(Options{Logger: slog.New(slog.DiscardHandler), Wait: -1})
+	g := New(Options{Logger: slog.New(slog.DiscardHandler), Wait: -1, Counters: resil.NewMemoryCounterStore()})
 	defer g.Close()
 	s, err := g.build(cfg, nil)
 	if err != nil {

@@ -22,5 +22,7 @@
   "lane/CONNECT_FAILED": "could not connect to the upstream",
   "lane/TLS_FAILED": "could not connect to the upstream securely",
   "lane/CONNECTION_FAILED": "the upstream connection failed",
-  "lane/INVALID_RESPONSE": "the upstream sent an invalid response"
+  "lane/INVALID_RESPONSE": "the upstream sent an invalid response",
+  "quay/RATE_LIMITED": "too many requests",
+  "quay/CIRCUIT_OPEN": "the upstream is failing; retry later"
 }

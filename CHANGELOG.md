@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Rate limits shared between replicas, with `shared: true` and a NATS
+  `shared_store`.
+- `circuit_breaker` and `cache` plugins.
+- `split_by` keeps a user on one share of a weighted split.
+
 ### Changed
 
 - Transcoded calls reach the proxy directly, without an internal HTTP/2

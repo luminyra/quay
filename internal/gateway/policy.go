@@ -1,6 +1,12 @@
 package gateway
 
 import (
+	"cmp"
+	"errors"
+	"log/slog"
+	"net/http"
+	"time"
+
 	"github.com/luminyra/quay/internal/config"
 	"github.com/luminyra/resil"
 	"github.com/luminyra/trans"
@@ -16,6 +22,10 @@ type policy struct {
 
 // policies are applied in this order: a request meets the first one first.
 //
+// The cache and the breaker come last, next to the upstream: every request
+// that they see is admitted, and what the cache answers says nothing about the
+// upstream.
+//
 // Preflight requests need no credentials, so CORS comes before authentication,
 // and limits by address also bound attempts to guess credentials. Limits by
 // subject need to know it, so they come after.
@@ -26,6 +36,8 @@ var policies = []policy{
 	{"rate_limit.per_ip", ipLimitPolicy},
 	{"auth", authPolicy},
 	{"rate_limit.per_subject", subjectLimitPolicy},
+	{"cache", cachePolicy},
+	{"circuit_breaker", breakerPolicy},
 }
 
 // routeBuild is a route that is being built into the state s.
@@ -73,10 +85,13 @@ func concurrencyPolicy(_ *Gateway, b *routeBuild) (trans.Middleware, error) {
 	return trans.Bulkhead(v), nil
 }
 
-func globalLimitPolicy(_ *Gateway, b *routeBuild) (trans.Middleware, error) {
+func globalLimitPolicy(g *Gateway, b *routeBuild) (trans.Middleware, error) {
 	rl := b.route.Plugins.RateLimit
 	if rl == nil || rl.Global == nil {
 		return nil, nil
+	}
+	if rl.Global.Shared {
+		return g.sharedLimit(b, "rate_limit.global", rl.Global, func(*http.Request) string { return "*" })
 	}
 	v, err := shared(b, "rate_limit.global", *rl.Global, func() (*resil.Limiter, error) {
 		return resil.NewLimiter(rl.Global.Resil())
@@ -104,6 +119,9 @@ func ipLimitPolicy(g *Gateway, b *routeBuild) (trans.Middleware, error) {
 	if rl == nil || rl.PerIP == nil {
 		return nil, nil
 	}
+	if rl.PerIP.Shared {
+		return g.sharedLimit(b, "rate_limit.per_ip", rl.PerIP, g.ipKey)
+	}
 	v, err := keyedLimiter(b, "rate_limit.per_ip", rl.PerIP)
 	if err != nil {
 		return nil, err
@@ -119,14 +137,48 @@ func authPolicy(_ *Gateway, b *routeBuild) (trans.Middleware, error) {
 	return authenticate(b.providers, a.Scopes), nil
 }
 
-func subjectLimitPolicy(_ *Gateway, b *routeBuild) (trans.Middleware, error) {
+func subjectLimitPolicy(g *Gateway, b *routeBuild) (trans.Middleware, error) {
 	rl := b.route.Plugins.RateLimit
 	if rl == nil || rl.PerSubject == nil {
 		return nil, nil
+	}
+	if rl.PerSubject.Shared {
+		return g.sharedLimit(b, "rate_limit.per_subject", rl.PerSubject, subjectKey)
 	}
 	v, err := keyedLimiter(b, "rate_limit.per_subject", rl.PerSubject)
 	if err != nil {
 		return nil, err
 	}
 	return trans.LimitKeyed(v, subjectKey), nil
+}
+
+// sharedLimit limits across replicas. While the store is unreachable, each
+// replica enforces the whole limit for itself.
+func (g *Gateway) sharedLimit(b *routeBuild, policy string, l *config.Limit, key func(*http.Request) string) (trans.Middleware, error) {
+	if g.opts.Counters == nil {
+		return nil, errors.New("no shared store: shared_store takes effect at the next start")
+	}
+	v, err := shared(b, policy, *l, func() (*resil.SharedLimiter, error) {
+		// The name keys the counters: replicas with the same rule share
+		// them, and a changed rule starts afresh.
+		name := b.route.Name + "/" + policy + "/" + fingerprint(*l)
+		return resil.NewSharedLimiter(g.opts.Counters, name, resil.SharedLimiterConfig{
+			Limit: int(l.Rate), Window: cmp.Or(l.Per, time.Second),
+			OnStoreError: func(err error) {
+				g.logger.Warn("quay: shared store", slog.String("route", b.route.Name), slog.Any("error", err))
+			},
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if k := key(r); k != "" && !v.Allow(r.Context(), k) {
+				reject(w, r, http.StatusTooManyRequests, trans.ResourceExhausted, msgRateLimited)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}, nil
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"net"
 	"net/netip"
 	"os"
@@ -107,6 +108,7 @@ func (c *Config) Validate() error {
 	providers := c.validateProviders(p)
 	clusters := c.validateClusters(p)
 	c.validateRoutes(p, providers, clusters)
+	c.validateShared(p)
 	if len(p.list) == 0 {
 		return nil
 	}
@@ -422,7 +424,11 @@ func validatePlugins(p *problems, f string, pl Plugins, providers map[string]str
 			if l.limit == nil {
 				continue
 			}
-			p.check(f+".rate_limit."+l.key, l.limit.Resil().Validate())
+			if !l.limit.Shared {
+				p.check(f+".rate_limit."+l.key, l.limit.Resil().Validate())
+			} else {
+				validateSharedLimit(p, f+".rate_limit."+l.key, l.limit)
+			}
 			if l.limit.MaxKeys < 0 {
 				p.add(f+".rate_limit."+l.key+".max_keys", "must not be negative")
 			}
@@ -431,11 +437,80 @@ func validatePlugins(p *problems, f string, pl Plugins, providers map[string]str
 			p.add(f+".rate_limit.per_subject", "needs authentication; the route is public")
 		}
 	}
+	if b := pl.CircuitBreaker; b != nil {
+		p.check(f+".circuit_breaker", b.Resil().Validate())
+	}
+	if c := pl.Cache; c != nil {
+		if c.TTL <= 0 {
+			p.add(f+".cache.ttl", "is required")
+		}
+		if c.MaxBytes < 0 || c.MaxBodyBytes < 0 {
+			p.add(f+".cache", "max_bytes and max_body_bytes must not be negative")
+		}
+		for i, h := range c.Vary {
+			if !isToken(h) {
+				p.add(at(f+".cache.vary", i), "must be a header name")
+			}
+		}
+	}
 	if pl.CORS != nil {
 		if len(pl.CORS.AllowedOrigins) == 0 {
 			p.add(f+".cors.allowed_origins", "is required")
 		}
 		p.check(f+".cors", pl.CORS.Trans().Validate())
+	}
+}
+
+func validateSharedLimit(p *problems, f string, l *Limit) {
+	if l.Rate < 1 || l.Rate != math.Trunc(l.Rate) || l.Rate > math.MaxInt32 {
+		p.add(f+".rate", "must be a whole number of at least 1 for a shared limit")
+	}
+	if l.Per != 0 && l.Per < time.Millisecond {
+		p.add(f+".per", "must be at least 1ms")
+	}
+	if l.Burst != 0 || l.MaxWait != 0 {
+		p.add(f, "a shared limit has no burst or max_wait")
+	}
+}
+
+// validateShared checks that shared limits have a store that keeps their
+// windows.
+func (c *Config) validateShared(p *problems) {
+	longest := DefaultMaxWindow
+	if s := c.SharedStore; s != nil {
+		if s.NATS == nil || s.NATS.URL == "" {
+			p.add("shared_store.nats.url", "is required")
+		}
+		if n := s.NATS; n != nil {
+			p.nonNegative("shared_store.nats.max_window", n.MaxWindow)
+			if n.Replicas < 0 {
+				p.add("shared_store.nats.replicas", "must not be negative")
+			}
+			if n.MaxWindow > 0 {
+				longest = n.MaxWindow
+			}
+		}
+	}
+	for i, r := range c.Routes {
+		rl := r.Plugins.RateLimit
+		if rl == nil {
+			continue
+		}
+		for _, l := range []struct {
+			key   string
+			limit *Limit
+		}{{"global", rl.Global}, {"per_ip", rl.PerIP}, {"per_subject", rl.PerSubject}} {
+			if l.limit == nil || !l.limit.Shared {
+				continue
+			}
+			f := at("routes", i) + ".plugins.rate_limit." + l.key
+			if c.SharedStore == nil {
+				p.add(f+".shared", "needs shared_store")
+			}
+			if l.limit.Per > longest {
+				p.add(f+".per", "is longer than shared_store.nats.max_window")
+			}
+		}
 	}
 }
 
@@ -493,5 +568,13 @@ func (c *CORS) Trans() trans.CORSConfig {
 	return trans.CORSConfig{
 		AllowedOrigins: c.AllowedOrigins, AllowedMethods: c.AllowedMethods, AllowedHeaders: c.AllowedHeaders,
 		ExposedHeaders: c.ExposedHeaders, AllowCredentials: c.AllowCredentials, MaxAge: c.MaxAge,
+	}
+}
+
+// Resil returns the breaker's settings for resil.
+func (b *Breaker) Resil() resil.BreakerConfig {
+	return resil.BreakerConfig{
+		Failures: b.Failures, FailureRate: b.FailureRate, Window: b.Window,
+		MinRequests: b.MinRequests, Cooldown: b.Cooldown,
 	}
 }

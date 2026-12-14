@@ -47,7 +47,10 @@ type Options struct {
 	Trace     bool
 	// Shedder, when set, rejects requests while the process is overloaded.
 	Shedder *resil.Shedder
-	Logger  *slog.Logger
+	// Counters holds the counters of shared rate limits, and is required by a
+	// configuration that has any.
+	Counters resil.CounterStore
+	Logger   *slog.Logger
 	// Wait bounds how long Apply waits for endpoints and descriptors; zero
 	// means 2s, negative does not wait.
 	Wait time.Duration

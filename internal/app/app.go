@@ -137,6 +137,14 @@ func Run(ctx context.Context, args []string, o Options) (err error) {
 		defer shedder.Close()
 		opts.Shedder = shedder
 	}
+	if s := cfg.SharedStore; s != nil {
+		store, closeStore, err := counters(ctx, s, logger)
+		if err != nil {
+			return err
+		}
+		defer closeStore()
+		opts.Counters = store
+	}
 	a := &app{live: live, gw: gateway.New(opts), logger: logger}
 	defer a.gw.Close()
 	if err := a.apply(); err != nil {

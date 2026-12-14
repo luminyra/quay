@@ -22,5 +22,7 @@
   "lane/CONNECT_FAILED": "无法连接到上游服务",
   "lane/TLS_FAILED": "无法与上游服务建立安全连接",
   "lane/CONNECTION_FAILED": "与上游服务的连接中断",
-  "lane/INVALID_RESPONSE": "上游服务返回了无效响应"
+  "lane/INVALID_RESPONSE": "上游服务返回了无效响应",
+  "quay/RATE_LIMITED": "请求过于频繁",
+  "quay/CIRCUIT_OPEN": "上游服务异常，请稍后重试"
 }

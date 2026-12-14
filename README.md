@@ -7,7 +7,8 @@ A gRPC-first API gateway assembled from the [Luminyra](https://github.com/luminy
 - reverse proxying of gRPC, HTTP, WebSocket and Server-Sent Events with load balancing, health checks, outlier ejection and retries ([lane](https://github.com/luminyra/lane));
 - HTTP/JSON and gRPC-Web in front of gRPC services, from their `google.api.http` annotations, with no code generation;
 - JWT, API key, HMAC and mutual TLS authentication, with a verified identity passed to backends;
-- rate limits, concurrency caps and CORS per route;
+- rate limits (per replica or shared between them), concurrency caps, circuit breakers, response caching and CORS per route;
+- canary releases by weight, keeping each user on one version;
 - TLS termination with SNI and certificate reload, and mTLS to backends;
 - its own errors in the client's language, for HTTP and gRPC, by `Accept-Language`;
 - discovery by DNS, Consul or Kubernetes EndpointSlices;
@@ -88,6 +89,7 @@ Durations are written like `500ms`, `5s` or `2m`. Decoding is strict: an unknown
 | `load_shedding.cpu_threshold` | restart | above 0, at most 1: shed requests with 503 when the process runs short of CPU |
 | `i18n.default_language`, `i18n.directory` | yes | the language of quay's [error messages](#error-messages) |
 | `discovery` | restart | named sources of endpoints |
+| `shared_store` | restart | where the counters of shared rate limits live |
 | `auth.providers` | yes | named ways to authenticate |
 | `clusters` | yes | backends |
 | `routes` | yes | which requests go where, under which policies |
@@ -190,6 +192,7 @@ The keys are [lane](https://github.com/luminyra/lane)'s, plus `upstream_tls`.
 | `match` | `{hosts, path or prefix, methods, headers: [{name, value or prefix}]}`; `{param}` matches one segment |
 | `priority` | higher first; otherwise the [most specific route wins](https://github.com/luminyra/lane#route-precedence) |
 | `cluster` or `split` | `split: [{cluster, weight}]` divides traffic |
+| `split_by` | `{header}`, `{cookie}` or `{client_ip: true}`: requests that share the value stay on the same share |
 | `rewrite` | `{prefix, host, endpoint_host}` |
 | `request_headers`, `response_headers` | `{set, add, remove}`; `X-Quay-*` request headers cannot be set |
 | `timeout` | plain HTTP and transcoded unary calls |
@@ -201,7 +204,7 @@ The keys are [lane](https://github.com/luminyra/lane)'s, plus `upstream_tls`.
 
 ### plugins
 
-They run in this order: CORS, `max_concurrency`, `global`, `per_ip`, authentication, `per_subject`. So preflight requests need no credentials, and `per_ip` also limits attempts to guess them.
+They run in this order: CORS, `max_concurrency`, `global`, `per_ip`, authentication, `per_subject`, `cache`, `circuit_breaker`. So preflight requests need no credentials, and `per_ip` also limits attempts to guess them.
 
 ```yaml
 plugins:
@@ -214,6 +217,8 @@ plugins:
     per_ip:      {rate: 10, burst: 20}
     per_subject: {rate: 600, per: 1m, burst: 50, max_wait: 100ms, max_keys: 100000}
   max_concurrency: 200             # requests and streams in progress
+  circuit_breaker: {failure_rate: 0.5, window: 30s, min_requests: 20, cooldown: 10s}   # or failures: 5
+  cache: {ttl: 30s, vary: [X-Tenant], max_bytes: 67108864, max_body_bytes: 1048576}
   cors:
     allowed_origins: ["https://app.example.com"]
     allowed_methods: [GET, POST]
@@ -225,7 +230,36 @@ plugins:
 
 A rejection is 401, 403 or 429 (503 when credentials cannot be checked) as `application/problem+json`, and a gRPC status for gRPC and gRPC-Web callers. A rejected request never reaches the backend. A route that limits `match.methods` must include `OPTIONS` for preflight requests to reach CORS.
 
-`per_ip` counts IPv6 clients by /64. Limits are per quay process: with N replicas a client can get N times the rate.
+`per_ip` counts IPv6 clients by /64.
+
+### Shared limits
+
+A limit is counted by each quay process on its own, so with N replicas a client can get N times the rate. With `shared: true` the replicas count together, in NATS JetStream (2.12 or later):
+
+```yaml
+shared_store:
+  nats: {url: "nats://nats:4222"}   # also stream, replicas, memory, max_window (1h)
+routes:
+  - name: api
+    cluster: api
+    plugins:
+      auth: {providers: [users]}
+      rate_limit: {per_subject: {rate: 600, per: 1m, shared: true}}
+```
+
+A shared limit admits at most `rate` requests, a whole number, in any window of `per`; it has no `burst` or `max_wait`. Each admitted request costs a round trip to the store. While the store is unreachable every replica enforces the whole limit on its own.
+
+### Circuit breaker
+
+A route's breaker opens when its upstream keeps failing: a 500, 502, 503 or 504, or a gRPC status `UNKNOWN`, `DEADLINE_EXCEEDED`, `INTERNAL`, `UNAVAILABLE` or `DATA_LOSS`. While open, requests get 503 without reaching the upstream; after `cooldown` one probe decides. It counts for each quay process on its own. Outlier ejection, on the [cluster](#clusters), removes single bad endpoints; the breaker stops a route whose whole upstream is failing.
+
+### Response cache
+
+`cache` answers repeated `GET` requests from memory, marked `X-Quay-Cache: hit`. The key is the host, path, query, `Accept`, `Accept-Encoding`, `Accept-Language`, the headers in `vary` and, on authenticated routes, the caller's identity, so callers never share each other's entries.
+
+A request is not served from the cache when it has a `Cookie`, a range or a condition, asks `no-cache`, or carries `Authorization` to a public route. A response is stored only if it is a 200 without `Set-Cookie` or trailers, is not `private`, `no-store` or `no-cache`, is not an event stream, is no larger than `max_body_bytes`, and varies only on headers in the key. A shorter `max-age` or `s-maxage` wins over `ttl`.
+
+On a public route, a backend that answers differently by any other request header must get it listed in `vary` or send `Cache-Control: private`. A change to the route empties its cache; there is no other purge.
 
 ## Identity headers
 

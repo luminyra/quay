@@ -33,6 +33,7 @@ type Config struct {
 	LoadShedding   *LoadShedding         `yaml:"load_shedding" reload:"restart"`
 	Discovery      map[string]Discoverer `yaml:"discovery" reload:"restart"`
 	I18n           I18n                  `yaml:"i18n" env:"I18N"`
+	SharedStore    *SharedStore          `yaml:"shared_store" reload:"restart"`
 	Auth           Auth                  `yaml:"auth"`
 	Clusters       []Cluster             `yaml:"clusters"`
 	Routes         []Route               `yaml:"routes"`
@@ -48,6 +49,30 @@ type I18n struct {
 	// override and add to the built-in ones.
 	Directory string `yaml:"directory" env:"DIRECTORY"`
 }
+
+// SharedStore is where the counters of shared rate limits live, so that the
+// replicas of a gateway enforce one limit between them.
+type SharedStore struct {
+	NATS *NATSStore `yaml:"nats"`
+}
+
+// NATSStore keeps counters in a NATS JetStream counter stream (NATS 2.12 or
+// later).
+type NATSStore struct {
+	URL string `yaml:"url"`
+	// Stream names the counter stream; the default is resil_counters.
+	Stream   string `yaml:"stream"`
+	Replicas int    `yaml:"replicas"`
+	// Memory keeps counters in the server's memory, so that its restart
+	// starts every limit afresh.
+	Memory bool `yaml:"memory"`
+	// MaxWindow bounds the per of shared limits; the default is 1h.
+	MaxWindow time.Duration `yaml:"max_window"`
+}
+
+// DefaultMaxWindow bounds the per of shared limits unless max_window says
+// otherwise.
+const DefaultMaxWindow = time.Hour
 
 // Listener is one public address.
 type Listener struct {
@@ -255,6 +280,36 @@ type Plugins struct {
 	RateLimit      *RateLimit `yaml:"rate_limit"`
 	CORS           *CORS      `yaml:"cors"`
 	MaxConcurrency int        `yaml:"max_concurrency"`
+	CircuitBreaker *Breaker   `yaml:"circuit_breaker"`
+	Cache          *Cache     `yaml:"cache"`
+}
+
+// Breaker stops sending requests to a route's upstream while it fails.
+type Breaker struct {
+	// Failures opens the breaker after that many failures in a row; the
+	// default is 5 unless FailureRate is set.
+	Failures int `yaml:"failures"`
+	// FailureRate opens it when that share of the requests of Window failed,
+	// once there were MinRequests.
+	FailureRate float64       `yaml:"failure_rate"`
+	Window      time.Duration `yaml:"window"`
+	MinRequests int           `yaml:"min_requests"`
+	// Cooldown is how long it stays open before a probe.
+	Cooldown time.Duration `yaml:"cooldown"`
+}
+
+// Cache answers repeated GET requests of a route from memory.
+type Cache struct {
+	// TTL is how long a response is served; a shorter max-age of the
+	// response wins.
+	TTL time.Duration `yaml:"ttl"`
+	// MaxBytes bounds the memory of the route's cache; the default is 64 MiB.
+	MaxBytes int64 `yaml:"max_bytes"`
+	// MaxBodyBytes is the largest response that is kept; the default is 1 MiB.
+	MaxBodyBytes int64 `yaml:"max_body_bytes"`
+	// Vary names further request headers that responses depend on, besides
+	// Accept, Accept-Encoding and Accept-Language.
+	Vary []string `yaml:"vary"`
 }
 
 // RouteAuth says who may use a route: everyone, or a caller that one of the
@@ -282,6 +337,9 @@ type Limit struct {
 	// MaxKeys bounds the callers tracked by per_ip and per_subject; the
 	// default is 100000.
 	MaxKeys int `yaml:"max_keys"`
+	// Shared counts the limit across every replica, in the shared_store: at
+	// most rate requests in any window of per, without burst or max_wait.
+	Shared bool `yaml:"shared"`
 }
 
 // CORS is the cross-origin policy of a route.

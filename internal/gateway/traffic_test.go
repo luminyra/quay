@@ -1,0 +1,272 @@
+package gateway_test
+
+import (
+	"encoding/hex"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/luminyra/quay/internal/gateway"
+	"github.com/luminyra/resil"
+	"github.com/luminyra/seal"
+)
+
+func apply(t *testing.T, opts gateway.Options, doc string) *gateway.Gateway {
+	t.Helper()
+	if opts.Logger == nil {
+		opts.Logger = quiet()
+	}
+	g := gateway.New(opts)
+	t.Cleanup(func() { _ = g.Close() })
+	if err := g.Apply(decode(t, doc)); err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+// counting serves a numbered body, shaped by the query.
+func counting(t *testing.T) (string, *atomic.Int64) {
+	t.Helper()
+	n := new(atomic.Int64)
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		for _, name := range []string{"Cache-Control", "Set-Cookie", "Vary", "Content-Type"} {
+			if v := q.Get(name); v != "" {
+				w.Header().Set(name, v)
+			}
+		}
+		call := n.Add(1)
+		if code, _ := strconv.Atoi(q.Get("code")); code != 0 {
+			w.WriteHeader(code)
+		}
+		_, _ = io.WriteString(w, strconv.FormatInt(call, 10)+strings.Repeat(".", len(q.Get("pad"))))
+	}))
+	t.Cleanup(s.Close)
+	return s.Listener.Addr().String(), n
+}
+
+func TestResponseCache(t *testing.T) {
+	addr, _ := counting(t)
+	alice, aliceRecord, err := seal.GenerateAPIKey("k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, bobRecord, _ := seal.GenerateAPIKey("k")
+	key := func(r seal.APIKey, subject string) string {
+		return `{id: "` + r.ID + `", sha256: "` + hex.EncodeToString(r.Hash[:]) + `", subject: ` + subject + `}`
+	}
+	g := apply(t, gateway.Options{}, `
+auth: {providers: [{name: keys, api_key: {prefix: k, keys: [`+key(aliceRecord, "alice")+`, `+key(bobRecord, "bob")+`]}}]}
+clusters: [{name: web, endpoints: [{address: "`+addr+`"}]}]
+routes:
+  - name: open
+    match: {prefix: /open}
+    cluster: web
+    plugins:
+      auth: {public: true}
+      cache: {ttl: 1m, max_body_bytes: 16, vary: [x-tenant]}
+      cors: {allowed_origins: ["https://a.test", "https://b.test"]}
+  - name: own
+    match: {prefix: /own}
+    cluster: web
+    plugins: {auth: {providers: [keys]}, cache: {ttl: 1m}}
+`)
+	body := func(target string, header ...string) string {
+		t.Helper()
+		return serve(g, "GET", target, header...).Body.String()
+	}
+	same := func(target string, header ...string) bool {
+		t.Helper()
+		return body(target, header...) == body(target, header...)
+	}
+
+	for name, target := range map[string]string{
+		"plain":            "/open/a",
+		"max-age":          "/open/b?Cache-Control=max-age%3D60",
+		"s-maxage wins":    "/open/c?Cache-Control=max-age%3D0,s-maxage%3D60",
+		"vary in the key":  "/open/d?Vary=Accept-Encoding",
+		"the largest body": "/open/e?pad=" + strings.Repeat("x", 15),
+	} {
+		if !same(target) {
+			t.Errorf("%s: not cached", name)
+		}
+	}
+	for name, target := range map[string]string{
+		"private":      "/open/f?Cache-Control=private",
+		"no-store":     "/open/g?Cache-Control=no-store",
+		"expired":      "/open/h?Cache-Control=max-age%3D0",
+		"cookie":       "/open/i?Set-Cookie=a%3Db",
+		"error":        "/open/j?code=500",
+		"not found":    "/open/k?code=404",
+		"unknown vary": "/open/l?Vary=X-Other",
+		"vary all":     "/open/m?Vary=*",
+		"event stream": "/open/n?Content-Type=text/event-stream",
+		"too large":    "/open/o?pad=" + strings.Repeat("x", 17),
+		"bad max-age":  "/open/p?Cache-Control=max-age%3Dsoon",
+	} {
+		if same(target) {
+			t.Errorf("%s: cached", name)
+		}
+	}
+	for name, header := range map[string][]string{
+		"cookie":        {"Cookie", "session=1"},
+		"authorization": {"Authorization", "Bearer x"},
+		"no-cache":      {"Cache-Control", "no-cache"},
+		"range":         {"Range", "bytes=0-1"},
+		"conditional":   {"If-None-Match", `"x"`},
+	} {
+		if same("/open/q", header...) {
+			t.Errorf("request with %s: served from the cache", name)
+		}
+	}
+
+	if body("/open/v", "X-Tenant", "1") == body("/open/v", "X-Tenant", "2") {
+		t.Error("a header listed in vary is not part of the key")
+	}
+	if body("/open/w?x=1") == body("/open/w?x=2") {
+		t.Error("the query is not part of the key")
+	}
+
+	a, b := body("/own/x", "X-API-Key", alice), body("/own/x", "X-API-Key", bob)
+	if a == b {
+		t.Error("two subjects share an entry")
+	}
+	if body("/own/x", "X-API-Key", alice) != a {
+		t.Error("an authenticated response was not cached")
+	}
+	if w := serve(g, "GET", "/own/x"); w.Code != http.StatusUnauthorized {
+		t.Errorf("a cached response bypassed authentication: %d", w.Code)
+	}
+
+	// A hit keeps the CORS headers of its own request.
+	first := serve(g, "GET", "/open/cors", "Origin", "https://a.test")
+	hit := serve(g, "GET", "/open/cors", "Origin", "https://b.test")
+	if hit.Header().Get("X-Quay-Cache") != "hit" || hit.Body.String() != first.Body.String() || hit.Header().Get("Age") == "" {
+		t.Fatalf("not a hit: %v %q", hit.Header(), hit.Body)
+	}
+	if got := hit.Header().Values("Access-Control-Allow-Origin"); len(got) != 1 || got[0] != "https://b.test" {
+		t.Errorf("Access-Control-Allow-Origin = %q", got)
+	}
+}
+
+func TestCircuitBreaker(t *testing.T) {
+	addr, calls := counting(t)
+	g := apply(t, gateway.Options{}, `
+clusters: [{name: web, endpoints: [{address: "`+addr+`"}]}]
+routes:
+  - name: web
+    cluster: web
+    plugins:
+      auth: {public: true}
+      circuit_breaker: {failures: 3, cooldown: 1h}
+`)
+	for range 5 {
+		serve(g, "GET", "/?code=404") // the caller's mistake
+	}
+	for range 3 {
+		if w := serve(g, "GET", "/?code=503"); w.Code != 503 {
+			t.Fatal(w.Code)
+		}
+	}
+	before := calls.Load()
+	w := serve(g, "GET", "/", "Accept-Language", "zh-CN")
+	if w.Code != 503 || !strings.Contains(w.Body.String(), "上游服务异常") || calls.Load() != before {
+		t.Errorf("open breaker: %d %s, %d calls", w.Code, w.Body, calls.Load()-before)
+	}
+}
+
+func TestSharedGlobalAndSubjectLimits(t *testing.T) {
+	addr, _ := counting(t)
+	key, record, err := seal.GenerateAPIKey("k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := apply(t, gateway.Options{Counters: resil.NewMemoryCounterStore()}, `
+shared_store: {nats: {url: "nats://unused:4222"}}
+auth: {providers: [{name: keys, api_key: {prefix: k, keys: [{id: "`+record.ID+`", sha256: "`+hex.EncodeToString(record.Hash[:])+`", subject: s}]}}]}
+clusters: [{name: web, endpoints: [{address: "`+addr+`"}]}]
+routes:
+  - name: all
+    match: {prefix: /all}
+    cluster: web
+    plugins: {auth: {public: true}, rate_limit: {global: {rate: 1, per: 1h, shared: true}}}
+  - name: own
+    match: {prefix: /own}
+    cluster: web
+    plugins: {auth: {providers: [keys]}, rate_limit: {per_subject: {rate: 1, per: 1h, shared: true}}}
+`)
+	for _, path := range []string{"/all", "/own"} {
+		first := serve(g, "GET", path, "X-API-Key", key).Code
+		second := serve(g, "GET", path, "X-API-Key", key).Code
+		if first != 200 || second != 429 {
+			t.Errorf("%s: %d then %d", path, first, second)
+		}
+	}
+}
+
+// Two gateways with one store enforce one limit between them.
+func TestSharedLimit(t *testing.T) {
+	addr, _ := counting(t)
+	doc := `
+shared_store: {nats: {url: "nats://unused:4222"}}
+clusters: [{name: web, endpoints: [{address: "` + addr + `"}]}]
+routes:
+  - name: web
+    cluster: web
+    plugins:
+      auth: {public: true}
+      rate_limit: {per_ip: {rate: 4, per: 1h, shared: true}}
+`
+	store := resil.NewMemoryCounterStore()
+	a := apply(t, gateway.Options{Counters: store}, doc)
+	b := apply(t, gateway.Options{Counters: store}, doc)
+	var codes []int
+	for i := range 6 {
+		codes = append(codes, serve([]http.Handler{a, b}[i%2], "GET", "/").Code)
+	}
+	want := []int{200, 200, 200, 200, 429, 429}
+	for i := range want {
+		if codes[i] != want[i] {
+			t.Fatalf("codes = %v", codes)
+		}
+	}
+
+	g := gateway.New(gateway.Options{Logger: quiet()})
+	defer g.Close()
+	if err := g.Apply(decode(t, doc)); err == nil {
+		t.Error("a shared limit was accepted without a store")
+	}
+}
+
+func TestSharedLimitValidation(t *testing.T) {
+	route := func(store, limit string) string {
+		return store + `
+clusters: [{name: web, endpoints: [{address: "127.0.0.1:1"}]}]
+routes:
+  - name: web
+    cluster: web
+    plugins: {auth: {public: true}, rate_limit: {global: ` + limit + `}}
+`
+	}
+	const store = `shared_store: {nats: {url: "nats://x:4222"}}`
+	for name, doc := range map[string]string{
+		"no store":   route("", "{rate: 1, shared: true}"),
+		"fraction":   route(store, "{rate: 1.5, shared: true}"),
+		"burst":      route(store, "{rate: 1, burst: 2, shared: true}"),
+		"long per":   route(store, "{rate: 1, per: 2h, shared: true}"),
+		"short per":  route(store, "{rate: 1, per: 1us, shared: true}"),
+		"no url":     route("shared_store: {nats: {}}", "{rate: 1, shared: true}"),
+		"no backend": route("shared_store: {}", "{rate: 1, shared: true}"),
+	} {
+		if err := decode(t, doc).Validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if err := decode(t, route(store, "{rate: 5, shared: true}")).Validate(); err != nil {
+		t.Error(err)
+	}
+}

@@ -27,6 +27,8 @@ var locales embed.FS
 type message struct{ key, text string }
 
 var (
+	msgRateLimited     = newMessage("quay/RATE_LIMITED", "too many requests")
+	msgCircuitOpen     = newMessage("quay/CIRCUIT_OPEN", "the upstream is failing; retry later")
 	msgOverloaded      = newMessage("quay/OVERLOADED", "the gateway is overloaded")
 	msgNoRoute         = newMessage("quay/NO_ROUTE", "no route matches the request")
 	msgMethodNotServed = newMessage("quay/METHOD_NOT_SERVED", "the route does not serve this gRPC method")

@@ -1,0 +1,49 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/luminyra/quay/internal/config"
+	"github.com/luminyra/resil"
+	resilnats "github.com/luminyra/resil/nats"
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+)
+
+// counters connects to the shared store. The caller closes it with the
+// returned function.
+func counters(ctx context.Context, s *config.SharedStore, logger *slog.Logger) (resil.CounterStore, func(), error) {
+	n := s.NATS
+	// Reconnecting never gives up: limits fall back to each replica's own
+	// meanwhile.
+	nc, err := nats.Connect(n.URL, nats.Name("quay"), nats.MaxReconnects(-1),
+		nats.DisconnectErrHandler(func(_ *nats.Conn, err error) {
+			if err != nil { // nil when quay itself closes
+				logger.Warn("shared store disconnected", slog.Any("error", err))
+			}
+		}))
+	if err != nil {
+		return nil, nil, fmt.Errorf("shared_store.nats: %w", err)
+	}
+	js, err := jetstream.New(nc)
+	if err == nil {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		var store *resilnats.CounterStore
+		window := n.MaxWindow
+		if window == 0 {
+			window = config.DefaultMaxWindow
+		}
+		store, err = resilnats.NewCounterStore(ctx, resilnats.CounterConfig{
+			JetStream: js, Stream: n.Stream, Replicas: n.Replicas, Memory: n.Memory, MaxWindow: window,
+		})
+		if err == nil {
+			return store, nc.Close, nil
+		}
+	}
+	nc.Close()
+	return nil, nil, fmt.Errorf("shared_store.nats: %w", err)
+}
