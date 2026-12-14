@@ -12,13 +12,13 @@ import (
 
 var errUpstreamFailed = errors.New("quay: the upstream failed")
 
-func breakerPolicy(_ *Gateway, b *routeBuild) (trans.Middleware, error) {
+func breakerPolicy(g *Gateway, b *routeBuild) (trans.Middleware, error) {
 	cfg := b.route.Plugins.CircuitBreaker
 	if cfg == nil {
 		return nil, nil
 	}
 	breaker, err := shared(b, "circuit_breaker", *cfg, func() (*resil.Breaker, error) {
-		return resil.NewBreaker(cfg.Resil())
+		return resil.NewBreaker(g.breakerConfig(b.route.Name, cfg.Resil()))
 	})
 	if err != nil {
 		return nil, err

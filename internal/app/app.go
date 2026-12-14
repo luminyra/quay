@@ -25,6 +25,7 @@ import (
 	"github.com/luminyra/disc"
 	discconsul "github.com/luminyra/disc/consul"
 	"github.com/luminyra/disc/k8s"
+	"github.com/luminyra/obs/otelresil"
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/quay/internal/config"
 	"github.com/luminyra/quay/internal/gateway"
@@ -119,6 +120,10 @@ func Run(ctx context.Context, args []string, o Options) (err error) {
 			logger.Warn("telemetry not flushed", slog.Any("error", err))
 		}
 	}()
+	// With telemetry.otlp_logs, records also go to the collector. The
+	// error logger above stays as it was, so failed exports are not exported.
+	logger = slog.New(ins.LogHandler(logger.Handler()))
+	slog.SetDefault(logger)
 
 	discoverers, err := Discoverers(cfg.Discovery, logger)
 	if err != nil {
@@ -134,7 +139,7 @@ func Run(ctx context.Context, args []string, o Options) (err error) {
 		Telemetry: ins, Trace: tc.Endpoint != "", Logger: logger,
 	}
 	if s := cfg.LoadShedding; s != nil {
-		shedder, err := resil.NewShedder(resil.ShedderConfig{Threshold: s.CPUThreshold})
+		shedder, err := otelresil.New(ins).NewShedder("load_shedding", resil.ShedderConfig{Threshold: s.CPUThreshold})
 		if err != nil {
 			return srv.UsageError(err)
 		}

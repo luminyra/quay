@@ -22,6 +22,7 @@ import (
 
 	"github.com/luminyra/disc"
 	"github.com/luminyra/lane"
+	"github.com/luminyra/obs/otelresil"
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/quay/internal/config"
 	"github.com/luminyra/resil"
@@ -67,6 +68,7 @@ type Gateway struct {
 	// authClient asks external authorization services.
 	authClient *http.Client
 	metrics    *metrics
+	resil      *otelresil.Metrics // nil without Telemetry
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -90,6 +92,7 @@ func New(opts Options) *Gateway {
 	g.authClient = newAuthClient()
 	if opts.Telemetry != nil {
 		g.metrics = newMetrics(opts.Telemetry.ProxyMetrics())
+		g.observeLibraries()
 		if opts.Trace {
 			g.tracer = opts.Telemetry.TracerProvider().Tracer("github.com/luminyra/quay")
 		}
