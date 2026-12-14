@@ -521,6 +521,15 @@ End to end on the same machine: a closed-loop Go load generator (8 gRPC connecti
 
 The cost against a direct call is that of proxying HTTP/2 with `net/http`; the load generator, the gateway and the backend also share the cores.
 
+The HTTP/JSON row above predates the removal of the internal connection that transcoded calls used to cross. Before and after that change, in a Linux VM on the same machine, with the backend, quay (`GOMAXPROCS=4`) and the load generator pinned to separate cores, medians of 3 runs of 6 s:
+
+| Transcoded request | before | after |
+| --- | ---: | ---: |
+| 64 callers | 15,000 req/s, p99 13 ms | 23,000 req/s, p99 10 ms |
+| 256 callers | 24,000 req/s, p99 23 ms | 40,000 req/s, p99 16 ms |
+
+Runs vary by a quarter at 256 callers. Passed-through gRPC, whose path did not change, showed no difference.
+
 ## Development
 
 `make check` runs formatting, module, vet, race and coverage checks (at least 92%); `make help` lists the targets. Tests start real gRPC backends from `internal/testbackend`.

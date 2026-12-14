@@ -237,6 +237,41 @@ func TestMaxRecv(t *testing.T) {
 	}
 }
 
+// Unary calls made through a stream report the same outcomes as Invoke.
+func TestUnaryStream(t *testing.T) {
+	for method, want := range map[string]codes.Code{"/t.T/Echo": codes.OK, "/t.T/Fail": codes.FailedPrecondition} {
+		s, err := conn(t).NewStream(t.Context(), &grpc.StreamDesc{}, method)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Context().Err() != nil {
+			t.Fatal(s.Context().Err())
+		}
+		if err := s.SendMsg(wrapperspb.String("x")); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SendMsg(&msg{}); status.Code(err) != codes.Internal {
+			t.Errorf("a second message: %v", err)
+		}
+		if err := s.CloseSend(); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RecvMsg(&msg{}); status.Code(err) != want {
+			t.Errorf("%s: %v", method, err)
+		}
+		header, err := s.Header()
+		if err != nil || want == codes.OK && header == nil {
+			t.Errorf("%s: header %v, %v", method, header, err)
+		}
+	}
+	if err := conn(t).Invoke(t.Context(), "/t.T/Echo", "not a message", &msg{}); status.Code(err) != codes.Internal {
+		t.Errorf("a request that cannot be encoded: %v", err)
+	}
+	if err := conn(t).Invoke(t.Context(), "/t.T/Echo", &msg{}, "not a message"); status.Code(err) != codes.Internal {
+		t.Errorf("a reply that cannot be decoded: %v", err)
+	}
+}
+
 func TestBrokenHandlers(t *testing.T) {
 	for name, c := range map[string]struct {
 		handler http.HandlerFunc
