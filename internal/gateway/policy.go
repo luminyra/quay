@@ -36,6 +36,7 @@ var policies = []policy{
 	{"rate_limit.per_ip", ipLimitPolicy},
 	{"auth", authPolicy},
 	{"rate_limit.per_subject", subjectLimitPolicy},
+	{"external_auth", externalAuthPolicy},
 	{"cache", cachePolicy},
 	{"circuit_breaker", breakerPolicy},
 }

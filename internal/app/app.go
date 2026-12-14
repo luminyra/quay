@@ -72,6 +72,10 @@ type app struct {
 	gw     *gateway.Gateway
 	logger *slog.Logger
 
+	path       string // of the configuration file, if any
+	writeToken string
+	writing    sync.Mutex // serializes PUT /config
+
 	mu        sync.Mutex // serializes reloads
 	applied   *config.Config
 	lastError string
@@ -145,7 +149,7 @@ func Run(ctx context.Context, args []string, o Options) (err error) {
 		defer closeStore()
 		opts.Counters = store
 	}
-	a := &app{live: live, gw: gateway.New(opts), logger: logger}
+	a := &app{live: live, gw: gateway.New(opts), logger: logger, writeToken: cfg.Admin.WriteToken, path: configPath(args, o.Lookup)}
 	defer a.gw.Close()
 	if err := a.apply(); err != nil {
 		return srv.UsageError(err)
@@ -383,6 +387,9 @@ func (a *app) admin(service *srv.App, metrics http.Handler, allowRemote bool) ht
 		}
 		_, _ = io.WriteString(w, "reloaded\n")
 	})
+	if a.writeToken != "" {
+		private("PUT /config", a.replaceConfig)
+	}
 	// A web page must not reach the admin address through a browser on this
 	// machine.
 	return http.NewCrossOriginProtection().Handler(mux)

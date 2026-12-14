@@ -127,6 +127,7 @@ There is no server read or write timeout, which would cut streams; routes have t
 | `address` | `127.0.0.1:9901` | |
 | `allow_remote` | `false` | serve `/status`, `/config` and `/reload` to peers that are not on loopback |
 | `disabled` | `false` | no admin listener |
+| `write_token` | none | at least 16 characters; enables `PUT /config` for callers that send it as a bearer token |
 
 | Endpoint | Peers | Returns |
 | --- | --- | --- |
@@ -135,8 +136,11 @@ There is no server read or write timeout, which would cut streams; routes have t
 | `GET /status` | loopback | generation, clusters and endpoint health, transcode routes, the last reload error |
 | `GET /config` | loopback | the applied configuration, secrets masked |
 | `POST /reload` | loopback | reloads; 422 with the reason when the new configuration is rejected |
+| `PUT /config` | loopback, with `write_token` | replaces the `-config` file with the body and applies it; 422 leaves the file as it was, 409 when there is no file |
 
-The loopback endpoints also require a loopback `Host`, and cross-origin browser requests are refused. With `allow_remote`, protect the address with the network: it has no authentication.
+The loopback endpoints also require a loopback `Host`, and cross-origin browser requests are refused. With `allow_remote`, protect the address with the network: apart from `PUT /config` it has no authentication.
+
+Whoever holds the write token controls the gateway, and `${NAME}` in what they send reads quay's environment. The admin listener has no TLS, so do not send the token over a network you do not trust. A file mounted read-only, such as from a ConfigMap, cannot be replaced, and with several replicas each has its own file.
 
 ### discovery
 
@@ -204,7 +208,7 @@ The keys are [lane](https://github.com/luminyra/lane)'s, plus `upstream_tls`.
 
 ### plugins
 
-They run in this order: CORS, `max_concurrency`, `global`, `per_ip`, authentication, `per_subject`, `cache`, `circuit_breaker`. So preflight requests need no credentials, and `per_ip` also limits attempts to guess them.
+They run in this order: CORS, `max_concurrency`, `global`, `per_ip`, authentication, `per_subject`, `external_auth`, `cache`, `circuit_breaker`. So preflight requests need no credentials, and `per_ip` also limits attempts to guess them.
 
 ```yaml
 plugins:
@@ -217,6 +221,7 @@ plugins:
     per_ip:      {rate: 10, burst: 20}
     per_subject: {rate: 600, per: 1m, burst: 50, max_wait: 100ms, max_keys: 100000}
   max_concurrency: 200             # requests and streams in progress
+  external_auth: {url: "http://authz:9000/check", headers: [Authorization], upstream_headers: [X-User-Role]}
   circuit_breaker: {failure_rate: 0.5, window: 30s, min_requests: 20, cooldown: 10s}   # or failures: 5
   cache: {ttl: 30s, vary: [X-Tenant], max_bytes: 67108864, max_body_bytes: 1048576}
   cors:
@@ -248,6 +253,12 @@ routes:
 ```
 
 A shared limit admits at most `rate` requests, a whole number, in any window of `per`; it has no `burst` or `max_wait`. Each admitted request costs a round trip to the store. While the store is unreachable every replica enforces the whole limit on its own.
+
+### External authorization
+
+`external_auth` is how you extend quay with a rule of your own, such as permissions per resource. After quay's policies, it sends your service a `GET` to `url` with the identity headers, the request headers listed in `headers`, and `X-Forwarded-Method`, `-Uri`, `-Host` and `-Proto`; the body is not sent.
+
+A 2xx admits the request, and the answer's headers listed in `upstream_headers` are added to it, replacing whatever the client sent under those names. A 3xx or 4xx is passed to the client with its body, so the service can redirect to a sign-in page. Anything else, or no answer within `timeout` (2s), rejects the request with 503.
 
 ### Circuit breaker
 

@@ -121,7 +121,12 @@ func (g *Gateway) buildTranscoder(b *routeBuild) (*transcoder, error) {
 		origins = c.AllowedOrigins
 		headerAuth = headerAuth || slices.Contains(origins, "*")
 	}
-	key := fingerprint(cfg, r.Timeout, headerAuth, origins)
+	// Headers that the external service sets reach the backend as metadata.
+	var granted []string
+	if e := r.Plugins.ExternalAuth; e != nil {
+		granted = e.UpstreamHeaders
+	}
+	key := fingerprint(cfg, r.Timeout, headerAuth, origins, granted)
 
 	var files *protoregistry.Files
 	if cfg.DescriptorSet != "" {
@@ -156,7 +161,7 @@ func (g *Gateway) buildTranscoder(b *routeBuild) (*transcoder, error) {
 		GRPCWeb:         cfg.GRPCWeb,
 		UnaryTimeout:    r.Timeout,
 		MaxRequestBytes: cfg.MaxRequestBytes,
-		ForwardHeaders:  slices.Concat(identityHeaders, []string{"X-Request-Id"}, cfg.ForwardHeaders),
+		ForwardHeaders:  slices.Concat(identityHeaders, []string{"X-Request-Id"}, cfg.ForwardHeaders, granted),
 		ResponseHeaders: cfg.ResponseHeaders,
 	}
 	if headerAuth {

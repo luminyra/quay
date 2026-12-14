@@ -14,6 +14,9 @@ const masked = "***"
 // hashes, discovery tokens and header rules that look like credentials.
 func (c *Config) Redacted() ([]byte, error) {
 	d := c.clone()
+	if d.Admin.WriteToken != "" {
+		d.Admin.WriteToken = masked
+	}
 	for i, p := range d.Auth.Providers {
 		if p.HMAC != nil {
 			h := *p.HMAC

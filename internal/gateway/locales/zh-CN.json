@@ -24,5 +24,6 @@
   "lane/CONNECTION_FAILED": "与上游服务的连接中断",
   "lane/INVALID_RESPONSE": "上游服务返回了无效响应",
   "quay/RATE_LIMITED": "请求过于频繁",
-  "quay/CIRCUIT_OPEN": "上游服务异常，请稍后重试"
+  "quay/CIRCUIT_OPEN": "上游服务异常，请稍后重试",
+  "quay/AUTHORIZATION_UNAVAILABLE": "暂时无法完成授权校验，请稍后重试"
 }

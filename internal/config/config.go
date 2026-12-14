@@ -104,6 +104,10 @@ type Admin struct {
 	AllowRemote bool `yaml:"allow_remote" env:"ALLOW_REMOTE"`
 	// Disabled turns the admin listener off.
 	Disabled bool `yaml:"disabled"`
+	// WriteToken enables PUT /config, which replaces the configuration file,
+	// for callers that send it as a bearer token. Empty, the default, keeps
+	// the endpoint off.
+	WriteToken string `yaml:"write_token" env:"WRITE_TOKEN"`
 }
 
 // AccessLog configures the request log.
@@ -276,12 +280,29 @@ type Route struct {
 
 // Plugins are the policies of a route. Auth is required.
 type Plugins struct {
-	Auth           *RouteAuth `yaml:"auth"`
-	RateLimit      *RateLimit `yaml:"rate_limit"`
-	CORS           *CORS      `yaml:"cors"`
-	MaxConcurrency int        `yaml:"max_concurrency"`
-	CircuitBreaker *Breaker   `yaml:"circuit_breaker"`
-	Cache          *Cache     `yaml:"cache"`
+	Auth           *RouteAuth    `yaml:"auth"`
+	RateLimit      *RateLimit    `yaml:"rate_limit"`
+	CORS           *CORS         `yaml:"cors"`
+	MaxConcurrency int           `yaml:"max_concurrency"`
+	ExternalAuth   *ExternalAuth `yaml:"external_auth"`
+	CircuitBreaker *Breaker      `yaml:"circuit_breaker"`
+	Cache          *Cache        `yaml:"cache"`
+}
+
+// ExternalAuth asks a service of yours whether a request may pass, after
+// quay's own policies: it gets a GET with the request's method, path and some
+// of its headers, and admits it with a 2xx.
+type ExternalAuth struct {
+	URL string `yaml:"url"`
+	// Timeout bounds the question; the default is 2s. A service that does not
+	// answer rejects the request.
+	Timeout time.Duration `yaml:"timeout"`
+	// Headers are request headers sent to the service, besides the identity
+	// and X-Forwarded headers.
+	Headers []string `yaml:"headers"`
+	// UpstreamHeaders are copied from an admitting answer into the request.
+	// What the client sent under these names is removed.
+	UpstreamHeaders []string `yaml:"upstream_headers"`
 }
 
 // Breaker stops sending requests to a route's upstream while it fails.

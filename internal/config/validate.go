@@ -8,7 +8,9 @@ import (
 	"maps"
 	"math"
 	"net"
+	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -154,6 +156,9 @@ func (c *Config) validateServer(p *problems) {
 		if _, _, err := net.SplitHostPort(c.Admin.Address); err != nil {
 			p.add("admin.address", "must be host:port")
 		}
+	}
+	if t := c.Admin.WriteToken; t != "" && len(t) < 16 {
+		p.add("admin.write_token", "must be at least 16 characters")
 	}
 	for i, s := range c.TrustedProxies {
 		if _, err := ParsePrefix(s); err != nil {
@@ -435,6 +440,26 @@ func validatePlugins(p *problems, f string, pl Plugins, providers map[string]str
 		}
 		if rl.PerSubject != nil && a != nil && a.Public {
 			p.add(f+".rate_limit.per_subject", "needs authentication; the route is public")
+		}
+	}
+	if e := pl.ExternalAuth; e != nil {
+		ef := f + ".external_auth"
+		if u, err := url.Parse(e.URL); err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
+			p.add(ef+".url", "must be an http or https URL")
+		}
+		p.nonNegative(ef+".timeout", e.Timeout)
+		for i, h := range e.Headers {
+			if !isToken(h) {
+				p.add(at(ef+".headers", i), "must be a header name")
+			}
+		}
+		for i, h := range e.UpstreamHeaders {
+			switch name := http.CanonicalHeaderKey(h); {
+			case !isToken(h) || strings.HasPrefix(strings.ToLower(h), IdentityPrefix):
+				p.add(at(ef+".upstream_headers", i), "must be a header name other than X-Quay-*")
+			case name == "Host" || name == "Content-Length" || name == "Transfer-Encoding" || name == "Connection" || name == "Content-Type":
+				p.add(at(ef+".upstream_headers", i), "may not be replaced")
+			}
 		}
 	}
 	if b := pl.CircuitBreaker; b != nil {

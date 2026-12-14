@@ -63,7 +63,9 @@ type Gateway struct {
 	proxy   *lane.Proxy
 	trusted trans.Middleware
 	tracer  trace.Tracer
-	metrics *metrics
+	// authClient asks external authorization services.
+	authClient *http.Client
+	metrics    *metrics
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -84,6 +86,7 @@ func New(opts Options) *Gateway {
 	g := &Gateway{opts: opts, logger: cmp.Or(opts.Logger, slog.Default()), tlsConfigs: map[string]*tls.Config{}}
 	g.ctx, g.cancel = context.WithCancel(context.Background())
 	g.trusted = trans.TrustProxies(opts.TrustedProxies...)
+	g.authClient = newAuthClient()
 	if opts.Telemetry != nil {
 		g.metrics = newMetrics(opts.Telemetry.ProxyMetrics())
 		if opts.Trace {
@@ -205,6 +208,7 @@ func (g *Gateway) Close() error {
 	g.closed = true
 	g.cancel()
 	g.wg.Wait()
+	g.authClient.CloseIdleConnections()
 	return g.proxy.Close()
 }
 

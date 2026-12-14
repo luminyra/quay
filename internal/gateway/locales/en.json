@@ -24,5 +24,6 @@
   "lane/CONNECTION_FAILED": "the upstream connection failed",
   "lane/INVALID_RESPONSE": "the upstream sent an invalid response",
   "quay/RATE_LIMITED": "too many requests",
-  "quay/CIRCUIT_OPEN": "the upstream is failing; retry later"
+  "quay/CIRCUIT_OPEN": "the upstream is failing; retry later",
+  "quay/AUTHORIZATION_UNAVAILABLE": "the request cannot be authorized now; retry"
 }

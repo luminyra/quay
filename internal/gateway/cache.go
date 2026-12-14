@@ -64,7 +64,12 @@ func cachePolicy(_ *Gateway, b *routeBuild) (trans.Middleware, error) {
 	public := b.route.Plugins.Auth.Public
 	maxBody := cmp.Or(cfg.MaxBodyBytes, defaultBodyBytes)
 	vary := []string{"Accept", "Accept-Encoding", "Accept-Language"}
-	for _, h := range cfg.Vary {
+	names := cfg.Vary
+	if e := b.route.Plugins.ExternalAuth; e != nil {
+		// What the service says about a caller may change the response.
+		names = slices.Concat(names, e.UpstreamHeaders)
+	}
+	for _, h := range names {
 		vary = append(vary, http.CanonicalHeaderKey(h))
 	}
 	// Who the caller is, as quay tells the upstream.
