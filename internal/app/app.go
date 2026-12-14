@@ -186,6 +186,9 @@ func Run(ctx context.Context, args []string, o Options) (err error) {
 		if err != nil {
 			return srv.UsageError(fmt.Errorf("listener %s: %w", l.Name, err))
 		}
+		// Read once per error rather than put on every request.
+		base := a.gw.Context(context.Background())
+		server.BaseContext = func(net.Listener) context.Context { return base }
 		for i, fn := range run {
 			workers = append(workers, srv.Worker(fmt.Sprintf("certificates-%s-%d", l.Name, i), fn))
 		}

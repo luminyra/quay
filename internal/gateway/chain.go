@@ -22,7 +22,7 @@ func (g *Gateway) wrap(route lane.Route, next http.Handler) (http.Handler, error
 		host := internalHost(name)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !isInternal(r.Context()) || r.Header.Get(headerRoute) != host {
-				reject(w, r, http.StatusNotFound, trans.NotFound, "no route matches the request")
+				reject(w, r, http.StatusNotFound, trans.NotFound, msgNoRoute)
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -34,9 +34,9 @@ func (g *Gateway) wrap(route lane.Route, next http.Handler) (http.Handler, error
 	}
 	p := plan.route.Plugins
 
-	h := next
+	h := reaches(next)
 	if plan.transcoder != nil {
-		h = plan.transcoder.handler(next)
+		h = plan.transcoder.handler(h)
 	}
 	if plan.perSubject != nil {
 		h = trans.LimitKeyed(plan.perSubject, subjectKey)(h)
@@ -61,7 +61,7 @@ func (g *Gateway) wrap(route lane.Route, next http.Handler) (http.Handler, error
 		if isInternal(r.Context()) {
 			// An internal call whose route a reload removed must not fall
 			// through to a route for clients.
-			reject(w, r, http.StatusNotFound, trans.NotFound, "no route matches the request")
+			reject(w, r, http.StatusNotFound, trans.NotFound, msgNoRoute)
 			return
 		}
 		r.Header[HeaderClientIP] = []string{g.clientIP(r)}
@@ -117,25 +117,63 @@ type rejection struct{ problem trans.Problem }
 func (e *rejection) Error() string           { return "quay: " + e.problem.Message }
 func (e *rejection) Problem() *trans.Problem { p := e.problem; return &p }
 
-func reject(w http.ResponseWriter, r *http.Request, status int, code trans.Code, message string) {
-	trans.WriteError(w, r, &rejection{trans.Problem{Status: status, Code: code, Message: message}})
+// reject answers with an error of quay's own, in the language of r.
+func reject(w http.ResponseWriter, r *http.Request, status int, code trans.Code, m message) {
+	text := translate(r, m.key, m.text)
+	if g := findGRPCWriter(w); g != nil {
+		g.message = text
+	}
+	trans.WriteError(w, r, &rejection{trans.Problem{Status: status, Code: code, Message: text}})
+}
+
+type grpcKey struct{}
+
+func isGRPCWeb(h http.Header) bool {
+	return strings.HasPrefix(h.Get("Content-Type"), "application/grpc-web")
 }
 
 // grpcErrors runs serve so that the error responses that middleware writes
 // reach gRPC and gRPC-Web clients as a gRPC status.
 func grpcErrors(w http.ResponseWriter, r *http.Request, serve func(http.ResponseWriter)) {
 	ct := r.Header.Get("Content-Type")
-	if !strings.HasPrefix(ct, "application/grpc") {
+	if !strings.HasPrefix(ct, "application/grpc") || findGRPCWriter(w) != nil {
 		serve(w)
 		return
 	}
-	serve(&grpcWriter{ResponseWriter: w, contentType: ct})
+	serve(&grpcWriter{ResponseWriter: w, request: r, contentType: ct})
 }
 
 type grpcWriter struct {
 	http.ResponseWriter
+	request     *http.Request
 	contentType string
+	message     string // of quay's own rejection, translated
+	reached     bool   // the request passed quay's middleware
 	replaced    bool
+}
+
+func findGRPCWriter(w http.ResponseWriter) *grpcWriter {
+	for {
+		switch x := w.(type) {
+		case *grpcWriter:
+			return x
+		case interface{ Unwrap() http.ResponseWriter }:
+			w = x.Unwrap()
+		default:
+			return nil
+		}
+	}
+}
+
+// reaches marks the gRPC requests that get as far as next, so that the error
+// responses of an upstream are told apart from those of quay's middleware.
+func reaches(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if g := findGRPCWriter(w); g != nil {
+			g.reached = true
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (w *grpcWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
@@ -167,8 +205,35 @@ func (w *grpcWriter) WriteHeader(status int) {
 	h.Del("Content-Length")
 	h.Set("Content-Type", w.contentType)
 	h.Set("Grpc-Status", strconv.Itoa(int(code)))
-	h.Set("Grpc-Message", http.StatusText(status))
+	h.Set("Grpc-Message", encodeGRPCMessage(w.statusMessage(status, code)))
 	w.ResponseWriter.WriteHeader(http.StatusOK)
+}
+
+// statusMessage returns the grpc-message of a response that is being turned
+// into a gRPC status.
+func (w *grpcWriter) statusMessage(status int, code trans.Code) string {
+	switch {
+	case w.message != "":
+		return w.message
+	case w.reached:
+		return http.StatusText(status)
+	}
+	// A limit or CORS rejection says what its status does.
+	return translate(w.request, "trans/"+code.String(), http.StatusText(status))
+}
+
+// encodeGRPCMessage percent-encodes a message as the gRPC protocol requires.
+func encodeGRPCMessage(s string) string {
+	const hex = "0123456789ABCDEF"
+	var b strings.Builder
+	for i := range len(s) {
+		if c := s[i]; c >= ' ' && c <= '~' && c != '%' {
+			b.WriteByte(c)
+		} else {
+			b.Write([]byte{'%', hex[c>>4], hex[c&15]})
+		}
+	}
+	return b.String()
 }
 
 func (w *grpcWriter) Write(b []byte) (int, error) {

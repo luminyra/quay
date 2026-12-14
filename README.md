@@ -9,6 +9,7 @@ A gRPC-first API gateway assembled from the [Luminyra](https://github.com/luminy
 - JWT, API key, HMAC and mutual TLS authentication, with a verified identity passed to backends;
 - rate limits, concurrency caps and CORS per route;
 - TLS termination with SNI and certificate reload, and mTLS to backends;
+- its own errors in the client's language, for HTTP and gRPC, by `Accept-Language`;
 - discovery by DNS, Consul or Kubernetes EndpointSlices;
 - hot reload, graceful shutdown, zero-downtime binary upgrade, metrics and tracing.
 
@@ -81,6 +82,7 @@ Durations are written like `500ms`, `5s` or `2m`. Decoding is strict: an unknown
 | `upgrade` | restart | binary upgrade on `SIGUSR2` |
 | `trusted_proxies` | restart | addresses or CIDRs whose `X-Forwarded-For` names the client |
 | `load_shedding.cpu_threshold` | restart | above 0, at most 1: shed requests with 503 when the process runs short of CPU |
+| `i18n.default_language`, `i18n.directory` | yes | the language of quay's [error messages](#error-messages) |
 | `discovery` | restart | named sources of endpoints |
 | `auth.providers` | yes | named ways to authenticate |
 | `clusters` | yes | backends |
@@ -277,6 +279,29 @@ How it composes with the proxy: the transcoder's gRPC client connects over an in
 - `ring_hash` on a cookie does not apply to transcoded calls; on a header it needs that header in `forward_headers`.
 
 Routes whose credentials a browser attaches by itself (public and mTLS routes) refuse cross-origin unsafe methods, except from the CORS `allowed_origins`.
+
+## Error messages
+
+quay answers its own errors in the language of the request's `Accept-Language` header: authentication, scopes, rate limits, concurrency caps, CORS, routing, upstream failures and transcoding errors. HTTP clients get it in the problem's `detail` and `fieldViolations`, gRPC and gRPC-Web clients, who send `accept-language` metadata, in `grpc-message`. Status, code and field names do not change, and the problem's `title` stays English. English and Simplified Chinese are built in ([glot](https://github.com/luminyra/glot)).
+
+```yaml
+i18n:
+  default_language: zh-CN      # for requests that ask for no language quay has; the default is en
+  directory: /etc/quay/i18n    # optional: files that override and add to the built-in ones
+```
+
+A file is named for its language, such as `zh-CN.yaml` or `fr.json`:
+
+```yaml
+quay/UNAUTHENTICATED: 请先登录
+lane/NO_HEALTHY_UPSTREAM: 服务正在维护，请稍后再试
+field/quantity: 数量                                  # names a field of a transcoded request
+shop.example.com/ORDER_NOT_FOUND: 找不到该订单          # a backend's business reason
+```
+
+The keys of quay's messages are `quay/<NAME>` and, for upstream and routing errors, `lane/<NAME>`, listed in [internal/gateway/locales](internal/gateway/locales); those of rate limits, status texts and validation are glot's. The files are read again on every reload (`SIGHUP` or `POST /reload`; editing one alone does not trigger it), and a broken file rejects the configuration, so the previous messages stay.
+
+What a backend answers is never rewritten on a passed-through request. quay forwards `Accept-Language` to backends, also on transcoded calls, so that services localize their own errors; an error that a [trans](https://github.com/luminyra/trans) server has translated stays as it is. On a transcode route, quay translates the generic messages that replace a backend's private errors, and a backend's business reason when the files have its key.
 
 ## Operating
 

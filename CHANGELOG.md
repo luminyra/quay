@@ -15,3 +15,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - HTTP/JSON and gRPC-Web transcoding from server reflection or a descriptor set.
 - Hot reload from the file, a Consul key, `SIGHUP` or the admin API; graceful shutdown; binary upgrade on `SIGUSR2`.
 - A loopback admin listener with health, readiness, Prometheus metrics, status, redacted configuration and reload.
+- Errors that quay makes are translated by `Accept-Language`, for HTTP and gRPC clients, with English and Simplified Chinese built in and an `i18n` section for the default language and message files.

@@ -1,6 +1,7 @@
 package gateway_test
 
 import (
+	"context"
 	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
@@ -52,11 +53,12 @@ routes:
 	if err := g.Apply(cfg); err != nil {
 		b.Fatal(err)
 	}
+	ctx := g.Context(context.Background()) // as the servers' base context
 	for _, path := range []string{"public", "full"} {
 		b.Run(path, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				r := httptest.NewRequest("GET", "/"+path, nil)
+				r := httptest.NewRequestWithContext(ctx, "GET", "/"+path, nil)
 				r.Header.Set("X-API-Key", key)
 				w := httptest.NewRecorder()
 				g.ServeHTTP(w, r)

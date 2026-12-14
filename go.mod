@@ -9,6 +9,7 @@ require (
 	github.com/luminyra/disc v0.2.0
 	github.com/luminyra/disc/consul v0.2.0
 	github.com/luminyra/disc/k8s v0.1.0
+	github.com/luminyra/glot v0.0.0
 	github.com/luminyra/lane v0.1.0
 	github.com/luminyra/mint v0.1.0
 	github.com/luminyra/obs/telemetry v0.4.0
@@ -60,6 +61,8 @@ require (
 )
 
 replace github.com/luminyra/disc/k8s v0.1.0 => ../disc/k8s
+
+replace github.com/luminyra/glot v0.0.0 => ../glot
 
 replace github.com/luminyra/lane v0.1.0 => ../lane
 

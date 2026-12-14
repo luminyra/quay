@@ -103,6 +103,7 @@ func New(opts Options) *Gateway {
 		TrustedProxies: opts.TrustedProxies,
 		Logger:         g.logger,
 		DiscoveryWait:  opts.Wait,
+		ErrorMessage:   g.laneMessage,
 	})
 	g.inner = newInternalServer(g.proxy, g.logger)
 	return g
@@ -157,9 +158,13 @@ func (g *Gateway) Apply(cfg *config.Config) error {
 // request.
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	stripIdentity(r)
+	if trans.ContextTranslator(r.Context()) == nil {
+		// A server without Context as its base context.
+		r = r.WithContext(g.Context(r.Context()))
+	}
 	if s := g.opts.Shedder; s != nil && !s.Allow() {
 		grpcErrors(w, r, func(w http.ResponseWriter) {
-			reject(w, r, http.StatusServiceUnavailable, trans.Unavailable, "the gateway is overloaded")
+			reject(w, r, http.StatusServiceUnavailable, trans.Unavailable, msgOverloaded)
 		})
 		return
 	}
@@ -170,6 +175,14 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer span.End()
 		p.Inject(ctx, propagation.HeaderCarrier(r.Header))
 		r = r.WithContext(ctx)
+	}
+	if isGRPCWeb(r.Header) {
+		// lane answers gRPC-Web with problem details, also before any route
+		// runs, so turn those into a status here.
+		grpcErrors(w, r, func(w http.ResponseWriter) {
+			g.proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), grpcKey{}, findGRPCWriter(w))))
+		})
+		return
 	}
 	g.proxy.ServeHTTP(w, r)
 }

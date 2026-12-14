@@ -414,14 +414,14 @@ func (t *transcoder) handler(native http.Handler) http.Handler {
 		if isNativeGRPC(r.Header) {
 			service, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 			if !t.cfg.GRPC || !t.services[service] {
-				reject(w, r, http.StatusNotFound, trans.Unimplemented, "the route does not serve this gRPC method")
+				reject(w, r, http.StatusNotFound, trans.Unimplemented, msgMethodNotServed)
 				return
 			}
 			native.ServeHTTP(w, r)
 			return
 		}
 		if !t.loaded.Load() {
-			reject(w, r, http.StatusServiceUnavailable, trans.Unavailable, "the service's descriptors are not loaded yet")
+			reject(w, r, http.StatusServiceUnavailable, trans.Unavailable, msgNotReady)
 			return
 		}
 		r.Header.Set(headerForwardedHost, r.Host)

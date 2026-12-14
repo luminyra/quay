@@ -32,9 +32,21 @@ type Config struct {
 	TrustedProxies []string              `yaml:"trusted_proxies" env:"TRUSTED_PROXIES" reload:"restart"`
 	LoadShedding   *LoadShedding         `yaml:"load_shedding" reload:"restart"`
 	Discovery      map[string]Discoverer `yaml:"discovery" reload:"restart"`
+	I18n           I18n                  `yaml:"i18n" env:"I18N"`
 	Auth           Auth                  `yaml:"auth"`
 	Clusters       []Cluster             `yaml:"clusters"`
 	Routes         []Route               `yaml:"routes"`
+}
+
+// I18n chooses the language of the errors that quay answers with, by each
+// request's Accept-Language header. It reloads, and so do the files.
+type I18n struct {
+	// DefaultLanguage serves requests that ask for no language quay has;
+	// the default is en.
+	DefaultLanguage string `yaml:"default_language" env:"DEFAULT_LANGUAGE"`
+	// Directory holds message files, such as zh-CN.json or fr.yaml, that
+	// override and add to the built-in ones.
+	Directory string `yaml:"directory" env:"DIRECTORY"`
 }
 
 // Listener is one public address.

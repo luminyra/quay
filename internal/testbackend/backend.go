@@ -189,7 +189,7 @@ func (b *Backend) reply(ctx context.Context, text string) *dynamicpb.Message {
 	md, _ := metadata.FromIncomingContext(ctx)
 	var headers []string
 	for k, v := range md {
-		if strings.HasPrefix(k, "x-") || k == "authorization" {
+		if strings.HasPrefix(k, "x-") || k == "authorization" || k == "accept-language" {
 			headers = append(headers, k+"="+strings.Join(v, ","))
 		}
 	}

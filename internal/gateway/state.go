@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/luminyra/glot"
 	"github.com/luminyra/lane"
 	"github.com/luminyra/mint"
 	"github.com/luminyra/quay/internal/config"
@@ -27,7 +28,8 @@ type state struct {
 	limiters    map[string]any
 	upstream    map[string]*upstreamTLS // by lane cluster name
 	transcoders map[string]*transcoder  // by route name
-	conns       map[string]*sharedConn  // by route name
+	messages    *glot.Bundle
+	conns       map[string]*sharedConn // by route name
 }
 
 type routePlan struct {
@@ -73,6 +75,9 @@ func (g *Gateway) build(cfg *config.Config, old *state) (_ *state, err error) {
 		}
 	}()
 
+	if s.messages, err = g.loadMessages(cfg.I18n); err != nil {
+		return nil, fmt.Errorf("i18n: %w", err)
+	}
 	for i, p := range cfg.Auth.Providers {
 		built, err := g.buildProvider(p, old, s)
 		if err != nil {

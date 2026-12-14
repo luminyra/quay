@@ -189,21 +189,21 @@ func authenticate(plan *routePlan, next http.Handler) http.Handler {
 		switch {
 		case winner != nil:
 		case unavailable:
-			reject(w, r, http.StatusServiceUnavailable, trans.Unavailable, "credentials cannot be checked; retry")
+			reject(w, r, http.StatusServiceUnavailable, trans.Unavailable, msgUncheckable)
 			return
 		case forbidden:
-			reject(w, r, http.StatusForbidden, trans.PermissionDenied, "forbidden")
+			reject(w, r, http.StatusForbidden, trans.PermissionDenied, msgForbidden)
 			return
 		default:
 			if challenge != "" {
 				w.Header().Set("WWW-Authenticate", challenge)
 			}
-			reject(w, r, http.StatusUnauthorized, trans.Unauthenticated, "authentication required")
+			reject(w, r, http.StatusUnauthorized, trans.Unauthenticated, msgUnauthenticated)
 			return
 		}
 		sl.AddRequestAttrs(r.Context(), userAttr(claims.Subject))
 		if len(scopes) > 0 && seal.RequireScopes(r.Context(), scopes...) != nil {
-			reject(w, r, http.StatusForbidden, trans.PermissionDenied, "missing scope")
+			reject(w, r, http.StatusForbidden, trans.PermissionDenied, msgMissingScope)
 			return
 		}
 		forwardCredentials(r.Header, plan.providers, winner)
