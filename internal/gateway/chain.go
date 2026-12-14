@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,54 +17,22 @@ import (
 
 // wrap is lane's Options.Wrap. It runs during Apply for every route.
 func (g *Gateway) wrap(route lane.Route, next http.Handler) (http.Handler, error) {
-	if name, ok := strings.CutPrefix(route.Name, internalRoutePrefix); ok {
-		// Only the gateway's own connections reach an internal route; any
-		// client can name its host.
-		host := internalHost(name)
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if !isInternal(r.Context()) || r.Header.Get(headerRoute) != host {
-				reject(w, r, http.StatusNotFound, trans.NotFound, msgNoRoute)
-				return
-			}
-			next.ServeHTTP(w, r)
-		}), nil
+	if route.Internal {
+		return next, nil // the public route's policies have run
 	}
 	plan := g.building.routes[route.Name]
 	if plan == nil {
 		return nil, fmt.Errorf("no plan for route %q", route.Name)
 	}
-	p := plan.route.Plugins
-
 	h := reaches(next)
 	if plan.transcoder != nil {
 		h = plan.transcoder.handler(h)
 	}
-	if plan.perSubject != nil {
-		h = trans.LimitKeyed(plan.perSubject, subjectKey)(h)
-	}
-	if !p.Auth.Public {
-		h = authenticate(plan, h)
-	}
-	if plan.perIP != nil {
-		h = trans.LimitKeyed(plan.perIP, g.ipKey)(h)
-	}
-	if plan.global != nil {
-		h = trans.Limit(plan.global)(h)
-	}
-	if plan.bulkhead != nil {
-		h = trans.Bulkhead(plan.bulkhead)(h)
-	}
-	if p.CORS != nil {
-		h = trans.CORS(p.CORS.Trans())(h)
+	for _, m := range slices.Backward(plan.policies) {
+		h = m(h)
 	}
 	chain := h
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if isInternal(r.Context()) {
-			// An internal call whose route a reload removed must not fall
-			// through to a route for clients.
-			reject(w, r, http.StatusNotFound, trans.NotFound, msgNoRoute)
-			return
-		}
 		r.Header[HeaderClientIP] = []string{g.clientIP(r)}
 		grpcErrors(w, r, func(w http.ResponseWriter) { chain.ServeHTTP(w, r) })
 	}), nil

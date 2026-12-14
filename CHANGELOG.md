@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Transcoded calls reach the proxy directly, without an internal HTTP/2
+  connection. A unary request costs about 30% less time and 20% fewer
+  allocations inside the gateway. Needs a lane with internal routes.
+
 ## [0.1.0] - 2026-12-14
 
 Released as `v0.1.0`.

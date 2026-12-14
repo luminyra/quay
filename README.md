@@ -277,9 +277,9 @@ routes:
 
 Server streams arrive as JSON lines, or SSE when the client asks for `text/event-stream`; bidirectional and client streams use WebSocket. A transcode route answers 503 until its descriptors are loaded. An unreadable descriptor set, or a service it lacks, rejects the configuration; a failing reflection service is retried while the route keeps serving what it knew.
 
-How it composes with the proxy: the transcoder's gRPC client connects over an in-memory pipe back into lane, so transcoded calls are balanced, health checked, retried and secured by the cluster exactly like passed-through ones, one endpoint per call. Each transcoded request therefore crosses an extra in-process HTTP/2 hop. Consequences:
+How it composes with the proxy: the transcoder hands its gRPC calls to the proxy in the same process, with no connection or second HTTP/2 hop between them, so transcoded calls are balanced, health checked, retried and secured by the cluster exactly like passed-through ones, one endpoint per call. Consequences:
 
-- `request_headers`, `response_headers` and retries of the route apply to the internal gRPC call, not to the HTTP/JSON exchange.
+- `request_headers`, `response_headers` and retries of the route apply to the gRPC call, not to the HTTP/JSON exchange.
 - `ring_hash` on a cookie does not apply to transcoded calls; on a header it needs that header in `forward_headers`.
 
 Routes whose credentials a browser attaches by itself (public and mTLS routes) refuse cross-origin unsafe methods, except from the CORS `allowed_origins`.

@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"context"
-	"crypto/tls"
 	"fmt"
 	"log/slog"
 	"net"
@@ -14,150 +13,49 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/luminyra/lane"
 	"github.com/luminyra/quay/internal/config"
+	"github.com/luminyra/quay/internal/grpcbridge"
 	"github.com/luminyra/trans"
 	"github.com/luminyra/trans/rest"
 	"github.com/luminyra/trans/rpc"
 	"github.com/luminyra/trans/sse"
 	"github.com/luminyra/trans/ws"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/descriptorpb"
 )
 
-// Transcoding calls reach a cluster through lane itself: a gRPC client
-// connection runs over an in-memory pipe to a server whose handler is the
-// proxy, where a route that only these connections can use balances, checks,
-// retries and secures them like any other request.
+// Transcoding calls reach a cluster through lane itself: the gRPC connection
+// of a route hands its calls to an internal route of the proxy, which balances,
+// checks, retries and secures them like any other request.
 
-// internalServer serves the proxy to the gateway's own gRPC clients.
-type internalServer struct {
-	server *http.Server
-	pipe   *pipeListener
-	done   chan struct{}
-}
+type originKey struct{}
 
-func newInternalServer(proxy *lane.Proxy, logger *slog.Logger) *internalServer {
-	protocols := new(http.Protocols)
-	protocols.SetUnencryptedHTTP2(true)
-	s := &internalServer{
-		pipe: &pipeListener{conns: make(chan net.Conn), closed: make(chan struct{})},
-		done: make(chan struct{}),
-		server: &http.Server{
-			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				proxy.ServeHTTP(w, internalRequest(r))
-			}),
-			Protocols: protocols,
-			// Every transcoding request of a route shares one connection.
-			HTTP2:    &http.HTTP2Config{MaxConcurrentStreams: 1 << 16, MaxReceiveBufferPerConnection: 4<<20 - 1, MaxReceiveBufferPerStream: 1 << 20},
-			ErrorLog: slog.NewLogLogger(logger.Handler(), slog.LevelDebug),
-		},
-	}
-	go func() {
-		defer close(s.done)
-		_ = s.server.Serve(s.pipe)
-	}()
-	return s
+// internalConn is the connection of a transcode route's calls.
+func (g *Gateway) internalConn(route string, maxRecv int) *grpcbridge.Conn {
+	name := internalRoutePrefix + route
+	return grpcbridge.New(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		g.proxy.ServeRoute(w, internalRequest(r), name)
+	}), maxRecv, g.logger)
 }
 
 // internalRequest makes a transcoding call look to lane like the request it
 // serves, so that X-Forwarded-For, -Host and -Proto and consistent hashing on
-// the client address are what they would be for a passed-through request. The
-// call's authority names its internal route.
+// the client address are what they would be for a passed-through request. Calls
+// of the gateway's own, such as reflection, have no such request.
 func internalRequest(r *http.Request) *http.Request {
-	r = r.WithContext(context.WithValue(r.Context(), internalKey{}, true))
-	h := r.Header
-	h.Set(headerRoute, r.Host)
-	if host := h.Get(headerForwardedHost); host != "" {
-		r.Host = host
+	ctx := context.WithValue(r.Context(), internalKey{}, true)
+	r = r.WithContext(ctx)
+	origin, ok := ctx.Value(originKey{}).(*http.Request)
+	if !ok {
+		return r
 	}
-	if h.Get(headerForwardedProto) == "https" {
-		r.TLS = &tls.ConnectionState{} // lane reads only its presence
-	}
-	if ip := h.Get(HeaderClientIP); ip != "" {
+	r.Host, r.TLS, r.RemoteAddr = origin.Host, origin.TLS, origin.RemoteAddr
+	if ip := origin.Header.Get(HeaderClientIP); ip != "" {
 		r.RemoteAddr = net.JoinHostPort(ip, "0")
 	}
-	h.Del(headerForwardedHost)
-	h.Del(headerForwardedProto)
 	return r
-}
-
-func (s *internalServer) Close() error {
-	err := s.server.Close()
-	_ = s.pipe.Close()
-	<-s.done
-	return err
-}
-
-type pipeListener struct {
-	conns  chan net.Conn
-	closed chan struct{}
-	once   sync.Once
-}
-
-func (l *pipeListener) Accept() (net.Conn, error) {
-	select {
-	case c := <-l.conns:
-		return c, nil
-	case <-l.closed:
-		return nil, net.ErrClosed
-	}
-}
-
-func (l *pipeListener) Close() error {
-	l.once.Do(func() { close(l.closed) })
-	return nil
-}
-
-func (l *pipeListener) Addr() net.Addr { return pipeAddr{} }
-
-func (l *pipeListener) dial(ctx context.Context, _ string) (net.Conn, error) {
-	client, server := net.Pipe()
-	select {
-	case l.conns <- pipeConn{server}:
-		return client, nil
-	case <-l.closed:
-		return nil, net.ErrClosed
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
-// pipeAddr is "@", which lane does not add to X-Forwarded-For.
-type pipeAddr struct{}
-
-func (pipeAddr) Network() string { return "pipe" }
-func (pipeAddr) String() string  { return "@" }
-
-type pipeConn struct{ net.Conn }
-
-func (pipeConn) RemoteAddr() net.Addr { return pipeAddr{} }
-
-// sharedConn is the client connection of a route, kept across reloads and
-// closed when the route is gone and its calls have ended.
-type sharedConn struct {
-	conn    *grpc.ClientConn
-	refs    atomic.Int64
-	retired atomic.Bool
-}
-
-func (c *sharedConn) acquire() { c.refs.Add(1) }
-
-func (c *sharedConn) release() {
-	if c.refs.Add(-1) == 0 && c.retired.Load() {
-		_ = c.conn.Close()
-	}
-}
-
-func (c *sharedConn) retire() {
-	c.retired.Store(true)
-	if c.refs.Load() == 0 {
-		_ = c.conn.Close()
-	}
 }
 
 // transcoder serves one transcode route. It outlives reloads that leave its
@@ -167,7 +65,7 @@ type transcoder struct {
 	key      string
 	cfg      config.Transcode
 	services map[string]bool
-	conn     *sharedConn
+	conn     *grpcbridge.Conn
 	rest     *rest.Gateway
 	logger   *slog.Logger
 
@@ -202,28 +100,22 @@ func (t *transcoder) status() TranscodeStatus {
 	return s
 }
 
-const defaultRefresh = time.Minute
+const (
+	defaultRefresh = time.Minute
+	// maxResponseBytes bounds a message that a transcoded call returns.
+	maxResponseBytes = 16 << 20
+)
 
-func (g *Gateway) buildTranscoder(r config.Route, plan *routePlan, old, s *state) (*transcoder, error) {
+func (g *Gateway) buildTranscoder(b *routeBuild) (*transcoder, error) {
+	r := b.route
 	cfg := *r.Transcode
 	name := r.Name
-	conn := old.conns[name]
-	if conn == nil {
-		cc, err := grpc.NewClient("passthrough:///"+internalHost(name),
-			grpc.WithContextDialer(g.inner.pipe.dial),
-			grpc.WithTransportCredentials(insecure.NewCredentials()),
-			grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(16<<20)))
-		if err != nil {
-			return nil, err
-		}
-		conn = &sharedConn{conn: cc}
-	}
-	s.conns[name] = conn
+	conn := g.internalConn(name, maxResponseBytes)
 
 	// A browser does not send a bearer token or API key on its own, so such
 	// routes need no cross-site request forgery protection; public and
 	// client certificate routes do, except for the origins CORS admits.
-	headerAuth := len(plan.providers) > 0 && !slices.ContainsFunc(plan.providers, func(p *provider) bool { return p.header == "" })
+	headerAuth := len(b.providers) > 0 && !slices.ContainsFunc(b.providers, func(p *provider) bool { return p.header == "" })
 	var origins []string
 	if c := r.Plugins.CORS; c != nil {
 		origins = c.AllowedOrigins
@@ -238,11 +130,11 @@ func (g *Gateway) buildTranscoder(r config.Route, plan *routePlan, old, s *state
 			return nil, err
 		}
 	}
-	prev := old.transcoders[name]
-	if prev != nil && prev.key == key && prev.conn == conn {
+	prev := b.old.transcoders[name]
+	if prev != nil && prev.key == key {
 		if files != nil {
 			// Reject a broken file now rather than after the switch.
-			if _, err := rest.DynamicServices(files, conn.conn, cfg.Services...); err != nil {
+			if _, err := rest.DynamicServices(files, conn, cfg.Services...); err != nil {
 				return nil, err
 			}
 		}
@@ -258,14 +150,13 @@ func (g *Gateway) buildTranscoder(r config.Route, plan *routePlan, old, s *state
 	}
 	options := rest.Options{
 		RPC:             rpc.Options{Logger: g.logger},
-		Conn:            conn.conn,
+		Conn:            conn,
 		SSE:             &sse.Server{},
 		WebSocket:       &ws.Server{Logger: g.logger},
 		GRPCWeb:         cfg.GRPCWeb,
 		UnaryTimeout:    r.Timeout,
 		MaxRequestBytes: cfg.MaxRequestBytes,
-		ForwardHeaders: slices.Concat(identityHeaders,
-			[]string{headerForwardedHost, headerForwardedProto, "X-Request-Id"}, cfg.ForwardHeaders),
+		ForwardHeaders:  slices.Concat(identityHeaders, []string{"X-Request-Id"}, cfg.ForwardHeaders),
 		ResponseHeaders: cfg.ResponseHeaders,
 	}
 	if headerAuth {
@@ -319,7 +210,7 @@ func readDescriptorSet(file string) (*protoregistry.Files, error) {
 
 // install replaces the routes with those of files.
 func (t *transcoder) install(files *protoregistry.Files) error {
-	services, err := rest.DynamicServices(files, t.conn.conn, t.cfg.Services...)
+	services, err := rest.DynamicServices(files, t.conn, t.cfg.Services...)
 	if err == nil {
 		err = t.rest.ReplaceAll(services...)
 	}
@@ -341,9 +232,7 @@ func (t *transcoder) load(ctx context.Context) error {
 	} else {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		t.conn.acquire()
-		defer t.conn.release()
-		files, err = rest.ReflectFiles(ctx, t.conn.conn, t.cfg.Services...)
+		files, err = rest.ReflectFiles(ctx, t.conn, t.cfg.Services...)
 	}
 	if err != nil {
 		t.mu.Lock()
@@ -424,14 +313,6 @@ func (t *transcoder) handler(native http.Handler) http.Handler {
 			reject(w, r, http.StatusServiceUnavailable, trans.Unavailable, msgNotReady)
 			return
 		}
-		r.Header.Set(headerForwardedHost, r.Host)
-		proto := "http"
-		if r.TLS != nil {
-			proto = "https"
-		}
-		r.Header.Set(headerForwardedProto, proto)
-		t.conn.acquire()
-		defer t.conn.release()
-		t.rest.ServeHTTP(w, r)
+		t.rest.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), originKey{}, r)))
 	})
 }

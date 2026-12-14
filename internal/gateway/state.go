@@ -13,7 +13,7 @@ import (
 	"github.com/luminyra/lane"
 	"github.com/luminyra/mint"
 	"github.com/luminyra/quay/internal/config"
-	"github.com/luminyra/resil"
+	"github.com/luminyra/trans"
 )
 
 // state is what one applied configuration uses. Its members are shared with
@@ -25,20 +25,14 @@ type state struct {
 	routes      map[string]*routePlan
 	providers   map[string]*provider
 	nonces      map[string]nonceCache
-	limiters    map[string]any
+	shared      map[string]any          // what policies keep, such as buckets
 	upstream    map[string]*upstreamTLS // by lane cluster name
 	transcoders map[string]*transcoder  // by route name
 	messages    *glot.Bundle
-	conns       map[string]*sharedConn // by route name
 }
 
 type routePlan struct {
-	route      config.Route
-	providers  []*provider
-	global     *resil.Limiter
-	perIP      *resil.KeyedLimiter
-	perSubject *resil.KeyedLimiter
-	bulkhead   *resil.Bulkhead
+	policies   []trans.Middleware // outermost first
 	transcoder *transcoder
 }
 
@@ -52,8 +46,6 @@ type upstreamTLS struct {
 	cancel  context.CancelFunc
 }
 
-const defaultMaxKeys = 100_000
-
 func (g *Gateway) build(cfg *config.Config, old *state) (_ *state, err error) {
 	if old == nil {
 		old = &state{}
@@ -64,10 +56,9 @@ func (g *Gateway) build(cfg *config.Config, old *state) (_ *state, err error) {
 		routes:      map[string]*routePlan{},
 		providers:   map[string]*provider{},
 		nonces:      map[string]nonceCache{},
-		limiters:    map[string]any{},
+		shared:      map[string]any{},
 		upstream:    map[string]*upstreamTLS{},
 		transcoders: map[string]*transcoder{},
-		conns:       map[string]*sharedConn{},
 	}
 	defer func() {
 		if err != nil {
@@ -137,62 +128,25 @@ func (g *Gateway) build(cfg *config.Config, old *state) (_ *state, err error) {
 }
 
 func (g *Gateway) buildRoute(r config.Route, old, s *state) (*routePlan, error) {
-	plan := &routePlan{route: r}
+	b := &routeBuild{route: r, old: old, s: s}
 	if a := r.Plugins.Auth; !a.Public {
 		for _, name := range a.Providers {
-			plan.providers = append(plan.providers, s.providers[name])
+			b.providers = append(b.providers, s.providers[name])
 		}
 	}
-	// Limiters are keyed by route, kind and settings, so that a reload keeps
-	// the buckets of rules it does not change.
-	limiter := func(kind string, l *config.Limit) (*resil.KeyedLimiter, error) {
-		if l == nil {
-			return nil, nil
+	plan := &routePlan{}
+	for _, p := range policies {
+		m, err := p.build(g, b)
+		if err != nil {
+			return nil, fmt.Errorf("plugins.%s: %w", p.name, err)
 		}
-		key := r.Name + "/" + kind + "/" + fingerprint(*l)
-		if v, ok := old.limiters[key].(*resil.KeyedLimiter); ok {
-			s.limiters[key] = v
-			return v, nil
+		if m != nil {
+			plan.policies = append(plan.policies, m)
 		}
-		maxKeys := l.MaxKeys
-		if maxKeys == 0 {
-			maxKeys = defaultMaxKeys
-		}
-		v, err := resil.NewKeyedLimiter(l.Resil(), maxKeys)
-		s.limiters[key] = v
-		return v, err
-	}
-	var err error
-	if rl := r.Plugins.RateLimit; rl != nil {
-		if l := rl.Global; l != nil {
-			key := r.Name + "/global/" + fingerprint(*l)
-			v, ok := old.limiters[key].(*resil.Limiter)
-			if !ok {
-				if v, err = resil.NewLimiter(l.Resil()); err != nil {
-					return nil, err
-				}
-			}
-			plan.global, s.limiters[key] = v, v
-		}
-		if plan.perIP, err = limiter("ip", rl.PerIP); err != nil {
-			return nil, err
-		}
-		if plan.perSubject, err = limiter("subject", rl.PerSubject); err != nil {
-			return nil, err
-		}
-	}
-	if n := r.Plugins.MaxConcurrency; n > 0 {
-		key := r.Name + "/bulkhead/" + fingerprint(n)
-		v, ok := old.limiters[key].(*resil.Bulkhead)
-		if !ok {
-			if v, err = resil.NewBulkhead(resil.BulkheadConfig{MaxConcurrent: n}); err != nil {
-				return nil, err
-			}
-		}
-		plan.bulkhead, s.limiters[key] = v, v
 	}
 	if r.Transcode != nil {
-		if plan.transcoder, err = g.buildTranscoder(r, plan, old, s); err != nil {
+		var err error
+		if plan.transcoder, err = g.buildTranscoder(b); err != nil {
 			return nil, fmt.Errorf("transcode: %w", err)
 		}
 		s.transcoders[r.Name] = plan.transcoder
@@ -233,11 +187,6 @@ func (g *Gateway) discard(s, keep *state) {
 			t.stop()
 		}
 	}
-	for name, c := range s.conns {
-		if keep == nil || keep.conns[name] != c {
-			c.retire()
-		}
-	}
 }
 
 // commit starts what is new in next and stops what only old used.
@@ -276,11 +225,6 @@ func (g *Gateway) commit(next, old *state) {
 		for name, t := range old.transcoders {
 			if next.transcoders[name] != t {
 				t.stop()
-			}
-		}
-		for name, c := range old.conns {
-			if next.conns[name] != c {
-				c.retire()
 			}
 		}
 	}

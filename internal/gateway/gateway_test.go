@@ -22,7 +22,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
-func decode(t *testing.T, doc string) *config.Config {
+func decode(t testing.TB, doc string) *config.Config {
 	t.Helper()
 	cfg := new(config.Config)
 	if err := config.Decode([]byte("listeners: [{name: p, address: \":0\"}]\nadmin: {disabled: true}\n"+doc), cfg); err != nil {

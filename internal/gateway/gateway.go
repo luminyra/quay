@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -32,12 +31,6 @@ import (
 
 const (
 	internalRoutePrefix = "~"
-	// headerRoute selects the internal route of a transcoding call, and the
-	// forwarded headers carry what the client's request was to that call. All
-	// are removed before the backend; clients cannot send them.
-	headerRoute          = "X-Quay-Route"
-	headerForwardedHost  = "X-Quay-Forwarded-Host"
-	headerForwardedProto = "X-Quay-Forwarded-Proto"
 	// defaultWait is how long Apply waits for the first endpoints of a new
 	// cluster and the first descriptors of a new transcode route.
 	defaultWait = 2 * time.Second
@@ -68,7 +61,6 @@ type Gateway struct {
 	trusted trans.Middleware
 	tracer  trace.Tracer
 	metrics *metrics
-	inner   *internalServer
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -105,7 +97,6 @@ func New(opts Options) *Gateway {
 		DiscoveryWait:  opts.Wait,
 		ErrorMessage:   g.laneMessage,
 	})
-	g.inner = newInternalServer(g.proxy, g.logger)
 	return g
 }
 
@@ -211,13 +202,7 @@ func (g *Gateway) Close() error {
 	g.closed = true
 	g.cancel()
 	g.wg.Wait()
-	if s := g.current.Load(); s != nil {
-		for _, c := range s.conns {
-			c.retire()
-		}
-	}
-	err := g.inner.Close()
-	return errors.Join(err, g.proxy.Close())
+	return g.proxy.Close()
 }
 
 // Status describes what the gateway serves.
@@ -258,15 +243,9 @@ func fingerprint(v ...any) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// internalHost is the authority of a route's transcoding calls, which names the
-// internal route that serves them.
-func internalHost(route string) string { return "r" + fingerprint(route) + ".quay.internal" }
-
 func internalRoute(r lane.Route) lane.Route {
-	r.Match = lane.Match{Headers: []lane.HeaderMatch{{Name: headerRoute, Value: internalHost(r.Name)}}}
-	r.RequestHeaders.Remove = append(slices.Clone(r.RequestHeaders.Remove), headerRoute)
+	r.Match, r.Internal = lane.Match{}, true
 	r.Name = internalRoutePrefix + r.Name
-	r.Priority = math.MaxInt32
 	r.Rewrite = lane.Rewrite{Host: r.Rewrite.Host, EndpointHost: r.Rewrite.Host == ""}
 	r.Plugins = nil
 	return r

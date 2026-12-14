@@ -157,59 +157,60 @@ func buildHMAC(h config.HMAC, nonces seal.NonceCache) (*seal.HMACVerifier, error
 // authenticate admits a request that one of the route's providers
 // authenticates and that has the route's scopes, and hands it to next with
 // the identity headers set and the unforwarded credentials removed.
-func authenticate(plan *routePlan, next http.Handler) http.Handler {
-	scopes := plan.route.Plugins.Auth.Scopes
+func authenticate(providers []*provider, scopes []string) trans.Middleware {
 	challenge := ""
-	if slices.ContainsFunc(plan.providers, func(p *provider) bool { return p.bearer }) {
+	if slices.ContainsFunc(providers, func(p *provider) bool { return p.bearer }) {
 		challenge = "Bearer"
 	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var (
-			winner                 *provider
-			claims                 *seal.Claims
-			unavailable, forbidden bool
-		)
-		for _, p := range plan.providers {
-			ctx, err := p.auth.AuthenticateRequest(r)
-			if err == nil {
-				if c, ok := seal.FromContext(ctx); ok {
-					winner, claims = p, c
-					r = r.WithContext(ctx)
-					break
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var (
+				winner                 *provider
+				claims                 *seal.Claims
+				unavailable, forbidden bool
+			)
+			for _, p := range providers {
+				ctx, err := p.auth.AuthenticateRequest(r)
+				if err == nil {
+					if c, ok := seal.FromContext(ctx); ok {
+						winner, claims = p, c
+						r = r.WithContext(ctx)
+						break
+					}
+					continue
 				}
-				continue
+				switch {
+				case errors.Is(err, seal.ErrKeysUnavailable):
+					unavailable = true
+				case errors.Is(err, seal.ErrForbidden):
+					forbidden = true
+				}
 			}
 			switch {
-			case errors.Is(err, seal.ErrKeysUnavailable):
-				unavailable = true
-			case errors.Is(err, seal.ErrForbidden):
-				forbidden = true
+			case winner != nil:
+			case unavailable:
+				reject(w, r, http.StatusServiceUnavailable, trans.Unavailable, msgUncheckable)
+				return
+			case forbidden:
+				reject(w, r, http.StatusForbidden, trans.PermissionDenied, msgForbidden)
+				return
+			default:
+				if challenge != "" {
+					w.Header().Set("WWW-Authenticate", challenge)
+				}
+				reject(w, r, http.StatusUnauthorized, trans.Unauthenticated, msgUnauthenticated)
+				return
 			}
-		}
-		switch {
-		case winner != nil:
-		case unavailable:
-			reject(w, r, http.StatusServiceUnavailable, trans.Unavailable, msgUncheckable)
-			return
-		case forbidden:
-			reject(w, r, http.StatusForbidden, trans.PermissionDenied, msgForbidden)
-			return
-		default:
-			if challenge != "" {
-				w.Header().Set("WWW-Authenticate", challenge)
+			sl.AddRequestAttrs(r.Context(), userAttr(claims.Subject))
+			if len(scopes) > 0 && seal.RequireScopes(r.Context(), scopes...) != nil {
+				reject(w, r, http.StatusForbidden, trans.PermissionDenied, msgMissingScope)
+				return
 			}
-			reject(w, r, http.StatusUnauthorized, trans.Unauthenticated, msgUnauthenticated)
-			return
-		}
-		sl.AddRequestAttrs(r.Context(), userAttr(claims.Subject))
-		if len(scopes) > 0 && seal.RequireScopes(r.Context(), scopes...) != nil {
-			reject(w, r, http.StatusForbidden, trans.PermissionDenied, msgMissingScope)
-			return
-		}
-		forwardCredentials(r.Header, plan.providers, winner)
-		setIdentity(r.Header, winner.cfg.Name, claims)
-		next.ServeHTTP(w, r)
-	})
+			forwardCredentials(r.Header, providers, winner)
+			setIdentity(r.Header, winner.cfg.Name, claims)
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 // forwardCredentials leaves the backend only the credential that was
