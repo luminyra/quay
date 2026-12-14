@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
+Released as `v0.2.0`.
+
 ### Added
 
 - Rate limits shared between replicas, with `shared: true` and a NATS
@@ -21,7 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Transcoded calls reach the proxy directly, without an internal HTTP/2
   connection. A unary request costs about 30% less time and 20% fewer
-  allocations inside the gateway. Needs a lane with internal routes.
+  allocations inside the gateway.
+- Requires lane v0.2.0.
 
 ## [0.1.0] - 2026-12-14
 

@@ -10,7 +10,7 @@ require (
 	github.com/luminyra/disc/consul v0.3.0
 	github.com/luminyra/disc/k8s v0.1.0
 	github.com/luminyra/glot v0.1.0
-	github.com/luminyra/lane v0.1.0
+	github.com/luminyra/lane v0.2.0
 	github.com/luminyra/memo v0.3.0
 	github.com/luminyra/mint v0.1.0
 	github.com/luminyra/obs/telemetry v0.5.0
