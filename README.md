@@ -17,7 +17,11 @@ A gRPC-first API gateway assembled from the [Luminyra](https://github.com/luminy
 
 ## Status
 
-Pre-release. Some Luminyra libraries that quay uses (lane, mint, disc/k8s, and unreleased changes of others) have no published version yet, so quay builds only inside the Luminyra workspace: check out the libraries next to quay, with their `go.work`. The `replace` directives at the end of `go.mod` go away with the first releases, and `go install` works from then on.
+First release. The configuration format and the admin API may still change before 1.0. Install the binary with:
+
+```sh
+go install github.com/luminyra/quay/cmd/quay@latest
+```
 
 ## Quickstart
 
