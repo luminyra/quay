@@ -1,4 +1,4 @@
-<img align="right" src="https://images.luminyra.dev/luminyra/github/quay/logo.webp?v=1" alt="A striped harbor lighthouse with a teal roof beside a wooden pier." width="96" height="96">
+<img align="right" src="https://images.luminyra.dev/luminyra/github/quay/logo-v4.webp" alt="A lighthouse with a red stripe." width="96" height="96">
 
 # quay
 
@@ -15,7 +15,7 @@ A gRPC-first API gateway assembled from the [Luminyra](https://github.com/luminy
 - discovery by DNS, Consul or Kubernetes EndpointSlices;
 - hot reload, graceful shutdown, zero-downtime binary upgrade, metrics and tracing.
 
-<p align="center"><img src="https://images.luminyra.dev/luminyra/github/quay/cover.webp?v=1" alt="A lighthouse overlooks a teal tugboat moored at a wooden quay." width="640"></p>
+<p align="center"><img src="https://images.luminyra.dev/luminyra/github/quay/cover-v4.webp" alt="A lighthouse guides a paper boat." width="640"></p>
 
 ## Status
 
@@ -27,7 +27,7 @@ go install github.com/luminyra/quay/cmd/quay@latest
 
 ## Quickstart
 
-<p align="center"><a href="https://images.luminyra.dev/luminyra/github/quay/demo.webp?v=1"><img src="https://images.luminyra.dev/luminyra/github/quay/demo.webp?v=1" alt="quay translates an HTTP GET request for /v1/echo/hello into a gRPC call to Echo.Say." width="760"></a></p>
+<p align="center"><a href="https://images.luminyra.dev/luminyra/github/quay/demo-v4.webp"><img src="https://images.luminyra.dev/luminyra/github/quay/demo-v4.webp" alt="quay extracts hello from the HTTP path /v1/echo/hello and passes it to Echo.Say." width="760"></a></p>
 
 In two terminals, from the `quay` directory:
 
