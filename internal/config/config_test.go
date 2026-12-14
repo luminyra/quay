@@ -1,0 +1,182 @@
+package config_test
+
+import (
+	"errors"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/luminyra/quay/internal/config"
+	"github.com/luminyra/veto"
+)
+
+const valid = `
+listeners: [{name: public, address: ":8080"}]
+admin: {address: "127.0.0.1:9901"}
+clusters:
+  - name: a
+    protocol: h2c
+    endpoints: [{address: "127.0.0.1:9090"}]
+routes:
+  - name: a
+    cluster: a
+    plugins: {auth: {public: true}}
+`
+
+func decode(t *testing.T, doc string) (*config.Config, error) {
+	t.Helper()
+	cfg := new(config.Config)
+	if err := config.Decode([]byte(doc), cfg); err != nil {
+		return nil, err
+	}
+	return cfg, cfg.Validate()
+}
+
+func TestDecodeFailsClosed(t *testing.T) {
+	if _, err := decode(t, valid); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct{ old, new, want string }{
+		"misspelled auth":    {"auth:", "atuh:", "atuh"},
+		"misspelled plugins": {"plugins:", "plugin:", "plugin"},
+		"unknown plugin":     {"{auth: {public: true}}", "{auth: {public: true}, ratelimit: {}}", "ratelimit"},
+		"empty auth":         {"{auth: {public: true}}", "{auth: }", "routes[0].plugins.auth: has no value"},
+		"empty scopes":       {"{public: true}", "{providers: [x], scopes: }", "scopes: has no value"},
+		"no auth":            {"{auth: {public: true}}", "{max_concurrency: 1}", "routes[0].plugins.auth"},
+		"no plugins":         {"    plugins: {auth: {public: true}}\n", "", "routes[0].plugins.auth"},
+		"unknown provider":   {"{public: true}", "{providers: [nope]}", `names no provider "nope"`},
+		"public and scopes":  {"{public: true}", "{public: true, scopes: [a]}", "excludes"},
+		"empty document":     {valid, "", "empty"},
+		"syntax":             {valid, "a: [", "yaml"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := decode(t, strings.Replace(valid, c.old, c.new, 1))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("error = %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+// Every problem is reported at once, named by its field.
+func TestValidate(t *testing.T) {
+	_, err := decode(t, `
+listeners:
+  - {name: A, address: nope, idle_timeout: -1s, max_header_bytes: -1, tls: {client_auth: require, min_version: "1.0", reload_interval: -1s}}
+  - {name: b, address: ":1", tls: {cert_file: c, key_file: k, client_auth: sometimes}}
+  - {name: b, address: ":1"}
+admin: {address: nope}
+trusted_proxies: [nope]
+upgrade: {ready_timeout: -1s}
+load_shedding: {cpu_threshold: 2}
+discovery:
+  none: {dns: {}, consul: {addr: "::"}}
+  bad: {k8s: {namespace: "NO"}}
+auth:
+  providers:
+    - {name: none}
+    - {name: j, jwt: {jwks_url: x, oidc: true, algorithms: [HS256], leeway: -1s, public_keys: [{kid: a}], jwks: {ttl: -1s}}}
+    - {name: k, api_key: {header: Authorization, keys: [{id: "", sha256: zz}]}}
+    - {name: e, api_key: {prefix: p, keys: []}}
+    - {name: h, hmac: {skew: -1s, max_body: -1, keys: [{id: "", secret: a, secret_file: b}]}}
+    - {name: g, hmac: {keys: []}}
+    - {name: m, forward_credential: true, mtls: {allow: []}}
+clusters:
+  - name: a
+    protocol: h2c
+    discovery: {discoverer: missing, service: s}
+    upstream_tls: {cert_file: c}
+  - name: "UP"
+    endpoints: [{address: "x:1"}]
+    upstream_tls: {ca_file: ca}
+  - name: c
+    endpoints: [{address: "x:1"}]
+    upstream_tls: {}
+routes:
+  - name: "~x"
+    cluster: c
+    request_headers: {set: {X-Quay-Subject: root}}
+    rewrite: {prefix: /x}
+    transcode: {services: ["a/b"], refresh: -1s, descriptor_set: /nonexistent, max_request_bytes: -1, forward_headers: [x-quay-subject]}
+    plugins:
+      auth: {providers: [k], scopes: [""]}
+      max_concurrency: -1
+      rate_limit: {global: {rate: -1, max_keys: -1}}
+      cors: {allowed_origins: [nope]}
+  - name: empty
+    cluster: nowhere
+    transcode: {services: []}
+    plugins:
+      auth: {public: true}
+      rate_limit: {}
+      cors: {}
+  - name: third
+    cluster: c
+    plugins: {auth: {public: true}, rate_limit: {per_subject: {rate: 1}}}
+  - name: fourth
+    cluster: c
+    plugins: {auth: {}}
+`)
+	v, ok := errors.AsType[*veto.Error](err)
+	if !ok {
+		t.Fatalf("error = %v", err)
+	}
+	fields := map[string]bool{}
+	for _, violation := range v.Violations {
+		fields[violation.Field] = true
+	}
+	for _, want := range []string{
+		"listeners[0].name", "listeners[0].address", "listeners[0].tls", "listeners[0].tls.client_auth",
+		"listeners[0].tls.min_version", "listeners[0].idle_timeout", "listeners[0].max_header_bytes",
+		"listeners[1].tls.client_auth", "listeners[2].name", "admin.address", "trusted_proxies[0]",
+		"upgrade.ready_timeout", "load_shedding.cpu_threshold", "discovery.none", "discovery.bad.k8s.namespace",
+		"auth.providers[0]", "auth.providers[1].jwt.issuer", "auth.providers[1].jwt.audience", "auth.providers[1].jwt",
+		"auth.providers[1].jwt.algorithms[0]", "auth.providers[1].jwt.public_keys[0]", "auth.providers[1].jwt.jwks.ttl",
+		"auth.providers[2].api_key.prefix", "auth.providers[2].api_key.header", "auth.providers[2].api_key.keys[0].sha256",
+		"auth.providers[3].api_key.keys", "auth.providers[4].hmac.keys[0]", "auth.providers[4].hmac.max_body",
+		"auth.providers[5].hmac.keys", "auth.providers[6].mtls.allow", "auth.providers[6].forward_credential",
+		"auth.providers[6].mtls", "clusters[0].discovery.discoverer", "clusters[0].upstream_tls",
+		"clusters[1].name", "clusters[1].server_name", "clusters[2].upstream_tls",
+		"routes[0].name", "routes[0].request_headers", "routes[0].rewrite.prefix",
+		"routes[0].transcode.services[0]", "routes[0].transcode.refresh", "routes[0].transcode.descriptor_set",
+		"routes[0].transcode.forward_headers[0]", "routes[0].transcode", "routes[0].plugins.auth.scopes[0]",
+		"routes[0].plugins.max_concurrency", "routes[0].plugins.rate_limit.global.max_keys",
+		"routes[0].plugins.cors", "routes[1].cluster", "routes[1].transcode.services", "routes[1].plugins.rate_limit",
+		"routes[1].plugins.cors.allowed_origins", "routes[2].plugins.rate_limit.per_subject", "routes[3].plugins.auth.providers",
+	} {
+		if !fields[want] {
+			t.Errorf("no violation for %s", want)
+		}
+	}
+	if t.Failed() {
+		t.Log(err)
+	}
+}
+
+func TestExample(t *testing.T) {
+	for _, file := range []string{"../../examples/quay.yaml"} {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Skip(err)
+		}
+		cfg := new(config.Config)
+		if err := config.Decode(data, cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestRedacted(t *testing.T) {
+	cfg, err := decode(t, valid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := cfg.Redacted()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The result is a configuration again, apart from what was masked.
+	if err := config.Decode(data, new(config.Config)); err != nil {
+		t.Errorf("redacted output does not decode: %v\n%s", err, data)
+	}
+}

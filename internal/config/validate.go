@@ -1,0 +1,497 @@
+package config
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"maps"
+	"net"
+	"net/netip"
+	"os"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/luminyra/lane"
+	"github.com/luminyra/resil"
+	"github.com/luminyra/trans"
+	"github.com/luminyra/veto"
+)
+
+// IdentityPrefix starts every header that carries the identity quay verified.
+// Clients cannot set them, and neither can a route's header rules.
+const IdentityPrefix = "x-quay-"
+
+var namePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$`)
+
+// nulls reports the keys and items of a document that have no value.
+func nulls(path string, v any) []error {
+	switch v := v.(type) {
+	case nil:
+		if path == "" {
+			return []error{errors.New("the document is empty")}
+		}
+		return []error{fmt.Errorf("%s: has no value; remove the key or set one", path)}
+	case map[string]any:
+		var errs []error
+		for _, k := range slices.Sorted(maps.Keys(v)) {
+			p := k
+			if path != "" {
+				p = path + "." + k
+			}
+			errs = append(errs, nulls(p, v[k])...)
+		}
+		return errs
+	case []any:
+		var errs []error
+		for i, item := range v {
+			errs = append(errs, nulls(path+"["+strconv.Itoa(i)+"]", item)...)
+		}
+		return errs
+	}
+	return nil
+}
+
+type problems struct{ list []veto.Violation }
+
+func (p *problems) add(field, format string, args ...any) {
+	p.list = append(p.list, veto.Violation{Field: field, Reason: "INVALID", Message: fmt.Sprintf(format, args...)})
+}
+
+// check reports err, which may hold joined errors, under field.
+func (p *problems) check(field string, err error) {
+	if err == nil {
+		return
+	}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, e := range joined.Unwrap() {
+			p.check(field, e)
+		}
+		return
+	}
+	if f, ok := err.(interface{ Field() string }); ok {
+		field += "." + f.Field()
+		if u := errors.Unwrap(err); u != nil {
+			err = u
+		}
+	}
+	p.add(field, "%s", err)
+}
+
+func (p *problems) nonNegative(field string, d time.Duration) {
+	if d < 0 {
+		p.add(field, "must not be negative")
+	}
+}
+
+func (p *problems) name(field, name string, seen map[string]bool) {
+	switch {
+	case !namePattern.MatchString(name):
+		p.add(field, "must be lower-case letters, digits, '.', '_' or '-', got %q", name)
+	case seen[name]:
+		p.add(field, "%q is used twice", name)
+	}
+	seen[name] = true
+}
+
+func at(list string, i int) string { return list + "[" + strconv.Itoa(i) + "]" }
+
+// Validate reports every problem of the configuration at once, as a
+// *veto.Error whose violations name fields by their keys.
+func (c *Config) Validate() error {
+	p := &problems{}
+	c.validateServer(p)
+	providers := c.validateProviders(p)
+	clusters := c.validateClusters(p)
+	c.validateRoutes(p, providers, clusters)
+	if len(p.list) == 0 {
+		return nil
+	}
+	return &veto.Error{Violations: p.list}
+}
+
+func (c *Config) validateServer(p *problems) {
+	if len(c.Listeners) == 0 {
+		p.add("listeners", "at least one listener is required")
+	}
+	names := map[string]bool{}
+	for i, l := range c.Listeners {
+		f := at("listeners", i)
+		p.name(f+".name", l.Name, names)
+		if _, _, err := net.SplitHostPort(l.Address); err != nil {
+			p.add(f+".address", "must be host:port")
+		}
+		p.nonNegative(f+".read_header_timeout", l.ReadHeaderTimeout)
+		p.nonNegative(f+".idle_timeout", l.IdleTimeout)
+		if l.MaxHeaderBytes < 0 {
+			p.add(f+".max_header_bytes", "must not be negative")
+		}
+		if t := l.TLS; t != nil {
+			p.check(f+".tls", t.Config.Validate())
+			if t.CertFile == "" && len(t.Certificates) == 0 {
+				p.add(f+".tls", "needs cert_file and key_file, or certificates")
+			}
+			switch t.ClientAuth {
+			case "":
+			case "require", "optional":
+				if t.ClientCAFile == "" {
+					p.add(f+".tls.client_auth", "needs client_ca_file")
+				}
+			default:
+				p.add(f+".tls.client_auth", `must be "require" or "optional"`)
+			}
+			if t.MinVersion != "" && t.MinVersion != "1.2" && t.MinVersion != "1.3" {
+				p.add(f+".tls.min_version", `must be "1.2" or "1.3"`)
+			}
+		}
+	}
+	if !c.Admin.Disabled {
+		if _, _, err := net.SplitHostPort(c.Admin.Address); err != nil {
+			p.add("admin.address", "must be host:port")
+		}
+	}
+	for i, s := range c.TrustedProxies {
+		if _, err := ParsePrefix(s); err != nil {
+			p.add(at("trusted_proxies", i), "must be an address or CIDR prefix")
+		}
+	}
+	p.nonNegative("upgrade.ready_timeout", c.Upgrade.ReadyTimeout)
+	if s := c.LoadShedding; s != nil && !(s.CPUThreshold > 0 && s.CPUThreshold <= 1) {
+		p.add("load_shedding.cpu_threshold", "must be above 0 and at most 1")
+	}
+	for _, name := range slices.Sorted(maps.Keys(c.Discovery)) {
+		d, f := c.Discovery[name], "discovery."+name
+		n := 0
+		if d.DNS != nil {
+			n++
+			p.check(f+".dns", d.DNS.DNSConfig.Validate())
+		}
+		if d.Consul != nil {
+			n++
+			p.check(f+".consul", d.Consul.Validate())
+		}
+		if d.K8s != nil {
+			n++
+			p.check(f+".k8s", d.K8s.Validate())
+		}
+		if n != 1 {
+			p.add(f, "needs exactly one of dns, consul and k8s")
+		}
+	}
+}
+
+// ParsePrefix parses a CIDR prefix or a single address.
+func ParsePrefix(s string) (netip.Prefix, error) {
+	if a, err := netip.ParseAddr(s); err == nil {
+		return netip.PrefixFrom(a, a.BitLen()), nil
+	}
+	return netip.ParsePrefix(s)
+}
+
+// validateProviders returns the kind of each provider by name.
+func (c *Config) validateProviders(p *problems) map[string]string {
+	kinds := map[string]string{}
+	names := map[string]bool{}
+	for i, pr := range c.Auth.Providers {
+		f := at("auth.providers", i)
+		p.name(f+".name", pr.Name, names)
+		kinds[pr.Name] = pr.Kind()
+		switch pr.Kind() {
+		case "":
+			p.add(f, "needs exactly one of jwt, api_key, hmac and mtls")
+		case "jwt":
+			validateJWT(p, f+".jwt", pr.JWT)
+		case "api_key":
+			validateAPIKey(p, f+".api_key", pr.APIKey)
+		case "hmac":
+			validateHMAC(p, f+".hmac", pr.HMAC)
+		case "mtls":
+			p.check(f+".mtls", pr.MTLS.Validate())
+			if len(pr.MTLS.Allow) == 0 {
+				p.add(f+".mtls.allow", "is required")
+			}
+			if pr.ForwardCredential != nil {
+				p.add(f+".forward_credential", "does not apply to mtls")
+			}
+			if !slices.ContainsFunc(c.Listeners, func(l Listener) bool { return l.TLS != nil && l.TLS.ClientCAFile != "" }) {
+				p.add(f+".mtls", "needs a listener with tls.client_ca_file")
+			}
+		}
+	}
+	return kinds
+}
+
+func validateJWT(p *problems, f string, j *JWT) {
+	if j.Issuer == "" {
+		p.add(f+".issuer", "is required")
+	}
+	if len(j.Audience) == 0 {
+		p.add(f+".audience", "is required")
+	}
+	sources := 0
+	for _, set := range []bool{j.JWKSURL != "", j.OIDC, len(j.PublicKeys) > 0} {
+		if set {
+			sources++
+		}
+	}
+	if sources != 1 {
+		p.add(f, "needs exactly one of jwks_url, oidc and public_keys")
+	}
+	for i, k := range j.PublicKeys {
+		if k.ID == "" || k.File == "" {
+			p.add(at(f+".public_keys", i), "needs kid and file")
+		}
+	}
+	for i, a := range j.Algorithms {
+		switch a {
+		case "RS256", "ES256", "EdDSA":
+		default:
+			p.add(at(f+".algorithms", i), "must be RS256, ES256 or EdDSA")
+		}
+	}
+	p.nonNegative(f+".leeway", j.Leeway)
+	p.check(f+".jwks", j.JWKS.Validate())
+}
+
+func validateAPIKey(p *problems, f string, a *APIKey) {
+	if a.Prefix == "" {
+		p.add(f+".prefix", "is required")
+	}
+	if h := a.Header; h != "" && (!isToken(h) || strings.HasPrefix(strings.ToLower(h), IdentityPrefix) || strings.EqualFold(h, "Authorization")) {
+		p.add(f+".header", "must be a header name other than Authorization and X-Quay-*")
+	}
+	if len(a.Keys) == 0 {
+		p.add(f+".keys", "is required")
+	}
+	ids := map[string]bool{}
+	for i, k := range a.Keys {
+		kf := at(f+".keys", i)
+		if k.ID == "" || ids[k.ID] {
+			p.add(kf+".id", "is required and must be unique")
+		}
+		ids[k.ID] = true
+		if b, err := hex.DecodeString(k.SHA256); err != nil || len(b) != sha256.Size {
+			p.add(kf+".sha256", "must be 64 hex digits")
+		}
+		if k.Subject == "" {
+			p.add(kf+".subject", "is required")
+		}
+	}
+}
+
+func validateHMAC(p *problems, f string, h *HMAC) {
+	p.nonNegative(f+".skew", h.Skew)
+	if h.MaxBody < 0 {
+		p.add(f+".max_body", "must not be negative")
+	}
+	if len(h.Keys) == 0 {
+		p.add(f+".keys", "is required")
+	}
+	ids := map[string]bool{}
+	for i, k := range h.Keys {
+		kf := at(f+".keys", i)
+		if k.ID == "" || ids[k.ID] {
+			p.add(kf+".id", "is required and must be unique")
+		}
+		ids[k.ID] = true
+		if (k.Secret == "") == (k.SecretFile == "") {
+			p.add(kf, "needs exactly one of secret and secret_file")
+		}
+		if k.Subject == "" {
+			p.add(kf+".subject", "is required")
+		}
+	}
+}
+
+func (c *Config) validateClusters(p *problems) map[string]Cluster {
+	clusters := map[string]Cluster{}
+	names := map[string]bool{}
+	for i, cl := range c.Clusters {
+		f := at("clusters", i)
+		p.name(f+".name", cl.Name, names)
+		clusters[cl.Name] = cl
+		if d := cl.Discovery; d != nil && d.Discoverer != "" {
+			if _, ok := c.Discovery[d.Discoverer]; !ok {
+				p.add(f+".discovery.discoverer", "names no entry of discovery")
+			}
+		}
+		t := cl.UpstreamTLS
+		if t == nil {
+			continue
+		}
+		f += ".upstream_tls"
+		if cl.Protocol == lane.H2C {
+			p.add(f, "h2c is HTTP/2 without TLS; use protocol h2")
+		}
+		if (t.CertFile == "") != (t.KeyFile == "") {
+			p.add(f, "needs cert_file and key_file together")
+		}
+		if t.CAFile == "" && t.CertFile == "" {
+			p.add(f, "needs ca_file or cert_file")
+		}
+		if t.CAFile != "" && cl.ServerName == "" {
+			p.add(at("clusters", i)+".server_name", "is required with upstream_tls.ca_file")
+		}
+	}
+	return clusters
+}
+
+// Lane returns the lane configuration of the routes and clusters, without
+// plugins and internal routes.
+func (c *Config) Lane() lane.Config {
+	var lc lane.Config
+	for _, cl := range c.Clusters {
+		lc.Clusters = append(lc.Clusters, cl.Cluster)
+	}
+	for _, r := range c.Routes {
+		lc.Routes = append(lc.Routes, r.Route)
+	}
+	return lc
+}
+
+func (c *Config) validateRoutes(p *problems, providers map[string]string, clusters map[string]Cluster) {
+	if len(c.Routes) == 0 {
+		p.add("routes", "at least one route is required")
+	}
+	if err := c.Lane().Validate(); err != nil {
+		if v, ok := errors.AsType[*veto.Error](err); ok {
+			p.list = append(p.list, v.Violations...)
+		} else {
+			p.add("routes", "%s", err)
+		}
+	}
+	names := map[string]bool{}
+	for i, r := range c.Routes {
+		f := at("routes", i)
+		if r.Name != "" {
+			p.name(f+".name", r.Name, names)
+		}
+		for _, rules := range []struct {
+			key string
+			h   lane.HeaderRules
+		}{{"request_headers", r.RequestHeaders}, {"response_headers", r.ResponseHeaders}} {
+			touched := slices.Concat(slices.Collect(maps.Keys(rules.h.Set)), slices.Collect(maps.Keys(rules.h.Add)), rules.h.Remove)
+			for _, h := range touched {
+				if rules.key == "request_headers" && strings.HasPrefix(strings.ToLower(h), IdentityPrefix) {
+					p.add(f+"."+rules.key, "%s is set by quay only", h)
+				}
+			}
+		}
+		validatePlugins(p, f+".plugins", r.Plugins, providers)
+		if r.Transcode != nil {
+			validateTranscode(p, f, r, clusters)
+		}
+	}
+}
+
+func validatePlugins(p *problems, f string, pl Plugins, providers map[string]string) {
+	a := pl.Auth
+	switch {
+	case a == nil:
+		p.add(f+".auth", `is required: set "providers", or "public: true" for an open route`)
+	case a.Public && (len(a.Providers) > 0 || len(a.Scopes) > 0):
+		p.add(f+".auth.public", "excludes providers and scopes")
+	case !a.Public && len(a.Providers) == 0:
+		p.add(f+".auth.providers", `is required unless "public: true"`)
+	default:
+		for i, name := range a.Providers {
+			if _, ok := providers[name]; !ok {
+				p.add(at(f+".auth.providers", i), "names no provider %q", name)
+			}
+		}
+		for i, s := range a.Scopes {
+			if s == "" {
+				p.add(at(f+".auth.scopes", i), "must not be empty")
+			}
+		}
+	}
+	if pl.MaxConcurrency < 0 {
+		p.add(f+".max_concurrency", "must not be negative")
+	}
+	if rl := pl.RateLimit; rl != nil {
+		if rl.Global == nil && rl.PerIP == nil && rl.PerSubject == nil {
+			p.add(f+".rate_limit", "needs global, per_ip or per_subject")
+		}
+		for _, l := range []struct {
+			key   string
+			limit *Limit
+		}{{"global", rl.Global}, {"per_ip", rl.PerIP}, {"per_subject", rl.PerSubject}} {
+			if l.limit == nil {
+				continue
+			}
+			p.check(f+".rate_limit."+l.key, l.limit.Resil().Validate())
+			if l.limit.MaxKeys < 0 {
+				p.add(f+".rate_limit."+l.key+".max_keys", "must not be negative")
+			}
+		}
+		if rl.PerSubject != nil && a != nil && a.Public {
+			p.add(f+".rate_limit.per_subject", "needs authentication; the route is public")
+		}
+	}
+	if pl.CORS != nil {
+		if len(pl.CORS.AllowedOrigins) == 0 {
+			p.add(f+".cors.allowed_origins", "is required")
+		}
+		p.check(f+".cors", pl.CORS.Trans().Validate())
+	}
+}
+
+func validateTranscode(p *problems, f string, r Route, clusters map[string]Cluster) {
+	t, tf := r.Transcode, f+".transcode"
+	if len(t.Services) == 0 {
+		p.add(tf+".services", "is required: list the services to expose")
+	}
+	for i, s := range t.Services {
+		if s == "" || strings.ContainsAny(s, "/ ") {
+			p.add(at(tf+".services", i), "must be a fully qualified service name")
+		}
+	}
+	p.nonNegative(tf+".refresh", t.Refresh)
+	if t.DescriptorSet != "" {
+		if _, err := os.Stat(t.DescriptorSet); err != nil {
+			p.add(tf+".descriptor_set", "%s", err)
+		}
+	}
+	if t.MaxRequestBytes < 0 {
+		p.add(tf+".max_request_bytes", "must not be negative")
+	}
+	for i, h := range t.ForwardHeaders {
+		if !isToken(h) || strings.HasPrefix(strings.ToLower(h), IdentityPrefix) {
+			p.add(at(tf+".forward_headers", i), "must be a header name other than X-Quay-*")
+		}
+	}
+	if r.Rewrite.Prefix != "" {
+		p.add(f+".rewrite.prefix", "does not apply to a transcode route; paths come from google.api.http")
+	}
+	targets := []string{r.Cluster}
+	for _, s := range r.Split {
+		targets = append(targets, s.Cluster)
+	}
+	for _, name := range targets {
+		if cl, ok := clusters[name]; ok && cl.Protocol != lane.H2 && cl.Protocol != lane.H2C {
+			p.add(tf, "cluster %q must have protocol h2 or h2c", name)
+		}
+	}
+}
+
+func isToken(s string) bool {
+	return s != "" && !strings.ContainsFunc(s, func(r rune) bool {
+		return !('a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || r == '-' || r == '_' || r == '.')
+	})
+}
+
+// Resil returns the limiter settings of l.
+func (l *Limit) Resil() resil.LimiterConfig {
+	return resil.LimiterConfig{Rate: l.Rate, Per: l.Per, Burst: l.Burst, MaxWait: l.MaxWait}
+}
+
+// Trans returns the middleware settings of c.
+func (c *CORS) Trans() trans.CORSConfig {
+	return trans.CORSConfig{
+		AllowedOrigins: c.AllowedOrigins, AllowedMethods: c.AllowedMethods, AllowedHeaders: c.AllowedHeaders,
+		ExposedHeaders: c.ExposedHeaders, AllowCredentials: c.AllowCredentials, MaxAge: c.MaxAge,
+	}
+}

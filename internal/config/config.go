@@ -1,0 +1,328 @@
+// Package config is quay's configuration file: its types, strict decoding,
+// validation and redaction.
+package config
+
+import (
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/luminyra/codec/yaml"
+	"github.com/luminyra/disc"
+	"github.com/luminyra/disc/consul"
+	"github.com/luminyra/disc/k8s"
+	"github.com/luminyra/lane"
+	"github.com/luminyra/mint"
+	"github.com/luminyra/obs/telemetry"
+	"github.com/luminyra/seal"
+	"github.com/luminyra/sl"
+	"github.com/luminyra/srv"
+)
+
+// Config is the whole configuration file. Sections tagged reload:"restart"
+// keep their value until the next start or binary upgrade.
+type Config struct {
+	Listeners      []Listener            `yaml:"listeners" reload:"restart"`
+	Admin          Admin                 `yaml:"admin" env:"ADMIN" reload:"restart"`
+	Log            sl.Config             `yaml:"log" env:"LOG" reload:"restart"`
+	AccessLog      AccessLog             `yaml:"access_log" reload:"restart"`
+	Telemetry      telemetry.Config      `yaml:"telemetry" env:"TELEMETRY" reload:"restart"`
+	Lifecycle      srv.Config            `yaml:"lifecycle" env:"LIFECYCLE" reload:"restart"`
+	Upgrade        Upgrade               `yaml:"upgrade" reload:"restart"`
+	TrustedProxies []string              `yaml:"trusted_proxies" env:"TRUSTED_PROXIES" reload:"restart"`
+	LoadShedding   *LoadShedding         `yaml:"load_shedding" reload:"restart"`
+	Discovery      map[string]Discoverer `yaml:"discovery" reload:"restart"`
+	Auth           Auth                  `yaml:"auth"`
+	Clusters       []Cluster             `yaml:"clusters"`
+	Routes         []Route               `yaml:"routes"`
+}
+
+// Listener is one public address.
+type Listener struct {
+	Name    string `yaml:"name"`
+	Address string `yaml:"address"`
+	// TLS terminates TLS. Without it the listener speaks HTTP/1.1 and h2c.
+	TLS               *TLS          `yaml:"tls"`
+	ReadHeaderTimeout time.Duration `yaml:"read_header_timeout"`
+	IdleTimeout       time.Duration `yaml:"idle_timeout"`
+	MaxHeaderBytes    int           `yaml:"max_header_bytes"`
+}
+
+// TLS is the server TLS of a listener. Certificates reload from their files.
+type TLS struct {
+	mint.Config
+	// ClientCAFile turns on client certificate verification.
+	ClientCAFile string `yaml:"client_ca_file"`
+	// ClientAuth is "require", the default with ClientCAFile, or "optional".
+	ClientAuth string `yaml:"client_auth"`
+	// MinVersion is "1.2", the default, or "1.3".
+	MinVersion string `yaml:"min_version"`
+}
+
+// Admin is the administration listener.
+type Admin struct {
+	Address string `yaml:"address" env:"ADDRESS" default:"127.0.0.1:9901"`
+	// AllowRemote serves /status, /config and /reload to peers that are not
+	// on the loopback interface. Probes and /metrics are always served.
+	AllowRemote bool `yaml:"allow_remote" env:"ALLOW_REMOTE"`
+	// Disabled turns the admin listener off.
+	Disabled bool `yaml:"disabled"`
+}
+
+// AccessLog configures the request log.
+type AccessLog struct {
+	Disabled bool `yaml:"disabled"`
+}
+
+// Upgrade enables zero-downtime binary upgrades on SIGUSR2.
+type Upgrade struct {
+	Enabled      bool          `yaml:"enabled"`
+	PIDFile      string        `yaml:"pid_file"`
+	ReadyTimeout time.Duration `yaml:"ready_timeout"`
+}
+
+// LoadShedding rejects requests while the process is short of CPU.
+type LoadShedding struct {
+	CPUThreshold float64 `yaml:"cpu_threshold"`
+}
+
+// Discoverer is a source of endpoints. Exactly one field is set.
+type Discoverer struct {
+	DNS    *DNS           `yaml:"dns"`
+	Consul *consul.Config `yaml:"consul"`
+	K8s    *k8s.Config    `yaml:"k8s"`
+}
+
+// DNS resolves a service name with A/AAAA or SRV records.
+type DNS struct {
+	disc.DNSConfig
+	// Host is the DNS name of a service, with "{service}" replaced by the
+	// cluster's discovery.service. The default is "{service}".
+	Host string `yaml:"host"`
+}
+
+// Auth declares the authentication providers that routes name.
+type Auth struct {
+	Providers []Provider `yaml:"providers"`
+}
+
+// Provider verifies one kind of credential. Exactly one of JWT, APIKey, HMAC
+// and MTLS is set.
+type Provider struct {
+	Name string `yaml:"name"`
+	// ForwardCredential passes the verified credential to the backend. The
+	// default is true for jwt, so that services can verify the token again,
+	// and false for api_key and hmac.
+	ForwardCredential *bool            `yaml:"forward_credential"`
+	JWT               *JWT             `yaml:"jwt"`
+	APIKey            *APIKey          `yaml:"api_key"`
+	HMAC              *HMAC            `yaml:"hmac"`
+	MTLS              *seal.MTLSConfig `yaml:"mtls"`
+}
+
+// Kind returns "jwt", "api_key", "hmac" or "mtls", or "" when not exactly one
+// block is set.
+func (p Provider) Kind() string {
+	var kinds []string
+	if p.JWT != nil {
+		kinds = append(kinds, "jwt")
+	}
+	if p.APIKey != nil {
+		kinds = append(kinds, "api_key")
+	}
+	if p.HMAC != nil {
+		kinds = append(kinds, "hmac")
+	}
+	if p.MTLS != nil {
+		kinds = append(kinds, "mtls")
+	}
+	if len(kinds) != 1 {
+		return ""
+	}
+	return kinds[0]
+}
+
+// Forwards reports whether the verified credential goes to the backend.
+func (p Provider) Forwards() bool {
+	if p.ForwardCredential != nil {
+		return *p.ForwardCredential
+	}
+	return p.JWT != nil
+}
+
+// JWT verifies bearer tokens. Exactly one of JWKSURL, OIDC and PublicKeys
+// supplies the keys.
+type JWT struct {
+	Issuer     string        `yaml:"issuer"`
+	Audience   []string      `yaml:"audience"`
+	Algorithms []string      `yaml:"algorithms"`
+	Leeway     time.Duration `yaml:"leeway"`
+	// JWKSURL is the URL of the key set.
+	JWKSURL string `yaml:"jwks_url"`
+	// OIDC discovers the key set from the issuer.
+	OIDC bool `yaml:"oidc"`
+	// PublicKeys are PEM encoded public keys in files.
+	PublicKeys []PublicKey     `yaml:"public_keys"`
+	JWKS       seal.JWKSConfig `yaml:"jwks"`
+}
+
+// PublicKey is a key ID and the file that holds its public key.
+type PublicKey struct {
+	ID   string `yaml:"kid"`
+	File string `yaml:"file"`
+}
+
+// APIKey verifies API keys made by quay apikey or seal.GenerateAPIKey.
+type APIKey struct {
+	Prefix string `yaml:"prefix"`
+	// Header carries the key; the default is X-API-Key.
+	Header string `yaml:"header"`
+	// Bearer also accepts the key as a bearer token.
+	Bearer bool        `yaml:"bearer"`
+	Keys   []APIRecord `yaml:"keys"`
+}
+
+// APIRecord is the stored form of one API key.
+type APIRecord struct {
+	ID string `yaml:"id"`
+	// SHA256 is the hex SHA-256 of the whole key.
+	SHA256    string    `yaml:"sha256"`
+	Subject   string    `yaml:"subject"`
+	Tenant    string    `yaml:"tenant"`
+	Scopes    []string  `yaml:"scopes"`
+	ExpiresAt time.Time `yaml:"expires_at"`
+}
+
+// HMAC verifies signed requests.
+type HMAC struct {
+	Headers []string      `yaml:"headers"`
+	Skew    time.Duration `yaml:"skew"`
+	MaxBody int64         `yaml:"max_body"`
+	// AllowReplay accepts signatures without a nonce, which can then be
+	// replayed within Skew. Nonces are tracked per gateway process.
+	AllowReplay bool         `yaml:"allow_replay"`
+	Keys        []HMACRecord `yaml:"keys"`
+}
+
+// HMACRecord is one signing key. Exactly one of Secret and SecretFile is set.
+type HMACRecord struct {
+	ID         string   `yaml:"id"`
+	Secret     string   `yaml:"secret"`
+	SecretFile string   `yaml:"secret_file"`
+	Subject    string   `yaml:"subject"`
+	Tenant     string   `yaml:"tenant"`
+	Scopes     []string `yaml:"scopes"`
+}
+
+// Cluster is a lane cluster with the gateway's upstream TLS settings.
+type Cluster struct {
+	lane.Cluster
+	// UpstreamTLS connects with TLS using private authorities or a client
+	// certificate. It reloads from its files.
+	UpstreamTLS *UpstreamTLS `yaml:"upstream_tls"`
+}
+
+// UpstreamTLS is the client TLS of a cluster.
+type UpstreamTLS struct {
+	CAFile   string `yaml:"ca_file"`
+	CertFile string `yaml:"cert_file"`
+	KeyFile  string `yaml:"key_file"`
+}
+
+// Route is a lane route with typed plugin settings. A route with Transcode
+// serves HTTP/JSON from a gRPC cluster.
+type Route struct {
+	lane.Route
+	Plugins   Plugins    `yaml:"plugins"`
+	Transcode *Transcode `yaml:"transcode"`
+}
+
+// Plugins are the policies of a route. Auth is required.
+type Plugins struct {
+	Auth           *RouteAuth `yaml:"auth"`
+	RateLimit      *RateLimit `yaml:"rate_limit"`
+	CORS           *CORS      `yaml:"cors"`
+	MaxConcurrency int        `yaml:"max_concurrency"`
+}
+
+// RouteAuth says who may use a route: everyone, or a caller that one of the
+// providers authenticates and that has every scope.
+type RouteAuth struct {
+	Public    bool     `yaml:"public"`
+	Providers []string `yaml:"providers"`
+	Scopes    []string `yaml:"scopes"`
+}
+
+// RateLimit limits the route as a whole, each client address and each
+// authenticated subject.
+type RateLimit struct {
+	Global     *Limit `yaml:"global"`
+	PerIP      *Limit `yaml:"per_ip"`
+	PerSubject *Limit `yaml:"per_subject"`
+}
+
+// Limit is a token bucket.
+type Limit struct {
+	Rate    float64       `yaml:"rate"`
+	Per     time.Duration `yaml:"per"`
+	Burst   int           `yaml:"burst"`
+	MaxWait time.Duration `yaml:"max_wait"`
+	// MaxKeys bounds the callers tracked by per_ip and per_subject; the
+	// default is 100000.
+	MaxKeys int `yaml:"max_keys"`
+}
+
+// CORS is the cross-origin policy of a route.
+type CORS struct {
+	AllowedOrigins   []string      `yaml:"allowed_origins"`
+	AllowedMethods   []string      `yaml:"allowed_methods"`
+	AllowedHeaders   []string      `yaml:"allowed_headers"`
+	ExposedHeaders   []string      `yaml:"exposed_headers"`
+	AllowCredentials bool          `yaml:"allow_credentials"`
+	MaxAge           time.Duration `yaml:"max_age"`
+}
+
+// Transcode serves the listed gRPC services as HTTP/JSON by their
+// google.api.http annotations.
+type Transcode struct {
+	// Services are the fully qualified names to expose.
+	Services []string `yaml:"services"`
+	// DescriptorSet is a file from protoc or buf build. Without it the
+	// descriptors come from the server's reflection service.
+	DescriptorSet string `yaml:"descriptor_set"`
+	// Refresh is how often descriptors are read again; the default is 1m.
+	Refresh time.Duration `yaml:"refresh"`
+	// GRPCWeb also serves gRPC-Web.
+	GRPCWeb bool `yaml:"grpc_web"`
+	// GRPC also passes native gRPC calls of the listed services through.
+	GRPC bool `yaml:"grpc"`
+	// ForwardHeaders are request headers sent to the backend as metadata,
+	// besides Authorization, trace context and the identity headers.
+	ForwardHeaders []string `yaml:"forward_headers"`
+	// ResponseHeaders are response metadata copied to HTTP headers.
+	ResponseHeaders []string `yaml:"response_headers"`
+	// MaxRequestBytes limits a request body; the default is 4 MiB.
+	MaxRequestBytes int64 `yaml:"max_request_bytes"`
+}
+
+// Decode decodes a YAML document strictly. Unknown keys are errors, and so is
+// a key without a value, such as a bare "auth:", which would otherwise leave
+// the setting silently unset.
+func Decode(data []byte, v any) error {
+	var doc any
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return err
+	}
+	if err := errors.Join(nulls("", doc)...); err != nil {
+		return err
+	}
+	return yaml.Unmarshal(data, v)
+}
+
+// Clone returns a deep enough copy of c to redact it.
+func (c *Config) clone() *Config {
+	d := *c
+	d.Auth.Providers = slices.Clone(c.Auth.Providers)
+	d.Routes = slices.Clone(c.Routes)
+	return &d
+}

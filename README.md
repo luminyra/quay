@@ -1,0 +1,412 @@
+# quay
+
+A gRPC-first API gateway assembled from the [Luminyra](https://github.com/luminyra) libraries. One binary and one YAML file give you:
+
+- reverse proxying of gRPC, HTTP, WebSocket and Server-Sent Events with load balancing, health checks, outlier ejection and retries ([lane](https://github.com/luminyra/lane));
+- HTTP/JSON and gRPC-Web in front of gRPC services, from their `google.api.http` annotations, with no code generation;
+- JWT, API key, HMAC and mutual TLS authentication, with a verified identity passed to backends;
+- rate limits, concurrency caps and CORS per route;
+- TLS termination with SNI and certificate reload, and mTLS to backends;
+- discovery by DNS, Consul or Kubernetes EndpointSlices;
+- hot reload, graceful shutdown, zero-downtime binary upgrade, metrics and tracing.
+
+## Status
+
+Pre-release. Some Luminyra libraries that quay uses (lane, mint, disc/k8s, and unreleased changes of others) have no published version yet, so quay builds only inside the Luminyra workspace: check out the libraries next to quay, with their `go.work`. The `replace` directives at the end of `go.mod` go away with the first releases, and `go install` works from then on.
+
+## Quickstart
+
+In two terminals, from the `quay` directory:
+
+```sh
+go run ./examples/backend                      # a gRPC service on 127.0.0.1:50051
+go run ./cmd/quay -config examples/quay.yaml   # quay on 127.0.0.1:8080
+```
+
+Start the backend first. A backend that fails its first health check gets traffic again after two successful checks, 4 seconds with the example's settings.
+
+Then:
+
+```sh
+# HTTP/JSON, transcoded to gRPC
+curl localhost:8080/v1/echo/hello
+curl localhost:8080/v1/echo -H 'Content-Type: application/json' -d '{"text":"posted"}'
+curl -N localhost:8080/v1/count/3              # a server stream, one JSON object per line
+
+# the route allows 10 requests at once and 5 a second per client, then answers 429
+for i in $(seq 14); do curl -s -o /dev/null -w '%{http_code} ' localhost:8080/v1/echo/x; done; echo
+
+# native gRPC needs an API key; without one the status is 16, UNAUTHENTICATED
+curl -si --http2-prior-knowledge -X POST localhost:8080/test.v1.Echo/Say -H 'Content-Type: application/grpc'
+
+# the admin address
+curl localhost:9901/readyz
+curl localhost:9901/status
+curl localhost:9901/metrics
+```
+
+`examples/quay.yaml` contains a demo API key that is public knowledge. Make your own with `quay apikey`.
+
+## Commands
+
+| Command | Does |
+| --- | --- |
+| `quay -config quay.yaml` | serves |
+| `quay check -config quay.yaml` | validates the file and loads the certificates, keys and descriptor sets it names, without serving or contacting anything; exit status 2 on error |
+| `quay apikey -prefix name` | prints a new API key, shown once, and its record for the configuration |
+| `quay version` | prints the version |
+
+## Configuration
+
+Durations are written like `500ms`, `5s` or `2m`. Decoding is strict: an unknown key, an unknown plugin, a key without a value (a bare `auth:`) and a route without an `auth` plugin are all errors, and every problem is reported at once with its field, such as `routes[2].plugins.auth.providers[0]`.
+
+`${NAME}` in the file is replaced from the environment, which is the way to keep secrets out of it. `QUAY_CONFIG` names the file when `-config` does not. Some settings can also be overridden by `QUAY_` variables; `quay -h` lists them, for example `QUAY_LOG_LEVEL` and `QUAY_ADMIN_ADDRESS`.
+
+### Top level
+
+| Key | Reload | Meaning |
+| --- | --- | --- |
+| `listeners` | restart | public addresses; at least one |
+| `admin` | restart | administration address |
+| `log.level`, `log.format` | restart | `debug`, `info` (default), `warn`, `error`; `json` (default) or `text` |
+| `access_log.disabled` | restart | turns the request log off |
+| `telemetry` | restart | tracing and metrics |
+| `lifecycle` | restart | startup and shutdown times |
+| `upgrade` | restart | binary upgrade on `SIGUSR2` |
+| `trusted_proxies` | restart | addresses or CIDRs whose `X-Forwarded-For` names the client |
+| `load_shedding.cpu_threshold` | restart | above 0, at most 1: shed requests with 503 when the process runs short of CPU |
+| `discovery` | restart | named sources of endpoints |
+| `auth.providers` | yes | named ways to authenticate |
+| `clusters` | yes | backends |
+| `routes` | yes | which requests go where, under which policies |
+
+A change to a `restart` section is logged and ignored until the next start or binary upgrade.
+
+### listeners
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `name`, `address` | required | a name and `host:port` |
+| `tls` | none | terminate TLS; without it the listener speaks HTTP/1.1 and h2c |
+| `read_header_timeout` | `10s` | time to read request headers |
+| `idle_timeout` | `2m` | keep-alive idle time |
+| `max_header_bytes` | 1 MiB | |
+
+There is no server read or write timeout, which would cut streams; routes have their own limits.
+
+`tls`:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `cert_file`, `key_file` | | the default certificate (PEM) |
+| `certificates` | | further `{cert_file, key_file}` pairs, chosen by SNI |
+| `reload_interval` | `10s` | how often the files are checked; new certificates apply to new connections |
+| `expiry_warning` | `720h` | warn this long before a certificate expires |
+| `client_ca_file` | | verify client certificates against these authorities |
+| `client_auth` | `require` | with `client_ca_file`: `require` or `optional` |
+| `min_version` | `"1.2"` | `"1.2"` or `"1.3"` |
+
+### admin
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `address` | `127.0.0.1:9901` | |
+| `allow_remote` | `false` | serve `/status`, `/config` and `/reload` to peers that are not on loopback |
+| `disabled` | `false` | no admin listener |
+
+| Endpoint | Peers | Returns |
+| --- | --- | --- |
+| `GET /livez`, `GET /readyz` | any | liveness; readiness, which fails while draining |
+| `GET /metrics` | any | Prometheus metrics |
+| `GET /status` | loopback | generation, clusters and endpoint health, transcode routes, the last reload error |
+| `GET /config` | loopback | the applied configuration, secrets masked |
+| `POST /reload` | loopback | reloads; 422 with the reason when the new configuration is rejected |
+
+The loopback endpoints also require a loopback `Host`, and cross-origin browser requests are refused. With `allow_remote`, protect the address with the network: it has no authentication.
+
+### discovery
+
+Each entry has a name and exactly one of:
+
+| Kind | Keys |
+| --- | --- |
+| `dns` | `host` (DNS name, `{service}` replaced; default `{service}`), `port` (default `"9090"`), `srv` (use SRV records), `srv_name` (default `grpc`), `interval` (`15s`) |
+| `consul` | `addr` (`http://127.0.0.1:8500`), `token`, `datacenter`, `wait_time`, `zone_meta` |
+| `k8s` | `namespace` (the pod's own), `port` (Service port name; empty for a single port), `host`, `token_file`, `ca_file`, `watch_timeout` (`5m`); in a pod none is needed |
+
+### auth.providers
+
+Each provider has a `name` and exactly one of `jwt`, `api_key`, `hmac` and `mtls`.
+
+`forward_credential` says whether the backend also receives the verified credential. It defaults to `true` for `jwt`, so that services can verify the token again, and `false` for `api_key` and `hmac`. It does not apply to `mtls`.
+
+| Provider | Keys |
+| --- | --- |
+| `jwt` | `issuer`, `audience` (list), and one of `jwks_url`, `oidc: true` (discover from the issuer) or `public_keys: [{kid, file}]`; `algorithms` (`RS256`, `ES256`, `EdDSA`), `leeway`, `jwks: {ttl, min_refresh, max_stale}` |
+| `api_key` | `prefix`, `header` (`X-API-Key`), `bearer` (also accept as a bearer token), `keys: [{id, sha256, subject, tenant, scopes, expires_at}]` |
+| `hmac` | `keys: [{id, secret or secret_file, subject, tenant, scopes}]`, `headers` (additional signed headers), `skew`, `max_body`, `allow_replay` |
+| `mtls` | `allow` (identities such as `dns:*.internal` or `spiffe://prod/ns/*/sa/orders`), `scopes` (map from an `allow` entry to scopes); needs a listener with `client_ca_file` |
+
+A JWT's `sub`, `tid` and `scp`/`scope` claims become the subject, tenant and scopes. HMAC callers sign with [`seal.HMACSigner`](https://github.com/luminyra/seal); nonces are required unless `allow_replay`. API keys are not accepted in query parameters, which end up in logs.
+
+### clusters
+
+The keys are [lane](https://github.com/luminyra/lane)'s, plus `upstream_tls`.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `name` | required | |
+| `protocol` | `http1` | `http1`, `h2` (TLS) or `h2c` (HTTP/2 cleartext, usual for gRPC) |
+| `endpoints` | | `[{address, weight, zone}]` |
+| `discovery` | | `{discoverer, service}` instead of `endpoints` |
+| `tls` | `false` | TLS for `http1`; implied by `h2` and `upstream_tls` |
+| `server_name` | the endpoint's host | name verified and sent as SNI; required with `upstream_tls.ca_file` |
+| `upstream_tls` | system roots | `{ca_file, cert_file, key_file}`: private authorities and a client certificate, reloaded from the files |
+| `load_balancing` | round robin | `{policy: round_robin\|random\|least_request\|peak_ewma\|ring_hash, hash_header, hash_cookie, hash_client_ip}` |
+| `health_check` | none | `{type: http\|grpc, path, service, host, interval (10s), timeout (2s), unhealthy_threshold (3), healthy_threshold (2)}` |
+| `outlier` | none | `{consecutive_failures, failure_rate, min_requests, interval, base_ejection, max_ejection, max_ejected_fraction}` |
+| `panic_threshold` | `0` | share of available endpoints below which health is ignored |
+| `max_requests` | unlimited | requests in flight, then 503 |
+| `retry_budget` | 20% + 10/s | `{ratio, min_per_second, window}` |
+| `connection` | | `{connect_timeout (5s), idle_timeout (90s), max_idle_per_endpoint (1024), max_per_endpoint}` |
+
+### routes
+
+| Key | Meaning |
+| --- | --- |
+| `name` | required, unique; labels logs and metrics |
+| `match` | `{hosts, path or prefix, methods, headers: [{name, value or prefix}]}`; `{param}` matches one segment |
+| `priority` | higher first; otherwise the [most specific route wins](https://github.com/luminyra/lane#route-precedence) |
+| `cluster` or `split` | `split: [{cluster, weight}]` divides traffic |
+| `rewrite` | `{prefix, host, endpoint_host}` |
+| `request_headers`, `response_headers` | `{set, add, remove}`; `X-Quay-*` request headers cannot be set |
+| `timeout` | plain HTTP and transcoded unary calls |
+| `stream_timeout` | gRPC calls, WebSocket, SSE |
+| `idle_timeout`, `response_header_timeout` | |
+| `retry` | `{attempts, per_try_timeout, statuses, grpc_codes, allow_non_idempotent, buffer_bytes, backoff}`; no retries without it. Every gRPC call is a POST, so retrying one needs `allow_non_idempotent` |
+| `plugins` | policies, below; `auth` is required |
+| `transcode` | serve HTTP/JSON from a gRPC cluster, below |
+
+### plugins
+
+They run in this order: CORS, `max_concurrency`, `global`, `per_ip`, authentication, `per_subject`. So preflight requests need no credentials, and `per_ip` also limits attempts to guess them.
+
+```yaml
+plugins:
+  auth:
+    providers: [users, partners]   # any one of them admits the caller
+    scopes: [orders.read]          # the caller needs all of them
+    # or, for an open route:  public: true
+  rate_limit:                      # any of the three
+    global:      {rate: 1000, burst: 100}
+    per_ip:      {rate: 10, burst: 20}
+    per_subject: {rate: 600, per: 1m, burst: 50, max_wait: 100ms, max_keys: 100000}
+  max_concurrency: 200             # requests and streams in progress
+  cors:
+    allowed_origins: ["https://app.example.com"]
+    allowed_methods: [GET, POST]
+    allowed_headers: [Authorization, Content-Type]
+    exposed_headers: [X-Request-Id]
+    allow_credentials: false
+    max_age: 10m
+```
+
+A rejection is 401, 403 or 429 (503 when credentials cannot be checked) as `application/problem+json`, and a gRPC status for gRPC and gRPC-Web callers. A rejected request never reaches the backend. A route that limits `match.methods` must include `OPTIONS` for preflight requests to reach CORS.
+
+`per_ip` counts IPv6 clients by /64. Limits are per quay process: with N replicas a client can get N times the rate.
+
+## Identity headers
+
+Every request header starting with `x-quay-` (in any case, with `-` or `_`) that a client sends is removed, from headers and trailers. quay then sets:
+
+| Header | Value |
+| --- | --- |
+| `X-Quay-Subject` | the authenticated subject |
+| `X-Quay-Tenant` | its tenant, if any |
+| `X-Quay-Scopes` | its scopes, separated by spaces |
+| `X-Quay-Issuer` | the token issuer, if any |
+| `X-Quay-Auth` | the name of the provider that authenticated it |
+| `X-Quay-Client-Ip` | the client address, behind `trusted_proxies` the one they report; set on public routes too |
+
+gRPC backends read them as metadata in lower case (`x-quay-subject`). Bytes a header cannot carry, and `%`, are percent-encoded.
+
+Backends may trust these headers only if nothing but quay can reach them: restrict them with network policy, or require quay's client certificate (`upstream_tls`).
+
+On an authenticated route, only the verified credential is forwarded, and only if its provider sets `forward_credential`; the headers of the route's other providers are removed. **On a public route, the client's `Authorization` and cookies pass through unchecked.** A backend must not treat them as verified by quay.
+
+## Transcoding
+
+A route with `transcode` serves HTTP/JSON from a gRPC cluster (`protocol: h2` or `h2c`):
+
+```yaml
+routes:
+  - name: orders
+    match: {prefix: /v1/orders}
+    cluster: orders
+    timeout: 5s
+    transcode:
+      services: [shop.order.v1.OrderService]   # required: only these are exposed
+      descriptor_set: /etc/quay/orders.binpb   # omit to use server reflection
+      grpc_web: true
+      grpc: true                               # also pass native gRPC of these services
+    plugins: {auth: {providers: [users]}}
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `services` | required | fully qualified service names |
+| `descriptor_set` | reflection | a `FileDescriptorSet` with imports, from `buf build -o orders.binpb` or `protoc --include_imports --descriptor_set_out`; use it for backends without reflection |
+| `refresh` | `1m` | how often descriptors are read again; also on every reload |
+| `grpc_web` | `false` | serve gRPC-Web |
+| `grpc` | `false` | pass native gRPC calls through; otherwise they get `UNIMPLEMENTED` |
+| `forward_headers` | | request headers sent as metadata, besides `Authorization`, trace context, `X-Request-Id` and the identity headers |
+| `response_headers` | | response metadata copied to HTTP headers |
+| `max_request_bytes` | 4 MiB | |
+
+Server streams arrive as JSON lines, or SSE when the client asks for `text/event-stream`; bidirectional and client streams use WebSocket. A transcode route answers 503 until its descriptors are loaded. An unreadable descriptor set, or a service it lacks, rejects the configuration; a failing reflection service is retried while the route keeps serving what it knew.
+
+How it composes with the proxy: the transcoder's gRPC client connects over an in-memory pipe back into lane, so transcoded calls are balanced, health checked, retried and secured by the cluster exactly like passed-through ones, one endpoint per call. Each transcoded request therefore crosses an extra in-process HTTP/2 hop. Consequences:
+
+- `request_headers`, `response_headers` and retries of the route apply to the internal gRPC call, not to the HTTP/JSON exchange.
+- `ring_hash` on a cookie does not apply to transcoded calls; on a header it needs that header in `forward_headers`.
+
+Routes whose credentials a browser attaches by itself (public and mTLS routes) refuse cross-origin unsafe methods, except from the CORS `allowed_origins`.
+
+## Operating
+
+**Reload.** quay reloads when the `-config` file (or the Consul key) changes, on `SIGHUP` and on `POST /reload`. Requests in flight finish on the configuration they started with. An invalid configuration is logged, shown in `/status`, and the previous one stays. Rate limiter buckets survive for rules that did not change, as do JWKS caches, HMAC nonces and upstream connection pools. Changes to certificates are picked up on their own; other files that the configuration names (keys, secrets) are read again on `SIGHUP`.
+
+**Shutdown.** On `SIGTERM` or `SIGINT` readiness fails, quay waits `lifecycle.drain_delay`, stops accepting and lets requests finish within `lifecycle.shutdown_timeout` (30s). See [srv](https://github.com/luminyra/srv) for the other `lifecycle` keys.
+
+**Binary upgrade** (not in containers):
+
+```yaml
+upgrade: {enabled: true, pid_file: /run/quay.pid, ready_timeout: 1m}
+```
+
+Replace the binary and send `SIGUSR2`. The new process inherits the listening sockets; once it is ready the old one drains. No connection is refused. Rate limiter buckets and nonces start empty in the new process.
+
+**Telemetry.** `telemetry: {otlp_endpoint, otlp_insecure, trace_sample_ratio, metric_interval, prometheus}`. With an OTLP endpoint, each request gets a span and its trace context is propagated to the backend. Prometheus metrics include `http_server_request_duration_seconds` and `rpc_server_call_duration_seconds` by route, and `proxy_upstream_errors_total` and `proxy_upstream_retries_total` by cluster. Per-attempt upstream durations are not recorded, because lane does not report attempts.
+
+## Deploying on Kubernetes
+
+The image is built from the workspace root: `make image`.
+
+quay reads EndpointSlices, so it needs a service account that may `list` and `watch` them:
+
+```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: quay}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: quay}
+rules:
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: quay}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: quay}
+subjects: [{kind: ServiceAccount, name: quay}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: quay}
+data:
+  quay.yaml: |
+    listeners: [{name: public, address: ":8080"}]
+    admin: {address: ":9901"}            # probes and metrics; the rest stays loopback only
+    lifecycle: {drain_delay: 5s}
+    discovery:
+      cluster: {k8s: {port: grpc}}       # the Service port named "grpc"
+    auth:
+      providers:
+        - name: users
+          jwt: {issuer: "https://id.example.com", audience: [api], oidc: true}
+    clusters:
+      - name: orders
+        protocol: h2c
+        discovery: {discoverer: cluster, service: orders}
+    routes:
+      - name: orders
+        cluster: orders
+        transcode: {services: [shop.order.v1.OrderService], grpc: true}
+        plugins: {auth: {providers: [users]}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: quay}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: quay}}
+  template:
+    metadata: {labels: {app: quay}}
+    spec:
+      serviceAccountName: quay
+      terminationGracePeriodSeconds: 40
+      containers:
+        - name: quay
+          image: quay:dev                # your registry's tag
+          args: [-config, /etc/quay/quay.yaml]
+          ports: [{name: http, containerPort: 8080}, {name: admin, containerPort: 9901}]
+          livenessProbe: {httpGet: {path: /livez, port: admin}}
+          readinessProbe: {httpGet: {path: /readyz, port: admin}}
+          volumeMounts: [{name: config, mountPath: /etc/quay}]
+      volumes: [{name: config, configMap: {name: quay}}]
+```
+
+Mount the ConfigMap as a directory, not with `subPath`, so that edits reach the pod and reload. Do not expose port 9901 through the public Service. For another namespace, set `discovery.*.k8s.namespace` and bind the Role there.
+
+## Deploying with Consul
+
+Discover services through the local agent:
+
+```yaml
+discovery:
+  consul: {consul: {addr: "http://127.0.0.1:8500", token: "${CONSUL_HTTP_TOKEN}"}}
+clusters:
+  - name: orders
+    protocol: h2c
+    discovery: {discoverer: consul, service: orders}
+```
+
+Only instances that pass their checks are used. The token needs `service:read` and `node:read`.
+
+The configuration itself can also live in Consul KV, and quay reloads when the key changes:
+
+```sh
+consul kv put quay/config @quay.yaml
+QUAY_CONSUL_KEY=quay/config QUAY_CONSUL_ADDR=http://127.0.0.1:8500 quay
+```
+
+`QUAY_CONSUL_TOKEN` supplies the ACL token. A `-config` file and `QUAY_` variables, if given, override the document. Anyone who can write that key controls the gateway, so protect it with ACLs.
+
+## Performance
+
+Apple M4 (10 cores), Go 1.27.3.
+
+`make bench`: one request through `Gateway.ServeHTTP` to a local HTTP/1.1 upstream, serial, median of 5; the upstream and the connection to it are included.
+
+| Route | Time | Memory | Allocations |
+| --- | ---: | ---: | ---: |
+| public | 30.5 µs | 12.9 KB | 87 |
+| API key, three rate limits, concurrency cap | 32.2 µs | 13.4 KB | 93 |
+
+End to end on the same machine: a closed-loop Go load generator (8 gRPC connections, 10 s after 2 s warm-up), quay and one backend as separate processes, access log off, no errors.
+
+| Request | 1 caller | 64 callers |
+| --- | --- | --- |
+| gRPC direct to the backend | 29,400 req/s, p50 32 µs, p99 71 µs | 200,600 req/s, p50 0.23 ms, p99 1.3 ms |
+| gRPC through quay with an API key | 9,200 req/s, p50 103 µs, p99 254 µs | 27,400 req/s, p50 2.1 ms, p99 7.1 ms |
+| HTTP/JSON transcoded by quay | 7,000 req/s, p50 118 µs, p99 491 µs | 26,000 req/s, p50 2.5 ms, p99 4.0 ms |
+| gRPC through a bare `httputil.ReverseProxy`, for scale | 10,500 req/s, p50 91 µs, p99 195 µs | 20,900 req/s, p50 2.8 ms, p99 9.9 ms |
+
+The cost against a direct call is that of proxying HTTP/2 with `net/http`; the load generator, the gateway and the backend also share the cores.
+
+## Development
+
+`make check` runs formatting, module, vet, race and coverage checks (at least 92%); `make help` lists the targets. Tests start real gRPC backends from `internal/testbackend`.
