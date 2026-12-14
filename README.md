@@ -19,7 +19,7 @@ A gRPC-first API gateway assembled from the [Luminyra](https://github.com/luminy
 
 ## Status
 
-Before 1.0, the configuration format and the admin API may still change before 1.0. Install the binary with:
+Before 1.0, the configuration format and the admin API may still change. Install the binary with:
 
 ```sh
 go install github.com/luminyra/quay/cmd/quay@latest
