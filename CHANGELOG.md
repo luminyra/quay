@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-14
+
+Released as `v0.1.0`.
+
 ### Added
 
 - An API gateway for gRPC and HTTP services, configured by one strictly decoded YAML file, with `quay check`, `quay apikey` and `quay version`.
