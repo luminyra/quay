@@ -173,7 +173,7 @@ func Run(ctx context.Context, args []string, o Options) (err error) {
 		service.Add(srv.Serve("upgrader", upgrader))
 	}
 
-	servers := map[string]*srv.HTTPServer{}
+	servers := map[string]interface{ Addr() net.Addr }{}
 	var workers []srv.Component
 	if !cfg.Admin.Disabled {
 		admin := &http.Server{
@@ -181,8 +181,9 @@ func Run(ctx context.Context, args []string, o Options) (err error) {
 			ReadHeaderTimeout: defaultReadHeaderTimeout,
 			IdleTimeout:       defaultIdleTimeout,
 		}
-		servers["admin"] = srv.HTTP(cfg.Admin.Address, admin).Bind(binder)
-		service.Add(srv.Serve("admin", servers["admin"]))
+		server := srv.HTTP(cfg.Admin.Address, admin).Bind(binder)
+		servers["admin"] = server
+		service.Add(srv.Serve("admin", server))
 	}
 
 	handler := http.Handler(a.gw)
@@ -194,6 +195,18 @@ func Run(ctx context.Context, args []string, o Options) (err error) {
 	}
 	var public []srv.Component
 	for _, l := range cfg.Listeners {
+		if l.TCP != nil {
+			server, run, err := a.newTCPServer(l, binder, cfg.AccessLog.Disabled)
+			if err != nil {
+				return srv.UsageError(fmt.Errorf("listener %s: %w", l.Name, err))
+			}
+			for i, fn := range run {
+				workers = append(workers, srv.Worker(fmt.Sprintf("certificates-%s-%d", l.Name, i), fn))
+			}
+			servers[l.Name] = server
+			public = append(public, srv.Serve(l.Name, server))
+			continue
+		}
 		server, run, err := newServer(l, handler, logger)
 		if err != nil {
 			return srv.UsageError(fmt.Errorf("listener %s: %w", l.Name, err))
@@ -204,8 +217,9 @@ func Run(ctx context.Context, args []string, o Options) (err error) {
 		for i, fn := range run {
 			workers = append(workers, srv.Worker(fmt.Sprintf("certificates-%s-%d", l.Name, i), fn))
 		}
-		servers[l.Name] = srv.HTTP(l.Address, server).Bind(binder)
-		public = append(public, srv.Serve(l.Name, servers[l.Name]))
+		served := srv.HTTP(l.Address, server).Bind(binder)
+		servers[l.Name] = served
+		public = append(public, srv.Serve(l.Name, served))
 	}
 	// The transcoded streams end while the listeners drain.
 	public = append(public, srv.Drain("streams", a.gw))
@@ -241,6 +255,22 @@ func Run(ctx context.Context, args []string, o Options) (err error) {
 		}, nil))
 	}
 	return service.Run(ctx)
+}
+
+func (a *app) newTCPServer(l config.Listener, binder srv.Binder, quiet bool) (*tcpServer, []func(context.Context) error, error) {
+	s := &tcpServer{name: l.Name, address: l.Address, cfg: *l.TCP, binder: binder, dial: a.gw.Dial, errorLog: a.logger}
+	if !quiet {
+		s.logger = a.logger
+	}
+	var run []func(context.Context) error
+	if l.TLS != nil {
+		cfg, watch, err := gateway.ServerTLS(*l.TLS, a.logger)
+		if err != nil {
+			return nil, nil, err
+		}
+		s.tls, run = forwardTLS(cfg), watch
+	}
+	return s, run, nil
 }
 
 func newServer(l config.Listener, handler http.Handler, logger *slog.Logger) (*http.Server, []func(context.Context) error, error) {

@@ -79,15 +79,44 @@ type Listener struct {
 	Name    string `yaml:"name"`
 	Address string `yaml:"address"`
 	// TLS terminates TLS. Without it the listener speaks HTTP/1.1 and h2c.
-	TLS               *TLS          `yaml:"tls"`
+	TLS *TLS `yaml:"tls"`
+	// TCP makes the listener forward connections to a cluster, whatever they
+	// carry, instead of serving HTTP.
+	TCP               *TCP          `yaml:"tcp"`
 	ReadHeaderTimeout time.Duration `yaml:"read_header_timeout"`
 	IdleTimeout       time.Duration `yaml:"idle_timeout"`
 	MaxHeaderBytes    int           `yaml:"max_header_bytes"`
 }
 
+// TCP forwards the connections of a listener. With tls the gateway terminates
+// TLS and forwards the plaintext.
+type TCP struct {
+	Cluster string `yaml:"cluster"`
+	// IdleTimeout closes a connection on which nothing has moved; the default
+	// is 1h.
+	IdleTimeout time.Duration `yaml:"idle_timeout"`
+	// MaxConnections bounds the open connections; zero means no bound.
+	MaxConnections int `yaml:"max_connections"`
+}
+
+// ACME obtains and renews certificates from a certificate authority by the
+// TLS-ALPN-01 challenge, which the authority makes to port 443 of each domain.
+type ACME struct {
+	Domains []string `yaml:"domains"`
+	Email   string   `yaml:"email"`
+	// CacheDir keeps the account key and certificates between starts.
+	CacheDir string `yaml:"cache_dir"`
+	// DirectoryURL names the authority; the default is Let's Encrypt.
+	DirectoryURL string `yaml:"directory_url"`
+	// AcceptTOS agrees to the authority's terms of service, which it requires.
+	AcceptTOS bool `yaml:"accept_tos"`
+}
+
 // TLS is the server TLS of a listener. Certificates reload from their files.
 type TLS struct {
 	mint.Config
+	// ACME obtains the certificates, instead of cert_file and key_file.
+	ACME *ACME `yaml:"acme"`
 	// ClientCAFile turns on client certificate verification.
 	ClientCAFile string `yaml:"client_ca_file"`
 	// ClientAuth is "require", the default with ClientCAFile, or "optional".

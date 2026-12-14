@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -210,6 +211,17 @@ func (g *Gateway) Close() error {
 	g.wg.Wait()
 	g.authClient.CloseIdleConnections()
 	return g.proxy.Close()
+}
+
+// Dial connects to a cluster by its configured name, for a TCP listener. key
+// keeps a client on one endpoint with ring_hash.
+func (g *Gateway) Dial(ctx context.Context, cluster, key string) (net.Conn, error) {
+	if s := g.current.Load(); s != nil {
+		if renamed, ok := s.renamed[cluster]; ok {
+			cluster = renamed
+		}
+	}
+	return g.proxy.Dial(ctx, cluster, key)
 }
 
 // Status describes what the gateway serves.

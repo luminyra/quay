@@ -11,6 +11,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Rate limits shared between replicas, with `shared: true` and a NATS
   `shared_store`.
 - `circuit_breaker` and `cache` plugins.
+- ACME certificates (TLS-ALPN-01) for listeners.
+- TCP listeners that forward connections to a cluster.
 - `external_auth` asks a service of yours whether a request may pass.
 - `PUT /config` on the admin address, off unless `admin.write_token` is set.
 - `split_by` keeps a user on one share of a weighted split.

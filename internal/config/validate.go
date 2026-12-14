@@ -133,10 +133,26 @@ func (c *Config) validateServer(p *problems) {
 		if l.MaxHeaderBytes < 0 {
 			p.add(f+".max_header_bytes", "must not be negative")
 		}
+		if t := l.TCP; t != nil {
+			p.nonNegative(f+".tcp.idle_timeout", t.IdleTimeout)
+			if t.MaxConnections < 0 {
+				p.add(f+".tcp.max_connections", "must not be negative")
+			}
+			if !slices.ContainsFunc(c.Clusters, func(cl Cluster) bool { return cl.Name == t.Cluster }) {
+				p.add(f+".tcp.cluster", "names no cluster %q", t.Cluster)
+			}
+			if l.ReadHeaderTimeout != 0 || l.IdleTimeout != 0 || l.MaxHeaderBytes != 0 {
+				p.add(f, "read_header_timeout, idle_timeout and max_header_bytes are for HTTP listeners")
+			}
+		}
 		if t := l.TLS; t != nil {
-			p.check(f+".tls", t.Config.Validate())
-			if t.CertFile == "" && len(t.Certificates) == 0 {
-				p.add(f+".tls", "needs cert_file and key_file, or certificates")
+			if a := t.ACME; a != nil {
+				validateACME(p, f+".tls", t, a)
+			} else {
+				p.check(f+".tls", t.Config.Validate())
+				if t.CertFile == "" && len(t.Certificates) == 0 {
+					p.add(f+".tls", "needs cert_file and key_file, certificates, or acme")
+				}
 			}
 			switch t.ClientAuth {
 			case "":
@@ -187,6 +203,32 @@ func (c *Config) validateServer(p *problems) {
 		if n != 1 {
 			p.add(f, "needs exactly one of dns, consul and k8s")
 		}
+	}
+}
+
+func validateACME(p *problems, f string, t *TLS, a *ACME) {
+	if t.CertFile != "" || t.KeyFile != "" || len(t.Certificates) > 0 {
+		p.add(f+".acme", "excludes cert_file, key_file and certificates")
+	}
+	if t.ClientCAFile != "" {
+		p.add(f+".acme", "excludes client_ca_file")
+	}
+	if len(a.Domains) == 0 {
+		p.add(f+".acme.domains", "is required")
+	}
+	for i, d := range a.Domains {
+		if d == "" || strings.ContainsAny(d, "*/: ") || !strings.Contains(d, ".") {
+			p.add(at(f+".acme.domains", i), "must be a full host name, without wildcard or port")
+		}
+	}
+	if a.CacheDir == "" {
+		p.add(f+".acme.cache_dir", "is required: certificates not kept are requested at every start, which authorities limit")
+	}
+	if !a.AcceptTOS {
+		p.add(f+".acme.accept_tos", "must be true to agree to the authority's terms of service")
+	}
+	if a.DirectoryURL != "" && !strings.HasPrefix(a.DirectoryURL, "https://") {
+		p.add(f+".acme.directory_url", "must be an https URL")
 	}
 }
 
@@ -360,7 +402,8 @@ func (c *Config) Lane() lane.Config {
 }
 
 func (c *Config) validateRoutes(p *problems, providers map[string]string, clusters map[string]Cluster) {
-	if len(c.Routes) == 0 {
+	http := len(c.Listeners) == 0 || slices.ContainsFunc(c.Listeners, func(l Listener) bool { return l.TCP == nil })
+	if len(c.Routes) == 0 && http {
 		p.add("routes", "at least one route is required")
 	}
 	if err := c.Lane().Validate(); err != nil {

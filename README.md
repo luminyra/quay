@@ -9,7 +9,8 @@ A gRPC-first API gateway assembled from the [Luminyra](https://github.com/luminy
 - JWT, API key, HMAC and mutual TLS authentication, with a verified identity passed to backends;
 - rate limits (per replica or shared between them), concurrency caps, circuit breakers, response caching and CORS per route;
 - canary releases by weight, keeping each user on one version;
-- TLS termination with SNI and certificate reload, and mTLS to backends;
+- TLS termination with SNI and certificate reload or ACME, and mTLS to backends;
+- TCP forwarding for what is not HTTP;
 - its own errors in the client's language, for HTTP and gRPC, by `Accept-Language`;
 - discovery by DNS, Consul or Kubernetes EndpointSlices;
 - hot reload, graceful shutdown, zero-downtime binary upgrade, metrics and tracing.
@@ -101,6 +102,7 @@ A change to a `restart` section is logged and ignored until the next start or bi
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `name`, `address` | required | a name and `host:port` |
+| `tcp` | none | forward connections to a cluster instead of serving HTTP, see [TCP](#tcp-listeners) |
 | `tls` | none | terminate TLS; without it the listener speaks HTTP/1.1 and h2c |
 | `read_header_timeout` | `10s` | time to read request headers |
 | `idle_timeout` | `2m` | keep-alive idle time |
@@ -114,11 +116,43 @@ There is no server read or write timeout, which would cut streams; routes have t
 | --- | --- | --- |
 | `cert_file`, `key_file` | | the default certificate (PEM) |
 | `certificates` | | further `{cert_file, key_file}` pairs, chosen by SNI |
+| `acme` | | obtain certificates instead, see [ACME](#acme) |
 | `reload_interval` | `10s` | how often the files are checked; new certificates apply to new connections |
 | `expiry_warning` | `720h` | warn this long before a certificate expires |
 | `client_ca_file` | | verify client certificates against these authorities |
 | `client_auth` | `require` | with `client_ca_file`: `require` or `optional` |
 | `min_version` | `"1.2"` | `"1.2"` or `"1.3"` |
+
+#### ACME
+
+```yaml
+listeners:
+  - name: public
+    address: ":443"
+    tls:
+      acme:
+        domains: [api.example.com]
+        cache_dir: /var/lib/quay/acme   # keep it between restarts
+        accept_tos: true                # you agree to the authority's terms
+        email: ops@example.com          # optional
+```
+
+Certificates are requested at the first handshake for a domain and renewed before they expire, from Let's Encrypt unless `directory_url` names another authority. quay answers the TLS-ALPN-01 challenge, so the authority must reach this listener on port 443 of each domain. There are no wildcard names, and `acme` excludes certificate files and client certificates. Replicas need a shared `cache_dir`, or each requests its own certificates, which authorities limit.
+
+#### TCP listeners
+
+```yaml
+listeners:
+  - name: database
+    address: ":5432"
+    tcp: {cluster: postgres, idle_timeout: 1h, max_connections: 1000}
+    # tls: {...}   terminate TLS and forward the plaintext
+clusters:
+  - name: postgres
+    endpoints: [{address: "10.0.0.5:5432"}, {address: "10.0.0.6:5432"}]
+```
+
+Each connection is balanced over the cluster's endpoints, and another is tried when one refuses; `upstream_tls` or `tls: true` on the cluster encrypts it. A side that closes its sending direction is passed on, so the answer still arrives. **Route policies do not apply**: there is no authentication or rate limit, so expose such a listener only as far as the service behind it may be. A `health_check` of a cluster speaks HTTP or gRPC; use `outlier` for other protocols. Listeners change at the next start; their clusters reload.
 
 ### admin
 

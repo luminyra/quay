@@ -15,11 +15,14 @@ import (
 	"github.com/luminyra/quay/internal/config"
 	"github.com/luminyra/resil"
 	"github.com/luminyra/trans"
+	"golang.org/x/crypto/acme"
+	"golang.org/x/crypto/acme/autocert"
 )
 
 // state is what one applied configuration uses. Its members are shared with
 // its predecessor where their settings did not change.
 type state struct {
+	renamed     map[string]string // lane's names of clusters with upstream TLS
 	generation  int
 	appliedAt   time.Time
 	lane        lane.Config
@@ -80,6 +83,7 @@ func (g *Gateway) build(cfg *config.Config, old *state) (_ *state, err error) {
 
 	s.lane = cfg.Lane()
 	renamed := map[string]string{}
+	s.renamed = renamed
 	for i, c := range cfg.Clusters {
 		t := c.UpstreamTLS
 		if t == nil {
@@ -279,9 +283,12 @@ func Check(cfg *config.Config) error {
 // ServerTLS returns the TLS configuration of a listener and the watchers that
 // reload its files.
 func ServerTLS(t config.TLS, logger *slog.Logger) (*tls.Config, []func(context.Context) error, error) {
-	certs := t.Config
-	certs.Logger = logger
-	store, err := mint.New(certs)
+	if t.ACME != nil {
+		return acmeTLS(t), nil, nil
+	}
+	files := t.Config
+	files.Logger = logger
+	store, err := mint.New(files)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -300,4 +307,29 @@ func ServerTLS(t config.TLS, logger *slog.Logger) (*tls.Config, []func(context.C
 	}
 	cfg, err := mint.ServerTLS(opts)
 	return cfg, run, err
+}
+
+// acmeTLS serves certificates that a certificate authority issues when they
+// are first asked for, and answers its challenges.
+func acmeTLS(t config.TLS) *tls.Config {
+	a := t.ACME
+	manager := &autocert.Manager{
+		Prompt:     autocert.AcceptTOS, // validated: accept_tos
+		HostPolicy: autocert.HostWhitelist(a.Domains...),
+		Cache:      autocert.DirCache(a.CacheDir),
+		Email:      a.Email,
+	}
+	if a.DirectoryURL != "" {
+		manager.Client = &acme.Client{DirectoryURL: a.DirectoryURL}
+	}
+	cfg := &tls.Config{
+		MinVersion:     tls.VersionTLS12,
+		GetCertificate: manager.GetCertificate,
+		// The challenge is a handshake that asks for this protocol.
+		NextProtos: []string{"h2", "http/1.1", acme.ALPNProto},
+	}
+	if t.MinVersion == "1.3" {
+		cfg.MinVersion = tls.VersionTLS13
+	}
+	return cfg
 }
