@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-15
+
+Released as `v0.7.0`.
+
 ### Added
 
 - `api_key.store`: look API key records up in the service that issues the keys, instead of listing them under `keys`. quay verifies the key with seal's `APIKeyVerifier`, rejects a wrong prefix or checksum without asking, and sends `GET` to the store's `url` with `{id}` replaced by the key ID and `token` or `token_file` as a bearer token. A 200 carries the record as JSON with the fields of `keys`; 404 and 410 mean unknown or revoked (401); any other answer or a timeout (`timeout`, default 2s) answers 503. The key itself never leaves quay.
