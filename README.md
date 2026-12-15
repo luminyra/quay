@@ -6,7 +6,7 @@ A gRPC-first API gateway assembled from the [Luminyra](https://github.com/luminy
 
 - reverse proxying of gRPC, HTTP, WebSocket and Server-Sent Events with load balancing, health checks, outlier ejection and retries ([lane](https://github.com/luminyra/lane));
 - HTTP/JSON and gRPC-Web in front of gRPC services, from their `google.api.http` annotations, with no code generation;
-- JWT, API key, HMAC and mutual TLS authentication, with a verified identity passed to backends;
+- JWT, API key (listed in the file or looked up in the service that issues them), HMAC and mutual TLS authentication, with a verified identity passed to backends;
 - rate limits (per replica or shared between them), concurrency caps, circuit breakers, response caching and CORS per route;
 - canary releases by weight, keeping each user on one version;
 - TLS termination with SNI and certificate reload or ACME, and mTLS to backends;
@@ -197,11 +197,39 @@ Each provider has a `name` and exactly one of `jwt`, `ward`, `api_key`, `hmac` a
 | --- | --- |
 | `jwt` | `issuer`, `audience` (list), and one of `jwks_url`, `oidc: true` (discover from the issuer) or `public_keys: [{kid, file}]`; `types` (accepted `typ` headers, such as `[at+jwt]`; empty accepts any), `algorithms` (`RS256`, `ES256`, `EdDSA`), `leeway`, `jwks: {ttl, min_refresh, max_stale, allow_http}` |
 | `ward` | `issuer` (ward's `issuer` setting), `apps` (the app IDs whose users may call), `jwks_url` (default `<issuer>/.well-known/jwks.json`), `algorithms`, `leeway`, `jwks` |
-| `api_key` | `prefix`, `header` (`X-API-Key`), `bearer` (also accept as a bearer token), `keys: [{id, sha256, subject, tenant, scopes, expires_at}]` |
+| `api_key` | `prefix`, `header` (`X-API-Key`), `bearer` (also accept as a bearer token), and either `keys: [{id, sha256, subject, tenant, scopes, expires_at}]` or a `store` that issues them, see [API keys from a service](#api-keys-from-a-service); `cache_ttl` (`1m`) |
 | `hmac` | `keys: [{id, secret or secret_file, subject, tenant, scopes}]`, `headers` (additional signed headers), `skew`, `max_body`, `allow_replay` |
 | `mtls` | `allow` (identities such as `dns:*.internal` or `spiffe://prod/ns/*/sa/orders`), `scopes` (map from an `allow` entry to scopes); needs a listener with `client_ca_file` |
 
 A token's claims become the identity as [`seal/pass`](https://github.com/luminyra/seal/tree/main/pass) reads them: `sub`, `iss`, the first `aud` as the app, `sid`, `device_id` (else `sid`), `platform`, `roles`, `org_id` (else `tid`), `org_roles` and `scp`/`scope`. HMAC callers sign with [`seal.HMACSigner`](https://github.com/luminyra/seal); nonces are required unless `allow_replay`. API keys are not accepted in query parameters, which end up in logs. The subjects, tenants and scopes of `api_key` and `hmac` records are printable ASCII, as gRPC metadata requires.
+
+#### API keys from a service
+
+Keys listed under `keys` change only with the configuration. When a service issues and revokes keys itself, as one that hands keys to AI agents does, give the provider a `store` instead, and quay asks the service for each key's record:
+
+```yaml
+auth:
+  providers:
+    - name: agents
+      api_key:
+        prefix: aha                    # keys made by seal.GenerateAPIKey("aha")
+        bearer: true                   # also Authorization: Bearer aha_...
+        cache_ttl: 30s                 # how long a revoked key keeps working; negative asks every time
+        store:
+          url: http://aha:8080/internal/api-keys/{id}
+          token_file: /run/secrets/aha-store-token   # or token: ${AHA_STORE_TOKEN}
+          timeout: 2s
+```
+
+The key is a [seal API key](https://github.com/luminyra/seal#api-keys), and quay verifies it with seal's `APIKeyVerifier`, the store being the service. A key with another prefix or a wrong checksum is rejected without asking. Otherwise quay sends `GET` to `url` with `{id}` replaced by the key's public ID, `Accept: application/json` and the token as `Authorization: Bearer`; the key itself never leaves quay. The service answers:
+
+| Status | Meaning |
+| --- | --- |
+| 200 | the record: `{"id", "sha256", "subject", "tenant", "scopes", "expires_at"}`, the fields of `keys` (`sha256` is the hex of `seal.HashAPIKey`, the hash seal's `APIKey` record keeps; `expires_at` RFC 3339 or absent; other fields are ignored) |
+| 404, 410 | no such key, or revoked: 401 |
+| anything else, no answer within `timeout`, a record without a subject, with another `id` or an unreadable `sha256` | the key cannot be checked: 503, and a warning in the log |
+
+quay compares the hash in constant time and checks `expires_at`. Records and the absence of one are cached for `cache_ttl` in each quay process (at most `10000`), and concurrent requests with the same key share one lookup. A revoked key therefore works for up to `cache_ttl`; set it negative to ask on every request. The token file is read again on every reload, which also empties the cache. Use `https` or a private network to the service: the records name your callers.
 
 **ward.** A `ward` provider accepts [ward](https://github.com/luminyra/ward)'s access tokens alone:
 
@@ -344,7 +372,7 @@ quay tells backends who called in the headers of [`seal/pass`](https://github.co
 | `Identity-Roles` | its roles in the app, separated by spaces |
 | `Identity-Org`, `Identity-Org-Roles` | the organization it acts in (`org_id`, else `tid`; an API key's or HMAC key's `tenant`), and its roles there |
 | `Identity-Scopes` | its scopes, separated by spaces |
-| `Identity-Auth-Method` | `jwt` (also for `ward`), `api_key`, `hmac` or `mtls` |
+| `Identity-Auth-Method` | `jwt` (also for `ward`), `api_key`, `hmac` or `mtls`; it tells callers that hold an API key, such as agents, from people signed in with ward |
 | `Identity-Client-Ip` | the client address, behind `trusted_proxies` the one they report; on public routes too, alone and unsigned so backends can verify bearer credentials |
 | `Identity-Signature` | `t=<Unix seconds>,v1=<HMAC-SHA256>` over all of them, with `auth.identity`'s secret |
 
@@ -375,6 +403,83 @@ To rotate the secret, give the backends the old and the new one, switch quay to 
 On an authenticated route, only the verified credential is forwarded, and only if its provider sets `forward_credential`; the headers of the route's other providers are removed. **On a public route, the client's `Authorization` and cookies pass through unchecked.** A backend must not treat them as verified by quay.
 
 quay 0.2 and earlier sent `X-Quay-Subject`, `-Tenant`, `-Scopes`, `-Issuer`, `-Auth` and `-Client-Ip`. quay no longer sets them, but still removes them from requests, so that a backend that has not moved to `Identity-*` cannot be deceived by a client that sends them.
+
+An API key's identity is its record's `subject`, `tenant` (as `Identity-Org`) and `scopes`, with `Identity-Auth-Method: api_key` and no issuer, app, session or roles. A backend that serves both people and agents decides by the method, which the signature covers:
+
+```go
+id, _ := pass.FromContext(ctx)
+if id.AuthMethod == "api_key" {
+    // an agent: id.Subject is the record's subject, such as the agent's ID
+}
+```
+
+The key's ID is not among the headers; make the record's `subject` name what the backend needs, such as the agent.
+
+## Proxying HTTP services
+
+A route without `transcode` passes requests to its cluster as they are, through [lane](https://github.com/luminyra/lane): REST, Server-Sent Events, long polling, chunked streams and WebSocket. Nothing is buffered: an event stream (`Content-Type: text/event-stream`), a body of unknown length and a gRPC call are flushed to the client as the upstream writes them, and an upgrade (`Connection: Upgrade`) becomes a two-way connection after the route's policies have admitted it. Policies apply to the request that opens a stream or upgrade; the `cache` plugin never stores an event stream.
+
+Pick the time limits for the longest exchange the route serves:
+
+| Exchange | Limit |
+| --- | --- |
+| a plain response, including a long poll | `timeout`, from arrival to the last byte, so above the longest poll |
+| a response that turns out to be an event stream | `stream_timeout` from then on, instead of `timeout` |
+| WebSocket and other upgrades | `stream_timeout` |
+| no byte either way | `idle_timeout`; leave it off, or above the interval of the upstream's keep-alive events |
+
+Listeners have no write timeout, so these are the only limits. Upgrades reach an `h2` or `h2c` cluster over HTTP/1.1.
+
+An agent platform behind quay, here called aha, has people who sign in with ward and agents that hold API keys aha issues. It serves an MCP endpoint ([Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http): `POST` answered with JSON or an event stream, a long-lived `GET` event stream, `DELETE` to end the session), a REST API and an executor protocol of long polls and WebSocket:
+
+```yaml
+auth:
+  identity:
+    secret_file: /run/secrets/quay-identity      # aha verifies Identity-* with the same secret
+  providers:
+    - name: users
+      ward: {issuer: https://auth.example.com, apps: [01J9ZQ4M3V6B7N8P9R0S1T2U3W]}
+    - name: agents
+      api_key:
+        prefix: aha
+        bearer: true
+        cache_ttl: 30s
+        store: {url: "http://aha:8080/internal/api-keys/{id}", token_file: /run/secrets/aha-store-token}
+
+clusters:
+  - name: aha
+    endpoints: [{address: "aha:8080"}]   # or discovery, see above
+    health_check: {type: http, path: /readyz}
+
+routes:
+  - name: aha-mcp
+    match: {path: /mcp, methods: [GET, POST, DELETE, OPTIONS]}
+    cluster: aha
+    timeout: 60s                 # a POST answered with JSON
+    stream_timeout: 24h          # a POST answered with events, and the GET stream
+    plugins:
+      auth: {providers: [users, agents]}
+      rate_limit: {per_subject: {rate: 20, burst: 40}}
+      cors:
+        allowed_origins: ["https://aha.example.com"]
+        allowed_methods: [GET, POST, DELETE]
+        allowed_headers: [Authorization, Content-Type, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-Id]
+        exposed_headers: [Mcp-Session-Id]
+  - name: aha-api
+    match: {prefix: /v1/}
+    cluster: aha
+    timeout: 30s
+    stream_timeout: 1h           # endpoints that answer with events
+    plugins: {auth: {providers: [users, agents]}}
+  - name: aha-executor
+    match: {prefix: /executor/}
+    cluster: aha
+    timeout: 90s                 # above aha's long-poll wait
+    stream_timeout: 24h          # the executor's WebSocket
+    plugins: {auth: {providers: [agents], scopes: [executor]}}
+```
+
+Do not route `/internal/` publicly. MCP clients send the key as `Authorization: Bearer aha_...`, which `bearer: true` accepts next to ward's tokens; `X-API-Key` works too. Neither the key nor, on these routes, any other credential than a ward token reaches aha: it reads who called from the signed identity headers, with `Identity-Auth-Method` `api_key` for an agent and `jwt` for a person. Keep `Mcp-Session-Id` sessions on one replica of aha with `load_balancing: {policy: ring_hash, hash_header: Mcp-Session-Id}` if aha keeps them in memory.
 
 ## Transcoding
 

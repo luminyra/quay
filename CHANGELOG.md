@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `api_key.store`: look API key records up in the service that issues the keys, instead of listing them under `keys`. quay verifies the key with seal's `APIKeyVerifier`, rejects a wrong prefix or checksum without asking, and sends `GET` to the store's `url` with `{id}` replaced by the key ID and `token` or `token_file` as a bearer token. A 200 carries the record as JSON with the fields of `keys`; 404 and 410 mean unknown or revoked (401); any other answer or a timeout (`timeout`, default 2s) answers 503. The key itself never leaves quay.
+- `api_key.cache_ttl`: how long records, and their absence, are cached, which bounds how long a revoked key keeps working (default 1m; negative asks every time).
+- README: [Proxying HTTP services](README.md#proxying-http-services) on passing SSE, long polls, chunked streams and WebSocket through unbuffered and choosing `timeout` and `stream_timeout`, with a configuration for an agent platform that serves ward users and API-key agents on an MCP endpoint, a REST API and an executor protocol; how backends tell agents from people by the signed `Identity-Auth-Method`.
+
 ## [0.6.0] - 2026-12-15
 
 Released as `v0.6.0`.
