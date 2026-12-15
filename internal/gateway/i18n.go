@@ -31,7 +31,6 @@ var (
 	msgCircuitOpen     = newMessage("quay/CIRCUIT_OPEN", "the upstream is failing; retry later")
 	msgAuthUnavailable = newMessage("quay/AUTHORIZATION_UNAVAILABLE", "the request cannot be authorized now; retry")
 	msgOverloaded      = newMessage("quay/OVERLOADED", "the gateway is overloaded")
-	msgNoRoute         = newMessage("quay/NO_ROUTE", "no route matches the request")
 	msgMethodNotServed = newMessage("quay/METHOD_NOT_SERVED", "the route does not serve this gRPC method")
 	msgNotReady        = newMessage("quay/NOT_READY", "the service's descriptors are not loaded yet")
 	msgUncheckable     = newMessage("quay/CREDENTIALS_UNCHECKABLE", "credentials cannot be checked; retry")

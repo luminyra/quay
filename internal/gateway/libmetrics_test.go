@@ -30,8 +30,8 @@ routes:
 `
 	}
 	g := apply(t, gateway.Options{Telemetry: ins}, routes("web"))
-	serve(g, "GET", "/")
-	serve(g, "GET", "/")
+	serve(g, "GET", "/?Cache-Control=public")
+	serve(g, "GET", "/?Cache-Control=public")
 	serve(g, "GET", "/?code=503") // opens the breaker
 
 	seen := func() map[string]float64 {

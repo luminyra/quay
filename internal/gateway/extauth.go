@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/luminyra/seal/pass"
 	"github.com/luminyra/trans"
 )
 
@@ -29,6 +30,9 @@ func externalAuthPolicy(g *Gateway, b *routeBuild) (trans.Middleware, error) {
 	timeout := cmp.Or(cfg.Timeout, defaultAuthTimeout)
 	send := []string{"Accept-Language", "X-Request-Id"}
 	for _, h := range slices.Concat(identityHeaders, cfg.Headers) {
+		if !cfg.ForwardSignature && http.CanonicalHeaderKey(h) == http.CanonicalHeaderKey(pass.HeaderSignature) {
+			continue
+		}
 		send = append(send, http.CanonicalHeaderKey(h))
 	}
 	var grant []string

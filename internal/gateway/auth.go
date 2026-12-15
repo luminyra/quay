@@ -60,7 +60,7 @@ func (w *identityWriter) write(h http.Header, id pass.Identity) error {
 		pass.Strip(pass.HeaderCarrier(h))
 		return errNotASCII
 	}
-	if w.signer == nil {
+	if w.signer == nil || id.Subject == "" {
 		return pass.Write(pass.HeaderCarrier(h), id)
 	}
 	return w.signer.Write(pass.HeaderCarrier(h), id)

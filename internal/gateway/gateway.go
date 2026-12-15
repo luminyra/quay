@@ -133,7 +133,15 @@ func (g *Gateway) Apply(cfg *config.Config) error {
 		g.tlsConfigs[name] = u.config
 	}
 	g.building = next
-	err = g.proxy.Apply(next.lane)
+	// Released versions of lane still read the shared Options.TLS map
+	// during Apply. Newer versions take an explicit snapshot.
+	if proxy, ok := any(g.proxy).(interface {
+		ApplyWithTLS(lane.Config, map[string]*tls.Config) error
+	}); ok {
+		err = proxy.ApplyWithTLS(next.lane, g.tlsConfigs)
+	} else {
+		err = g.proxy.Apply(next.lane)
+	}
 	g.building = nil
 	if err != nil {
 		for name := range next.upstream {
@@ -152,6 +160,9 @@ func (g *Gateway) Apply(cfg *config.Config) error {
 		}
 	}
 	g.commit(next, old)
+	if next.identity.signer == nil {
+		g.logger.Warn("quay: identity signing disabled")
+	}
 	return nil
 }
 
@@ -229,10 +240,11 @@ func (g *Gateway) Dial(ctx context.Context, cluster, key string) (net.Conn, erro
 
 // Status describes what the gateway serves.
 type Status struct {
-	Generation int                  `json:"generation"`
-	AppliedAt  time.Time            `json:"applied_at"`
-	Clusters   []lane.ClusterStatus `json:"clusters"`
-	Transcode  []TranscodeStatus    `json:"transcode,omitempty"`
+	IdentitySigning bool                 `json:"identity_signing"`
+	Generation      int                  `json:"generation"`
+	AppliedAt       time.Time            `json:"applied_at"`
+	Clusters        []lane.ClusterStatus `json:"clusters"`
+	Transcode       []TranscodeStatus    `json:"transcode,omitempty"`
 }
 
 // Status returns the current state.
@@ -242,6 +254,7 @@ func (g *Gateway) Status() Status {
 	if s == nil {
 		return out
 	}
+	out.IdentitySigning = s.identity.signer != nil
 	out.Generation, out.AppliedAt = s.generation, s.appliedAt
 	out.Clusters = g.proxy.Status().Clusters
 	for i := range out.Clusters {

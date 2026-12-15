@@ -80,6 +80,8 @@ func TestWardIdentity(t *testing.T) {
 	secrets := []string{base64.StdEncoding.EncodeToString(keys[0]), base64.RawURLEncoding.EncodeToString(keys[1])}
 	secretFile := filepath.Join(t.TempDir(), "identity")
 	write(t, secretFile, secrets[0]+"\n")
+	asked := make(chan http.Header, 2)
+	authz := httptestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { asked <- r.Header.Clone() }))
 	route := func(path, auth string) string {
 		return fmt.Sprintf(`
   - name: %s
@@ -97,7 +99,7 @@ auth:
 routes:`, secretFile, w.url)+
 		route("member", "{providers: [ward], roles: [member], org_roles: [owner]}")+
 		route("admin", "{providers: [ward], roles: [admin]}")+
-		route("open", "{public: true}")+"\n")
+		route("signed", "{providers: [ward]}, external_auth: {url: "+authz+", forward_signature: true}")+route("check", "{providers: [ward]}, external_auth: {url: "+authz+"}")+route("open", "{public: true}")+"\n")
 
 	// Backends verify with the decoded bytes, as ward's SDK does.
 	verify := func(key []byte, body string) (pass.Identity, error) {
@@ -151,12 +153,27 @@ routes:`, secretFile, w.url)+
 		t.Error("the rejected identity was not logged")
 	}
 
-	// A public route passes on the client's address alone, signed.
-	res = q.get("/v1/echo/open", "Identity-Subject", "mallory")
-	if id, err := verify(keys[0], res.body); err != nil || !reflect.DeepEqual(id, pass.Identity{ClientIP: "127.0.0.1"}) {
-		t.Errorf("public = %+v %v: %s", id, err, res.body)
+	// Lark must be able to verify the bearer token on a public route.
+	res = q.get("/v1/echo/open", "Identity-Subject", "mallory", "Authorization", "Bearer "+member)
+	if strings.Contains(res.body, "identity-signature") || strings.Contains(res.body, "mallory") || !strings.Contains(res.body, "identity-client-ip=127.0.0.1") {
+		t.Errorf("public headers %s", res.body)
+	}
+	if res = q.get("/v1/echo/check", "Authorization", "Bearer "+member); res.status != 200 {
+		t.Fatal(res.body)
+	}
+	if h := <-asked; h.Get(pass.HeaderSignature) != "" || h.Get(pass.HeaderSubject) != "alice" {
+		t.Errorf("authorization headers %v", h)
+	}
+	if !strings.Contains(q.admin("GET", "/status").body, `"identity_signing":true`) {
+		t.Error("missing signing status")
 	}
 
+	if res = q.get("/v1/echo/signed", "Authorization", "Bearer "+member); res.status != 200 {
+		t.Fatal(res.body)
+	}
+	if h := <-asked; h.Get(pass.HeaderSignature) == "" {
+		t.Error("signature opt-in ignored")
+	}
 	// A new secret takes effect at a reload.
 	write(t, secretFile, secrets[1])
 	if res := q.admin("POST", "/reload"); res.status != 200 {
@@ -207,6 +224,9 @@ routes:
     cluster: ward
     plugins: {auth: {public: true}}
 `)
+	if !strings.Contains(q.admin("GET", "/status").body, `"identity_signing":false`) || !strings.Contains(q.log.String(), "identity signing disabled") {
+		t.Error("silent unsigned mode")
+	}
 	const origin = "https://app.example.com"
 	res := do(t, client, http.MethodOptions, q.url("/v1/sessions:refresh"), "", "Host", "auth.example.com",
 		"Origin", origin, "Access-Control-Request-Method", "POST", "Access-Control-Request-Headers", "content-type,x-ward-app")

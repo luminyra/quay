@@ -85,18 +85,17 @@ routes:
 	}
 
 	for name, target := range map[string]string{
-		"plain":            "/open/a",
-		"max-age":          "/open/b?Cache-Control=max-age%3D60",
+		"public":           "/open/a?Cache-Control=public",
 		"s-maxage wins":    "/open/c?Cache-Control=max-age%3D0,s-maxage%3D60",
-		"vary in the key":  "/open/d?Vary=Accept-Encoding",
-		"the largest body": "/open/e?pad=" + strings.Repeat("x", 15),
+		"vary in the key":  "/open/d?Cache-Control=public&Vary=Accept-Encoding",
+		"the largest body": "/open/e?Cache-Control=public&pad=" + strings.Repeat("x", 15),
 	} {
 		if !same(target) {
 			t.Errorf("%s: not cached", name)
 		}
 	}
 	for name, target := range map[string]string{
-		"private":      "/open/f?Cache-Control=private",
+		"plain": "/open/a", "max-age": "/open/b?Cache-Control=max-age%3D60", "private": "/open/f?Cache-Control=private,public",
 		"no-store":     "/open/g?Cache-Control=no-store",
 		"expired":      "/open/h?Cache-Control=max-age%3D0",
 		"cookie":       "/open/i?Set-Cookie=a%3Db",
@@ -143,8 +142,8 @@ routes:
 	}
 
 	// A hit keeps the CORS headers of its own request.
-	first := serve(g, "GET", "/open/cors", "Origin", "https://a.test")
-	hit := serve(g, "GET", "/open/cors", "Origin", "https://b.test")
+	first := serve(g, "GET", "/open/cors?Cache-Control=public", "Origin", "https://a.test")
+	hit := serve(g, "GET", "/open/cors?Cache-Control=public", "Origin", "https://b.test")
 	if hit.Header().Get("X-Quay-Cache") != "hit" || hit.Body.String() != first.Body.String() || hit.Header().Get("Age") == "" {
 		t.Fatalf("not a hit: %v %q", hit.Header(), hit.Body)
 	}

@@ -376,7 +376,9 @@ type Plugins struct {
 // quay's own policies: it gets a GET with the request's method, path and some
 // of its headers, and admits it with a 2xx.
 type ExternalAuth struct {
-	URL string `yaml:"url"`
+	// ForwardSignature gives the authorizer a replayable backend credential.
+	ForwardSignature bool   `yaml:"forward_signature"`
+	URL              string `yaml:"url"`
 	// Timeout bounds the question; the default is 2s. A service that does not
 	// answer rejects the request.
 	Timeout time.Duration `yaml:"timeout"`

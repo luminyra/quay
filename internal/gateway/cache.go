@@ -96,7 +96,7 @@ func cachePolicy(_ *Gateway, b *routeBuild) (trans.Middleware, error) {
 			// this request and is not stored.
 			rec := &recorder{ResponseWriter: w, before: w.Header().Clone(), max: maxBody}
 			next.ServeHTTP(rec, r)
-			if c, ttl := rec.result(r, vary, cfg.TTL); c != nil {
+			if c, ttl := rec.result(r, vary, cfg.TTL, public); c != nil {
 				store.SetWithTTL(key, c, ttl)
 			}
 		})
@@ -202,7 +202,7 @@ func (w *recorder) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // result returns what to store of a finished response and for how long, or
 // nil when it must not be stored.
-func (w *recorder) result(r *http.Request, vary []string, ttl time.Duration) (*cached, time.Duration) {
+func (w *recorder) result(r *http.Request, vary []string, ttl time.Duration, public bool) (*cached, time.Duration) {
 	if w.code != http.StatusOK || w.over || r.Context().Err() != nil {
 		return nil, 0
 	}
@@ -231,11 +231,14 @@ func (w *recorder) result(r *http.Request, vary []string, ttl time.Duration) (*c
 			}
 		}
 	}
+	explicit := false
 	maxAge, shared := time.Duration(-1), false
 	for _, v := range all.Values("Cache-Control") {
 		for d := range strings.SplitSeq(strings.ToLower(v), ",") {
 			name, value, _ := strings.Cut(strings.TrimSpace(d), "=")
 			switch name {
+			case "public":
+				explicit = explicit || strings.TrimSpace(d) == "public"
 			case "no-store", "no-cache", "private":
 				return nil, 0
 			case "max-age", "s-maxage":
@@ -250,7 +253,7 @@ func (w *recorder) result(r *http.Request, vary []string, ttl time.Duration) (*c
 			}
 		}
 	}
-	if maxAge == 0 {
+	if maxAge == 0 || public && !explicit && !shared {
 		return nil, 0
 	}
 	if maxAge > 0 {

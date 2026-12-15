@@ -168,7 +168,7 @@ Each connection is balanced over the cluster's endpoints, and another is tried w
 | --- | --- | --- |
 | `GET /livez`, `GET /readyz` | any | liveness; readiness, which fails while draining |
 | `GET /metrics` | any | Prometheus metrics |
-| `GET /status` | loopback | generation, clusters and endpoint health, transcode routes, the last reload error |
+| `GET /status` | loopback | generation, `identity_signing`, clusters and endpoint health, transcode routes, the last reload error |
 | `GET /config` | loopback | the applied configuration, secrets masked |
 | `POST /reload` | loopback | reloads; 422 with the reason when the new configuration is rejected |
 | `PUT /config` | loopback, with `write_token` | replaces the `-config` file with the body and applies it; 422 leaves the file as it was, 409 when there is no file |
@@ -311,6 +311,8 @@ A shared limit admits at most `rate` requests, a whole number, in any window of 
 
 ### External authorization
 
+Signatures are withheld by default. Enable `external_auth.forward_signature` only for trusted authorizers that may replay the identity during the signature lifetime.
+
 `external_auth` is how you extend quay with a rule of your own, such as permissions per resource. After quay's policies, it sends your service a `GET` to `url` with the identity headers, the request headers listed in `headers`, and `X-Forwarded-Method`, `-Uri`, `-Host` and `-Proto`; the body is not sent.
 
 A 2xx admits the request, and the answer's headers listed in `upstream_headers` are added to it, replacing whatever the client sent under those names. A 3xx or 4xx is passed to the client with its body, so the service can redirect to a sign-in page. Anything else, or no answer within `timeout` (2s), rejects the request with 503.
@@ -327,7 +329,7 @@ Responses stay local even with `shared_store.nats`. Each replica records a live 
 
 A request is not served from the cache when it has a `Cookie`, a range or a condition, asks `no-cache`, or carries `Authorization` to a public route. A response is stored only if it is a 200 without `Set-Cookie` or trailers, is not `private`, `no-store` or `no-cache`, is not an event stream, is no larger than `max_body_bytes`, and varies only on headers in the key. A shorter `max-age` or `s-maxage` wins over `ttl`.
 
-On a public route, a backend that answers differently by any other request header must get it listed in `vary` or send `Cache-Control: private`. A change to the route empties its cache; there is no other purge.
+Public responses must explicitly allow shared caching with `Cache-Control: public` or a positive `s-maxage`. On a public route, a backend that answers differently by any other request header must get it listed in `vary` or send `Cache-Control: private`. A change to the route empties its cache; there is no other purge.
 
 ## Identity headers
 
@@ -343,8 +345,10 @@ quay tells backends who called in the headers of [`seal/pass`](https://github.co
 | `Identity-Org`, `Identity-Org-Roles` | the organization it acts in (`org_id`, else `tid`; an API key's or HMAC key's `tenant`), and its roles there |
 | `Identity-Scopes` | its scopes, separated by spaces |
 | `Identity-Auth-Method` | `jwt` (also for `ward`), `api_key`, `hmac` or `mtls` |
-| `Identity-Client-Ip` | the client address, behind `trusted_proxies` the one they report; on public routes too, alone |
+| `Identity-Client-Ip` | the client address, behind `trusted_proxies` the one they report; on public routes too, alone and unsigned so backends can verify bearer credentials |
 | `Identity-Signature` | `t=<Unix seconds>,v1=<HMAC-SHA256>` over all of them, with `auth.identity`'s secret |
+
+With identity signing disabled, startup and successful reloads log a warning.
 
 Every request header starting with `identity-` or `x-quay-` (in any case, with `-` or `_`) that a client sends is removed, from headers and trailers, also on public routes. gRPC backends read the headers as metadata in lower case (`identity-subject`). A value that is not printable ASCII cannot travel in gRPC metadata, so a token that would put one there is rejected with 401 and a warning in the log.
 

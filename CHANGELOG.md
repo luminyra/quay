@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Require explicit shared freshness on public routes, withhold public and external authorization signatures by default, expose signing status and reload upstream TLS snapshots.
+
 ## [0.5.0] - 2026-12-15
 
 - Close gateway discovery watches after draining transcoders so a pending Consul request cannot outlive shutdown.
