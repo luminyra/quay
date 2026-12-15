@@ -1,4 +1,4 @@
-<img align="right" src="https://images.luminyra.dev/luminyra/github/quay/logo-v4.webp" alt="A lighthouse with a red stripe." width="96" height="96">
+<img align="right" src="https://images.luminyra.dev/luminyra/github/quay/logo-v5.webp" alt="A coral paper ribbon folding as it passes through a stone arch." width="96" height="96">
 
 # quay
 
