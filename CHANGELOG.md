@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-15
+
+Released as `v0.8.0`.
+
 ### Added
 
 - Gradual rollout by identity. `split_by: {identity: subject|org|app|session}` keeps callers on one share of a route's `split` by what quay authenticated, after authentication; requests without the value, such as those of a public route, are drawn at random as before. The hash is stable across replicas and reloads, so a reload that keeps the weights keeps every caller where it was, and raising a share only moves callers onto it.
