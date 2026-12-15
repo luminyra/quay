@@ -368,6 +368,8 @@ v, err := pass.NewVerifier(pass.VerifierConfig{Secrets: [][]byte{key}})
 handler = v.HTTP(handler) // 401 without a valid signature; pass.FromContext(ctx) has the identity
 ```
 
+When signing is configured, every authenticated route signs the identity, including mTLS without a mapped subject. Public routes forward the client IP unsigned. Reload applies the route and upstream certificate snapshot together through lane.ApplyWithTLS.
+
 To rotate the secret, give the backends the old and the new one, switch quay to the new one (the file is read again on every reload), then drop the old one. Without a secret the headers go unsigned, and backends may trust them only if nothing but quay can reach them: restrict them with network policy, or require quay's client certificate (`upstream_tls`). Even signed, keep the backends on a private network: a signature is valid for any request within the minute.
 
 On an authenticated route, only the verified credential is forwarded, and only if its provider sets `forward_credential`; the headers of the route's other providers are removed. **On a public route, the client's `Authorization` and cookies pass through unchecked.** A backend must not treat them as verified by quay.

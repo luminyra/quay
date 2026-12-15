@@ -79,14 +79,11 @@ type Gateway struct {
 	current  atomic.Pointer[state]
 	building *state // read by wrap during lane's Apply
 
-	// tlsConfigs is lane's Options.TLS. It is changed only under mu, outside
-	// lane's Apply; lane reads it only during Apply.
-	tlsConfigs map[string]*tls.Config
 }
 
 // New returns a Gateway that answers 503 until the first Apply.
 func New(opts Options) *Gateway {
-	g := &Gateway{opts: opts, logger: cmp.Or(opts.Logger, slog.Default()), tlsConfigs: map[string]*tls.Config{}}
+	g := &Gateway{opts: opts, logger: cmp.Or(opts.Logger, slog.Default())}
 	g.ctx, g.cancel = context.WithCancel(context.Background())
 	g.trusted = trans.TrustProxies(opts.TrustedProxies...)
 	g.authClient = newAuthClient()
@@ -99,7 +96,6 @@ func New(opts Options) *Gateway {
 	}
 	g.proxy = lane.New(lane.Options{
 		Discoverers:    opts.Discoverers,
-		TLS:            g.tlsConfigs,
 		Wrap:           g.wrap,
 		Observer:       &observer{g},
 		TrustedProxies: opts.TrustedProxies,
@@ -129,35 +125,16 @@ func (g *Gateway) Apply(cfg *config.Config) error {
 		return fmt.Errorf("quay: invalid config: %w", err)
 	}
 
+	configs := make(map[string]*tls.Config, len(next.upstream))
 	for name, u := range next.upstream {
-		g.tlsConfigs[name] = u.config
+		configs[name] = u.config
 	}
 	g.building = next
-	// Released versions of lane still read the shared Options.TLS map
-	// during Apply. Newer versions take an explicit snapshot.
-	if proxy, ok := any(g.proxy).(interface {
-		ApplyWithTLS(lane.Config, map[string]*tls.Config) error
-	}); ok {
-		err = proxy.ApplyWithTLS(next.lane, g.tlsConfigs)
-	} else {
-		err = g.proxy.Apply(next.lane)
-	}
+	err = g.proxy.ApplyWithTLS(next.lane, configs)
 	g.building = nil
 	if err != nil {
-		for name := range next.upstream {
-			if old == nil || old.upstream[name] == nil {
-				delete(g.tlsConfigs, name)
-			}
-		}
 		g.discard(next, old)
 		return err
-	}
-	if old != nil {
-		for name := range old.upstream {
-			if next.upstream[name] == nil {
-				delete(g.tlsConfigs, name)
-			}
-		}
 	}
 	g.commit(next, old)
 	if next.identity.signer == nil {

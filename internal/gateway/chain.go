@@ -32,13 +32,13 @@ func (g *Gateway) wrap(route lane.Route, next http.Handler) (http.Handler, error
 	for _, m := range slices.Backward(plan.policies) {
 		h = m(h)
 	}
-	chain, ids, public := h, plan.identity, plan.public
+	chain, public := h, plan.public
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ip := g.clientIP(r)
 		r = r.WithContext(context.WithValue(r.Context(), clientIPKey{}, ip))
 		if public {
 			// Authentication writes the whole identity on other routes.
-			if err := ids.write(r.Header, pass.Identity{ClientIP: ip}); err != nil {
+			if err := pass.Write(pass.HeaderCarrier(r.Header), pass.Identity{ClientIP: ip}); err != nil {
 				g.logger.Warn("quay: client address not passed on", slog.String("route", route.Name), slog.Any("error", err))
 			}
 		}
