@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-15
+
+Released as `v0.8.2`.
+
+- The agent platform example in the README and the tests uses a neutral `agents` service with `agt_` keys.
+
 ## [0.8.1] - 2026-12-15
 
 Released as `v0.8.1`.

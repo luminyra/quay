@@ -226,10 +226,10 @@ listeners: [{name: l, address: ":1"}]
 admin: {disabled: true}
 auth:
   providers:
-    - {name: both, api_key: {prefix: k, keys: ` + record + `, store: {url: "http://aha/keys/{id}"}}}
-    - {name: bad, api_key: {prefix: k, store: {url: "http://aha/keys", token: t, token_file: f, timeout: -1s}}}
-    - {name: scheme, api_key: {prefix: k, store: {url: "ftp://aha/{id}"}}}
-    - {name: good, api_key: {prefix: k, cache_ttl: -1s, store: {url: "https://aha/internal/api-keys/{id}", token: t}}}
+    - {name: both, api_key: {prefix: k, keys: ` + record + `, store: {url: "http://agents/keys/{id}"}}}
+    - {name: bad, api_key: {prefix: k, store: {url: "http://agents/keys", token: t, token_file: f, timeout: -1s}}}
+    - {name: scheme, api_key: {prefix: k, store: {url: "ftp://agents/{id}"}}}
+    - {name: good, api_key: {prefix: k, cache_ttl: -1s, store: {url: "https://agents/internal/api-keys/{id}", token: t}}}
 clusters: [{name: web, endpoints: [{address: "127.0.0.1:1"}]}]
 routes: [{name: r, cluster: web, plugins: {auth: {providers: [good]}}}]
 `

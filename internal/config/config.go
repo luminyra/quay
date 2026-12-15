@@ -317,7 +317,7 @@ type APIKey struct {
 // key ID, with the key's record as JSON, and 404 or 410 for a key that does
 // not exist or was revoked.
 type APIKeyStore struct {
-	// URL contains {id}, such as http://aha:8080/internal/api-keys/{id}.
+	// URL contains {id}, such as http://agents:8080/internal/api-keys/{id}.
 	URL string `yaml:"url"`
 	// Token is sent as a bearer token, so that only quay reads records.
 	// TokenFile holds it instead, read again on every reload.

@@ -21,11 +21,11 @@ import (
 	"github.com/luminyra/seal/pass"
 )
 
-// aha stands in for a service behind quay that issues API keys to agents:
+// platform stands in for a service behind quay that issues API keys to agents:
 // it serves their records to quay at /internal/api-keys/{id}, and an MCP
 // endpoint, a REST API and an executor protocol that read the signed
 // identity.
-type aha struct {
+type platform struct {
 	url     string
 	lookups atomic.Int32
 	mu      sync.Mutex
@@ -35,11 +35,11 @@ type aha struct {
 	release chan struct{} // ends the streams
 }
 
-const ahaStoreToken = "store-token-0123456789"
+const platformStoreToken = "store-token-0123456789"
 
-func newAha(t *testing.T, secret []byte) *aha {
+func newPlatform(t *testing.T, secret []byte) *platform {
 	t.Helper()
-	a := &aha{records: map[string]map[string]any{}, revoked: map[string]bool{}, release: make(chan struct{})}
+	a := &platform{records: map[string]map[string]any{}, revoked: map[string]bool{}, release: make(chan struct{})}
 	v, err := pass.NewVerifier(pass.VerifierConfig{Secrets: [][]byte{secret}})
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +51,7 @@ func newAha(t *testing.T, secret []byte) *aha {
 		record, revoked, fail := a.records[r.PathValue("id")], a.revoked[r.PathValue("id")], a.fail
 		a.mu.Unlock()
 		switch {
-		case r.Header.Get("Authorization") != "Bearer "+ahaStoreToken || fail:
+		case r.Header.Get("Authorization") != "Bearer "+platformStoreToken || fail:
 			http.Error(w, "no", http.StatusInternalServerError)
 		case revoked:
 			http.Error(w, "revoked", http.StatusGone)
@@ -126,10 +126,10 @@ func newAha(t *testing.T, secret []byte) *aha {
 	return a
 }
 
-// issue makes a key with prefix aha and stores its record.
-func (a *aha) issue(t *testing.T, subject string, scopes ...string) (key, id string) {
+// issue makes a key with prefix agt and stores its record.
+func (a *platform) issue(t *testing.T, subject string, scopes ...string) (key, id string) {
 	t.Helper()
-	key, record, err := seal.GenerateAPIKey("aha")
+	key, record, err := seal.GenerateAPIKey("agt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,18 +141,18 @@ func (a *aha) issue(t *testing.T, subject string, scopes ...string) (key, id str
 	return key, record.ID
 }
 
-func (a *aha) set(f func()) {
+func (a *platform) set(f func()) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	f()
 }
 
-// ahaConfig puts quay in front of aha: ward users and aha's agents on /mcp
+// platformConfig puts quay in front of the platform: ward users and the platform's agents on /mcp
 // and /v1/, agents alone on the executor routes.
-func ahaConfig(t *testing.T, w *wardIssuer, a *aha, secret []byte) string {
+func platformConfig(t *testing.T, w *wardIssuer, a *platform, secret []byte) string {
 	t.Helper()
 	tokenFile := filepath.Join(t.TempDir(), "token")
-	write(t, tokenFile, ahaStoreToken+"\n")
+	write(t, tokenFile, platformStoreToken+"\n")
 	return base + fmt.Sprintf(`
 auth:
   identity: {secret: %q}
@@ -161,28 +161,28 @@ auth:
       ward: {issuer: %q, apps: [chat]}
     - name: agents
       api_key:
-        prefix: aha
+        prefix: agt
         bearer: true
         cache_ttl: -1s
         store: {url: "%s/internal/api-keys/{id}", token_file: %q, timeout: 1s}
 clusters:
-  - name: aha
+  - name: agents
     endpoints: [{address: %q}]
 routes:
-  - name: aha-mcp
+  - name: agents-mcp
     match: {path: /mcp}
-    cluster: aha
+    cluster: agents
     timeout: 300ms
     stream_timeout: 1h
     plugins: {auth: {providers: [users, agents]}}
-  - name: aha-api
+  - name: agents-api
     match: {prefix: /v1/}
-    cluster: aha
+    cluster: agents
     timeout: 30s
     plugins: {auth: {providers: [users, agents]}}
-  - name: aha-executor
+  - name: agents-executor
     match: {prefix: /executor/}
-    cluster: aha
+    cluster: agents
     timeout: 90s
     stream_timeout: 24h
     plugins: {auth: {providers: [agents], scopes: [executor]}}
@@ -192,11 +192,11 @@ routes:
 func TestAgentAPIKeys(t *testing.T) {
 	secret := []byte(strings.Repeat("s", 32))
 	w := newWardIssuer(t)
-	a := newAha(t, secret)
-	q := start(t, ahaConfig(t, w, a, secret))
+	a := newPlatform(t, secret)
+	q := start(t, platformConfig(t, w, a, secret))
 	key, id := a.issue(t, "agent-7", "mcp", "executor")
 
-	// A valid key, in X-API-Key or as a bearer token, reaches aha as a
+	// A valid key, in X-API-Key or as a bearer token, reaches the platform as a
 	// signed api_key identity, and the key itself does not.
 	for _, header := range [][]string{{"X-API-Key", key}, {"Authorization", "Bearer " + key}} {
 		res := q.get("/v1/tasks", header...)
@@ -217,15 +217,15 @@ func TestAgentAPIKeys(t *testing.T) {
 		}
 	}
 	// Missing, malformed and unknown keys are rejected; a malformed one
-	// without asking aha.
+	// without asking the platform.
 	before := a.lookups.Load()
 	expect(http.StatusUnauthorized, "/v1/tasks")
 	expect(http.StatusUnauthorized, "/v1/tasks", "X-API-Key", key[:len(key)-1]+"x")
-	expect(http.StatusUnauthorized, "/v1/tasks", "X-API-Key", "aha_nonsense")
+	expect(http.StatusUnauthorized, "/v1/tasks", "X-API-Key", "agt_nonsense")
 	if got := a.lookups.Load(); got != before {
 		t.Errorf("malformed keys caused %d lookups", got-before)
 	}
-	other, _, err := seal.GenerateAPIKey("aha")
+	other, _, err := seal.GenerateAPIKey("agt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +250,7 @@ func TestAgentAPIKeys(t *testing.T) {
 	}
 
 	// The configuration shows no store token.
-	if res := q.admin("GET", "/config"); strings.Contains(res.body, ahaStoreToken) {
+	if res := q.admin("GET", "/config"); strings.Contains(res.body, platformStoreToken) {
 		t.Errorf("config shows the store token: %s", res.body)
 	}
 }
@@ -258,8 +258,8 @@ func TestAgentAPIKeys(t *testing.T) {
 func TestAgentStreams(t *testing.T) {
 	secret := []byte(strings.Repeat("s", 32))
 	w := newWardIssuer(t)
-	a := newAha(t, secret)
-	q := start(t, ahaConfig(t, w, a, secret))
+	a := newPlatform(t, secret)
+	q := start(t, platformConfig(t, w, a, secret))
 	key, _ := a.issue(t, "agent-7", "mcp", "executor")
 	const agent = "api_key agent-7 ws-1 mcp,executor"
 
@@ -357,7 +357,7 @@ func TestAgentStreams(t *testing.T) {
 	if line, err := br.ReadString('\n'); err != nil || line != "echo ping\n" {
 		t.Errorf("echo = %q %v", line, err)
 	}
-	if up, _, _ := upgrade("aha_nonsense"); up.StatusCode != http.StatusUnauthorized {
+	if up, _, _ := upgrade("agt_nonsense"); up.StatusCode != http.StatusUnauthorized {
 		t.Errorf("upgrade without a valid key = %d", up.StatusCode)
 	}
 }

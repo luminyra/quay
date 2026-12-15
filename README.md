@@ -212,12 +212,12 @@ auth:
   providers:
     - name: agents
       api_key:
-        prefix: aha                    # keys made by seal.GenerateAPIKey("aha")
-        bearer: true                   # also Authorization: Bearer aha_...
+        prefix: agt                    # keys made by seal.GenerateAPIKey("agt")
+        bearer: true                   # also Authorization: Bearer agt_...
         cache_ttl: 30s                 # how long a revoked key keeps working; negative asks every time
         store:
-          url: http://aha:8080/internal/api-keys/{id}
-          token_file: /run/secrets/aha-store-token   # or token: ${AHA_STORE_TOKEN}
+          url: http://agents:8080/internal/api-keys/{id}
+          token_file: /run/secrets/agents-store-token   # or token: ${AGENTS_STORE_TOKEN}
           timeout: 2s
 ```
 
@@ -431,56 +431,56 @@ Pick the time limits for the longest exchange the route serves:
 
 Listeners have no write timeout, so these are the only limits. Upgrades reach an `h2` or `h2c` cluster over HTTP/1.1.
 
-An agent platform behind quay, here called aha, has people who sign in with ward and agents that hold API keys aha issues. It serves an MCP endpoint ([Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http): `POST` answered with JSON or an event stream, a long-lived `GET` event stream, `DELETE` to end the session), a REST API and an executor protocol of long polls and WebSocket:
+An agent platform behind quay, the `agents` service here, has people who sign in with ward and agents that hold API keys the platform issues. It serves an MCP endpoint ([Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http): `POST` answered with JSON or an event stream, a long-lived `GET` event stream, `DELETE` to end the session), a REST API and an executor protocol of long polls and WebSocket:
 
 ```yaml
 auth:
   identity:
-    secret_file: /run/secrets/quay-identity      # aha verifies Identity-* with the same secret
+    secret_file: /run/secrets/quay-identity      # the platform verifies Identity-* with the same secret
   providers:
     - name: users
       ward: {issuer: https://auth.example.com, apps: [01J9ZQ4M3V6B7N8P9R0S1T2U3W]}
     - name: agents
       api_key:
-        prefix: aha
+        prefix: agt
         bearer: true
         cache_ttl: 30s
-        store: {url: "http://aha:8080/internal/api-keys/{id}", token_file: /run/secrets/aha-store-token}
+        store: {url: "http://agents:8080/internal/api-keys/{id}", token_file: /run/secrets/agents-store-token}
 
 clusters:
-  - name: aha
-    endpoints: [{address: "aha:8080"}]   # or discovery, see above
+  - name: agents
+    endpoints: [{address: "agents:8080"}]   # or discovery, see above
     health_check: {type: http, path: /readyz}
 
 routes:
-  - name: aha-mcp
+  - name: agents-mcp
     match: {path: /mcp, methods: [GET, POST, DELETE, OPTIONS]}
-    cluster: aha
+    cluster: agents
     timeout: 60s                 # a POST answered with JSON
     stream_timeout: 24h          # a POST answered with events, and the GET stream
     plugins:
       auth: {providers: [users, agents]}
       rate_limit: {per_subject: {rate: 20, burst: 40}}
       cors:
-        allowed_origins: ["https://aha.example.com"]
+        allowed_origins: ["https://agents.example.com"]
         allowed_methods: [GET, POST, DELETE]
         allowed_headers: [Authorization, Content-Type, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-Id]
         exposed_headers: [Mcp-Session-Id]
-  - name: aha-api
+  - name: agents-api
     match: {prefix: /v1/}
-    cluster: aha
+    cluster: agents
     timeout: 30s
     stream_timeout: 1h           # endpoints that answer with events
     plugins: {auth: {providers: [users, agents]}}
-  - name: aha-executor
+  - name: agents-executor
     match: {prefix: /executor/}
-    cluster: aha
-    timeout: 90s                 # above aha's long-poll wait
+    cluster: agents
+    timeout: 90s                 # above the platform's long-poll wait
     stream_timeout: 24h          # the executor's WebSocket
     plugins: {auth: {providers: [agents], scopes: [executor]}}
 ```
 
-Do not route `/internal/` publicly. MCP clients send the key as `Authorization: Bearer aha_...`, which `bearer: true` accepts next to ward's tokens; `X-API-Key` works too. Neither the key nor, on these routes, any other credential than a ward token reaches aha: it reads who called from the signed identity headers, with `Identity-Auth-Method` `api_key` for an agent and `jwt` for a person. Keep `Mcp-Session-Id` sessions on one replica of aha with `load_balancing: {policy: ring_hash, hash_header: Mcp-Session-Id}` if aha keeps them in memory.
+Do not route `/internal/` publicly. MCP clients send the key as `Authorization: Bearer agt_...`, which `bearer: true` accepts next to ward's tokens; `X-API-Key` works too. Neither the key nor, on these routes, any other credential than a ward token reaches the platform: it reads who called from the signed identity headers, with `Identity-Auth-Method` `api_key` for an agent and `jwt` for a person. Keep `Mcp-Session-Id` sessions on one replica of the platform with `load_balancing: {policy: ring_hash, hash_header: Mcp-Session-Id}` if the platform keeps them in memory.
 
 ## Gradual rollout
 
