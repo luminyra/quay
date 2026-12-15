@@ -150,7 +150,7 @@ func TestWardKeysURL(t *testing.T) {
 
 func TestRedactedIdentity(t *testing.T) {
 	cfg := new(config.Config)
-	if err := config.Decode([]byte(identityDoc("  identity: {secret: "+secret32+"}", "{public: true}")), cfg); err != nil {
+	if err := config.Decode(toTOML(t, identityDoc("  identity: {secret: "+secret32+"}", "{public: true}")), cfg); err != nil {
 		t.Fatal(err)
 	}
 	data, err := cfg.Redacted()
@@ -249,7 +249,7 @@ routes: [{name: r, cluster: web, plugins: {auth: {providers: [good]}}}]
 	}
 
 	cfg := new(config.Config)
-	if err := config.Decode([]byte(doc), cfg); err != nil {
+	if err := config.Decode(toTOML(t, doc), cfg); err != nil {
 		t.Fatal(err)
 	}
 	cfg.Auth.Providers[3].APIKey.Store.Token = "store-secret"

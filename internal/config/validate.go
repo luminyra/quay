@@ -46,34 +46,6 @@ const reservedNames = "Identity-* and X-Quay-*"
 
 var namePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$`)
 
-// nulls reports the keys and items of a document that have no value.
-func nulls(path string, v any) []error {
-	switch v := v.(type) {
-	case nil:
-		if path == "" {
-			return []error{errors.New("the document is empty")}
-		}
-		return []error{fmt.Errorf("%s: has no value; remove the key or set one", path)}
-	case map[string]any:
-		var errs []error
-		for _, k := range slices.Sorted(maps.Keys(v)) {
-			p := k
-			if path != "" {
-				p = path + "." + k
-			}
-			errs = append(errs, nulls(p, v[k])...)
-		}
-		return errs
-	case []any:
-		var errs []error
-		for i, item := range v {
-			errs = append(errs, nulls(path+"["+strconv.Itoa(i)+"]", item)...)
-		}
-		return errs
-	}
-	return nil
-}
-
 type problems struct{ list []veto.Violation }
 
 func (p *problems) add(field, format string, args ...any) {

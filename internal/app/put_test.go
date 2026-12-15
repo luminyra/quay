@@ -11,17 +11,18 @@ func TestPutConfig(t *testing.T) {
 	const token = "0123456789abcdef-token"
 	doc := func(path string) string {
 		return `
-listeners: [{name: public, address: "127.0.0.1:0"}]
-admin: {address: "127.0.0.1:0", write_token: "` + token + `"}
-clusters: [{name: web, endpoints: [{address: "127.0.0.1:1"}]}]
-routes:
-  - name: web
-    match: {prefix: ` + path + `}
-    cluster: web
-    plugins: {auth: {public: true}}
+listeners = [{name = "public", address = "127.0.0.1:0"}]
+admin = {address = "127.0.0.1:0", write_token = "` + token + `"}
+clusters = [{name = "web", endpoints = [{address = "127.0.0.1:1"}]}]
+
+[[routes]]
+name = "web"
+match.prefix = "` + path + `"
+cluster = "web"
+plugins.auth.public = true
 `
 	}
-	q := start(t, doc("/one"))
+	q := startTOML(t, doc("/one"))
 	put := func(body, bearer string) response {
 		t.Helper()
 		return do(t, client, http.MethodPut, "http://"+q.addrs["admin"].String()+"/config", body, "Authorization", "Bearer "+bearer)
@@ -41,9 +42,9 @@ routes:
 		t.Fatalf("wrong token: %d", res.status)
 	}
 	for name, body := range map[string]string{
-		"not yaml":    "{",
-		"invalid":     "listeners: []",
-		"unbuildable": strings.Replace(doc("/two"), "public: true}}", "public: true}, cors: {}}", 1),
+		"not toml":    "{",
+		"invalid":     "listeners = []",
+		"unbuildable": doc("/two") + "plugins.cors = {}\n",
 	} {
 		if res := put(body, token); res.status != http.StatusUnprocessableEntity {
 			t.Errorf("%s: %d %s", name, res.status, res.body)

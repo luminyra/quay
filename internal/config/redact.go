@@ -5,12 +5,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/luminyra/codec/yaml"
+	"github.com/luminyra/codec/toml"
 )
 
 const masked = "***"
 
-// Redacted returns c as YAML with its secrets masked: the identity secret,
+// Redacted returns c as TOML with its secrets masked: the identity secret,
 // HMAC secrets, API key hashes, discovery tokens and header rules that look
 // like credentials.
 func (c *Config) Redacted() ([]byte, error) {
@@ -68,17 +68,17 @@ func (c *Config) Redacted() ([]byte, error) {
 			}
 		}
 	}
-	data, err := yaml.Marshal(d)
+	data, err := toml.Marshal(d)
 	if err != nil {
 		return nil, err
 	}
 	// Unset sections read as null, which Decode refuses, and some types refuse
 	// an empty string; leave both out, so that the result decodes again.
 	var doc any
-	if err := yaml.Unmarshal(data, &doc); err != nil {
+	if err := toml.Unmarshal(data, &doc); err != nil {
 		return nil, err
 	}
-	return yaml.Marshal(prune(doc))
+	return toml.Marshal(prune(doc))
 }
 
 func prune(v any) any {

@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/luminyra/codec/toml"
+	"github.com/luminyra/codec/yaml"
 	"github.com/luminyra/quay/internal/app"
 	"github.com/luminyra/quay/internal/testbackend"
 	"google.golang.org/grpc"
@@ -59,10 +61,32 @@ func env(vars map[string]string) func(string) (string, bool) {
 	return func(k string) (string, bool) { v, ok := vars[k]; return v, ok }
 }
 
-// start runs quay with the configuration until the test ends.
+// toTOML converts a configuration that a test composes from YAML fragments,
+// which concatenate where TOML tables cannot, into the TOML that quay reads.
+func toTOML(t testing.TB, doc string) string {
+	t.Helper()
+	var v map[string]any
+	if err := yaml.Unmarshal([]byte(doc), &v); err != nil {
+		t.Fatalf("test configuration: %v\n%s", err, doc)
+	}
+	data, err := toml.Marshal(v)
+	if err != nil {
+		t.Fatalf("test configuration: %v", err)
+	}
+	return string(data)
+}
+
+// start runs quay with the configuration, composed of YAML fragments, until
+// the test ends.
 func start(t testing.TB, config string, vars ...map[string]string) *quay {
 	t.Helper()
-	q := &quay{t: t, config: filepath.Join(t.TempDir(), "quay.yaml"), log: &logBuffer{}}
+	return startTOML(t, toTOML(t, config), vars...)
+}
+
+// startTOML runs quay with the TOML configuration until the test ends.
+func startTOML(t testing.TB, config string, vars ...map[string]string) *quay {
+	t.Helper()
+	q := &quay{t: t, config: filepath.Join(t.TempDir(), "quay.toml"), log: &logBuffer{}}
 	write(t, q.config, config)
 	lookup := env(nil)
 	if len(vars) > 0 {
@@ -154,8 +178,15 @@ func (q *quay) admin(method, path string, header ...string) response {
 	return do(q.t, client, method, "http://"+q.addrs["admin"].String()+path, "", header...)
 }
 
-// reload writes a new configuration and asks quay to load it.
+// reload writes a new configuration, composed of YAML fragments, and asks
+// quay to load it.
 func (q *quay) reload(config string) response {
+	q.t.Helper()
+	return q.reloadTOML(toTOML(q.t, config))
+}
+
+// reloadTOML writes a new TOML configuration and asks quay to load it.
+func (q *quay) reloadTOML(config string) response {
 	q.t.Helper()
 	write(q.t, q.config, config)
 	return q.admin(http.MethodPost, "/reload")

@@ -3,25 +3,25 @@ module github.com/luminyra/quay
 go 1.27
 
 require (
-	github.com/luminyra/codec v0.4.0
-	github.com/luminyra/conf v0.4.0
-	github.com/luminyra/conf/consul v0.4.0
-	github.com/luminyra/disc v0.3.1
-	github.com/luminyra/disc/consul v0.3.1
-	github.com/luminyra/disc/k8s v0.1.1
+	github.com/luminyra/codec v0.5.0
+	github.com/luminyra/conf v0.5.0
+	github.com/luminyra/conf/consul v0.5.0
+	github.com/luminyra/disc v0.4.0
+	github.com/luminyra/disc/consul v0.4.0
+	github.com/luminyra/disc/k8s v0.2.0
 	github.com/luminyra/glot v0.1.0
 	github.com/luminyra/ioc v0.2.0
-	github.com/luminyra/lane v0.5.0
+	github.com/luminyra/lane v0.6.0
 	github.com/luminyra/memo v0.7.0
-	github.com/luminyra/mint v0.1.0
+	github.com/luminyra/mint v0.2.0
 	github.com/luminyra/obs/otelmemo v0.4.0
 	github.com/luminyra/obs/otelresil v0.2.0
-	github.com/luminyra/obs/telemetry v0.6.1
+	github.com/luminyra/obs/telemetry v0.7.0
 	github.com/luminyra/resil v0.6.1
 	github.com/luminyra/resil/nats v0.1.0
-	github.com/luminyra/seal v0.6.0
-	github.com/luminyra/sl v0.6.0
-	github.com/luminyra/srv v0.6.0
+	github.com/luminyra/seal v0.7.0
+	github.com/luminyra/sl v0.7.0
+	github.com/luminyra/srv v0.7.0
 	github.com/luminyra/trans v0.6.0
 	github.com/luminyra/trans/rest v0.4.0
 	github.com/luminyra/trans/rpc v0.5.1

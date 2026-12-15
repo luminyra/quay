@@ -3,7 +3,7 @@ package app
 import "testing"
 
 func TestConfigPath(t *testing.T) {
-	env := func(string) (string, bool) { return "env.yaml", true }
+	env := func(string) (string, bool) { return "env.toml", true }
 	none := func(string) (string, bool) { return "", false }
 	for _, c := range []struct {
 		args []string
@@ -11,10 +11,10 @@ func TestConfigPath(t *testing.T) {
 		want string
 	}{
 		{nil, none, ""},
-		{nil, env, "env.yaml"},
-		{[]string{"-config", "a.yaml"}, env, "a.yaml"},
-		{[]string{"--config=b.yaml"}, none, "b.yaml"},
-		{[]string{"config", "c.yaml"}, none, ""},
+		{nil, env, "env.toml"},
+		{[]string{"-config", "a.toml"}, env, "a.toml"},
+		{[]string{"--config=b.toml"}, none, "b.toml"},
+		{[]string{"config", "c.toml"}, none, ""},
 	} {
 		if got := configPath(c.args, c.env); got != c.want {
 			t.Errorf("configPath(%q) = %q, want %q", c.args, got, c.want)

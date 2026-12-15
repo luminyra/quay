@@ -546,12 +546,12 @@ routes:
 
 	// An invalid configuration keeps the old one.
 	for _, bad := range []string{
-		"nonsense: [",
-		strings.Replace(config(b, ""), "auth: {public: true}", "atuh: {public: true}", 1),
-		strings.Replace(config(b, ""), "plugins: {auth: {public: true}}", "plugins: {auth: }", 1),
-		strings.Replace(config(b, ""), "cluster: echo\n    transcode", "cluster: nowhere\n    transcode", 1),
+		"nonsense = [",
+		toTOML(t, strings.Replace(config(b, ""), "auth: {public: true}", "atuh: {public: true}", 1)),
+		toTOML(t, strings.Replace(config(b, ""), "plugins: {auth: {public: true}}", "plugins: {max_concurrency: 1}", 1)),
+		toTOML(t, strings.Replace(config(b, ""), "cluster: echo\n    transcode", "cluster: nowhere\n    transcode", 1)),
 	} {
-		if res := q.reload(bad); res.status != http.StatusUnprocessableEntity {
+		if res := q.reloadTOML(bad); res.status != http.StatusUnprocessableEntity {
 			t.Errorf("bad config accepted: %d %s", res.status, res.body)
 		}
 		if res := q.get("/v1/echo/x"); res.status != 200 || !strings.Contains(res.body, `"backend":"a"`) {
@@ -575,7 +575,7 @@ routes:
 	}
 
 	// The file is watched, and SIGHUP reloads.
-	write(t, q.config, config(a, "")+"# edited\n")
+	write(t, q.config, toTOML(t, config(a, ""))+"# edited\n")
 	waitFor(t, func() bool { return strings.Contains(q.get("/v1/echo/x").body, `"backend":"a"`) })
 	sighup(t)
 }
@@ -618,7 +618,7 @@ routes:
 	if strings.Contains(cfg, "null") {
 		t.Error("the effective configuration holds null values")
 	}
-	if strings.Contains(cfg, "super-secret") || !strings.Contains(cfg, `"name": "api"`) || !strings.Contains(cfg, "***") {
+	if strings.Contains(cfg, "super-secret") || !strings.Contains(cfg, `name = "api"`) || !strings.Contains(cfg, "***") {
 		t.Errorf("config:\n%s", cfg)
 	}
 	if strings.Contains(q.log.String(), "leak") {

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-16
+
+Released as `v0.9.0`.
+
+- **Breaking:** the configuration is TOML. `-config` names a `.toml` file, the image reads `/etc/quay/quay.toml`, a Consul key holds a TOML document, and `GET /config` on the admin address answers with the effective configuration as `application/toml`. Convert a YAML file key for key: lists of tables become `[[listeners]]`, `[[clusters]]` and `[[routes]]`, durations stay strings such as `"5s"`. A key without a value can no longer be written, so that check is gone; unknown keys are still errors.
+- The examples are `examples/quay.toml` and `examples/platform/quay.toml`.
+- Require codec v0.5.0, conf v0.5.0, disc v0.4.0, lane v0.6.0, mint v0.2.0, seal v0.7.0, sl v0.7.0, srv v0.7.0 and obs/telemetry v0.7.0, whose configuration types carry TOML keys.
+
 ## [0.8.2] - 2026-12-15
 
 Released as `v0.8.2`.

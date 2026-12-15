@@ -11,11 +11,11 @@ import (
 
 func TestCommands(t *testing.T) {
 	dir := t.TempDir()
-	config := filepath.Join(dir, "quay.yaml")
+	config := filepath.Join(dir, "quay.toml")
 	content := `
-listeners: [{name: public, address: ":0"}]
-clusters: [{name: a, endpoints: [{address: "127.0.0.1:1"}]}]
-routes: [{name: a, cluster: a, plugins: {auth: {public: true}}}]
+listeners = [{name = "public", address = ":0"}]
+clusters = [{name = "a", endpoints = [{address = "127.0.0.1:1"}]}]
+routes = [{name = "a", cluster = "a", plugins = {auth = {public = true}}}]
 `
 	if err := os.WriteFile(config, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ routes: [{name: a, cluster: a, plugins: {auth: {public: true}}}]
 		}
 	}
 	// Referenced files are checked too.
-	if err := os.WriteFile(config, []byte(strings.Replace(content, `address: ":0"`, `address: ":0", tls: {cert_file: no, key_file: no}`, 1)), 0o600); err != nil {
+	if err := os.WriteFile(config, []byte(strings.Replace(content, `address = ":0"`, `address = ":0", tls = {cert_file = "no", key_file = "no"}`, 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := run(context.Background(), []string{"check", "-config", config}, &bytes.Buffer{}); err == nil {

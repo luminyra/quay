@@ -9,7 +9,7 @@ import (
 func validate(t *testing.T, doc string) error {
 	t.Helper()
 	cfg := new(config.Config)
-	if err := config.Decode([]byte(doc), cfg); err != nil {
+	if err := config.Decode(toTOML(t, doc), cfg); err != nil {
 		t.Fatal(err)
 	}
 	return cfg.Validate()
@@ -84,7 +84,7 @@ routes: [{name: r, cluster: web, plugins: {auth: {public: true}, ` + plugin + `}
 		}
 	}
 	short := new(config.Config)
-	if err := config.Decode([]byte(`admin: {address: ":2", write_token: short}`), short); err != nil {
+	if err := config.Decode([]byte(`admin = {address = ":2", write_token = "short"}`), short); err != nil {
 		t.Fatal(err)
 	}
 	if err := short.Validate(); err == nil {

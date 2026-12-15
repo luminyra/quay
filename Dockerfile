@@ -24,4 +24,4 @@ COPY --from=build /out/quay /quay
 USER 65532:65532
 EXPOSE 8080/tcp 8443/tcp 9901/tcp
 ENTRYPOINT ["/quay"]
-CMD ["-config", "/etc/quay/quay.yaml"]
+CMD ["-config", "/etc/quay/quay.toml"]

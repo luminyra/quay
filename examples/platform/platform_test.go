@@ -14,10 +14,10 @@ import (
 	"github.com/luminyra/quay/internal/gateway"
 )
 
-// TestConfig loads quay.yaml as quay check does, with the identity secret in
+// TestConfig loads quay.toml as quay check does, with the identity secret in
 // a file of the test's own.
 func TestConfig(t *testing.T) {
-	data, err := os.ReadFile("quay.yaml")
+	data, err := os.ReadFile("quay.toml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,9 +28,9 @@ func TestConfig(t *testing.T) {
 	}
 	const path = "/run/secrets/quay-identity"
 	if !strings.Contains(string(data), path) {
-		t.Fatalf("quay.yaml does not read %s", path)
+		t.Fatalf("quay.toml does not read %s", path)
 	}
-	file := filepath.Join(dir, "quay.yaml")
+	file := filepath.Join(dir, "quay.toml")
 	if err := os.WriteFile(file, []byte(strings.ReplaceAll(string(data), path, secret)), 0o600); err != nil {
 		t.Fatal(err)
 	}

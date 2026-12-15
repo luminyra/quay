@@ -3,12 +3,13 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/luminyra/codec/yaml"
+	"github.com/luminyra/codec/toml"
 	"github.com/luminyra/disc"
 	"github.com/luminyra/disc/consul"
 	"github.com/luminyra/disc/k8s"
@@ -23,21 +24,21 @@ import (
 // Config is the whole configuration file. Sections tagged reload:"restart"
 // keep their value until the next start or binary upgrade.
 type Config struct {
-	Listeners      []Listener            `yaml:"listeners" reload:"restart"`
-	Admin          Admin                 `yaml:"admin" env:"ADMIN" reload:"restart"`
-	Log            sl.Config             `yaml:"log" env:"LOG" reload:"restart"`
-	AccessLog      AccessLog             `yaml:"access_log" reload:"restart"`
-	Telemetry      telemetry.Config      `yaml:"telemetry" env:"TELEMETRY" reload:"restart"`
-	Lifecycle      srv.Config            `yaml:"lifecycle" env:"LIFECYCLE" reload:"restart"`
-	Upgrade        Upgrade               `yaml:"upgrade" reload:"restart"`
-	TrustedProxies []string              `yaml:"trusted_proxies" env:"TRUSTED_PROXIES" reload:"restart"`
-	LoadShedding   *LoadShedding         `yaml:"load_shedding" reload:"restart"`
-	Discovery      map[string]Discoverer `yaml:"discovery" reload:"restart"`
-	I18n           I18n                  `yaml:"i18n" env:"I18N"`
-	SharedStore    *SharedStore          `yaml:"shared_store" reload:"restart"`
-	Auth           Auth                  `yaml:"auth"`
-	Clusters       []Cluster             `yaml:"clusters"`
-	Routes         []Route               `yaml:"routes"`
+	Listeners      []Listener            `toml:"listeners" reload:"restart"`
+	Admin          Admin                 `toml:"admin" env:"ADMIN" reload:"restart"`
+	Log            sl.Config             `toml:"log" env:"LOG" reload:"restart"`
+	AccessLog      AccessLog             `toml:"access_log" reload:"restart"`
+	Telemetry      telemetry.Config      `toml:"telemetry" env:"TELEMETRY" reload:"restart"`
+	Lifecycle      srv.Config            `toml:"lifecycle" env:"LIFECYCLE" reload:"restart"`
+	Upgrade        Upgrade               `toml:"upgrade" reload:"restart"`
+	TrustedProxies []string              `toml:"trusted_proxies" env:"TRUSTED_PROXIES" reload:"restart"`
+	LoadShedding   *LoadShedding         `toml:"load_shedding" reload:"restart"`
+	Discovery      map[string]Discoverer `toml:"discovery" reload:"restart"`
+	I18n           I18n                  `toml:"i18n" env:"I18N"`
+	SharedStore    *SharedStore          `toml:"shared_store" reload:"restart"`
+	Auth           Auth                  `toml:"auth"`
+	Clusters       []Cluster             `toml:"clusters"`
+	Routes         []Route               `toml:"routes"`
 }
 
 // I18n chooses the language of the errors that quay answers with, by each
@@ -45,30 +46,30 @@ type Config struct {
 type I18n struct {
 	// DefaultLanguage serves requests that ask for no language quay has;
 	// the default is en.
-	DefaultLanguage string `yaml:"default_language" env:"DEFAULT_LANGUAGE"`
+	DefaultLanguage string `toml:"default_language" env:"DEFAULT_LANGUAGE"`
 	// Directory holds message files, such as zh-CN.json or fr.yaml, that
 	// override and add to the built-in ones.
-	Directory string `yaml:"directory" env:"DIRECTORY"`
+	Directory string `toml:"directory" env:"DIRECTORY"`
 }
 
 // SharedStore is where the counters of shared rate limits live, so that the
 // replicas of a gateway enforce one limit between them.
 type SharedStore struct {
-	NATS *NATSStore `yaml:"nats"`
+	NATS *NATSStore `toml:"nats"`
 }
 
 // NATSStore keeps counters in a NATS JetStream counter stream (NATS 2.12 or
 // later).
 type NATSStore struct {
-	URL string `yaml:"url"`
+	URL string `toml:"url"`
 	// Stream names the counter stream; the default is resil_counters.
-	Stream   string `yaml:"stream"`
-	Replicas int    `yaml:"replicas"`
+	Stream   string `toml:"stream"`
+	Replicas int    `toml:"replicas"`
 	// Memory keeps counters in the server's memory, so that its restart
 	// starts every limit afresh.
-	Memory bool `yaml:"memory"`
+	Memory bool `toml:"memory"`
 	// MaxWindow bounds the per of shared limits; the default is 1h.
-	MaxWindow time.Duration `yaml:"max_window"`
+	MaxWindow time.Duration `toml:"max_window"`
 }
 
 // DefaultMaxWindow bounds the per of shared limits unless max_window says
@@ -77,91 +78,91 @@ const DefaultMaxWindow = time.Hour
 
 // Listener is one public address.
 type Listener struct {
-	Name    string `yaml:"name"`
-	Address string `yaml:"address"`
+	Name    string `toml:"name"`
+	Address string `toml:"address"`
 	// TLS terminates TLS. Without it the listener speaks HTTP/1.1 and h2c.
-	TLS *TLS `yaml:"tls"`
+	TLS *TLS `toml:"tls"`
 	// TCP makes the listener forward connections to a cluster, whatever they
 	// carry, instead of serving HTTP.
-	TCP               *TCP          `yaml:"tcp"`
-	ReadHeaderTimeout time.Duration `yaml:"read_header_timeout"`
-	IdleTimeout       time.Duration `yaml:"idle_timeout"`
-	MaxHeaderBytes    int           `yaml:"max_header_bytes"`
+	TCP               *TCP          `toml:"tcp"`
+	ReadHeaderTimeout time.Duration `toml:"read_header_timeout"`
+	IdleTimeout       time.Duration `toml:"idle_timeout"`
+	MaxHeaderBytes    int           `toml:"max_header_bytes"`
 }
 
 // TCP forwards the connections of a listener. With tls the gateway terminates
 // TLS and forwards the plaintext.
 type TCP struct {
-	Cluster string `yaml:"cluster"`
+	Cluster string `toml:"cluster"`
 	// IdleTimeout closes a connection on which nothing has moved; the default
 	// is 1h.
-	IdleTimeout time.Duration `yaml:"idle_timeout"`
+	IdleTimeout time.Duration `toml:"idle_timeout"`
 	// MaxConnections bounds the open connections; zero means no bound.
-	MaxConnections int `yaml:"max_connections"`
+	MaxConnections int `toml:"max_connections"`
 }
 
 // ACME obtains and renews certificates from a certificate authority by the
 // TLS-ALPN-01 challenge, which the authority makes to port 443 of each domain.
 type ACME struct {
-	Domains []string `yaml:"domains"`
-	Email   string   `yaml:"email"`
+	Domains []string `toml:"domains"`
+	Email   string   `toml:"email"`
 	// CacheDir keeps the account key and certificates between starts.
-	CacheDir string `yaml:"cache_dir"`
+	CacheDir string `toml:"cache_dir"`
 	// DirectoryURL names the authority; the default is Let's Encrypt.
-	DirectoryURL string `yaml:"directory_url"`
+	DirectoryURL string `toml:"directory_url"`
 	// AcceptTOS agrees to the authority's terms of service, which it requires.
-	AcceptTOS bool `yaml:"accept_tos"`
+	AcceptTOS bool `toml:"accept_tos"`
 }
 
 // TLS is the server TLS of a listener. Certificates reload from their files.
 type TLS struct {
 	mint.Config
 	// ACME obtains the certificates, instead of cert_file and key_file.
-	ACME *ACME `yaml:"acme"`
+	ACME *ACME `toml:"acme"`
 	// ClientCAFile turns on client certificate verification.
-	ClientCAFile string `yaml:"client_ca_file"`
+	ClientCAFile string `toml:"client_ca_file"`
 	// ClientAuth is "require", the default with ClientCAFile, or "optional".
-	ClientAuth string `yaml:"client_auth"`
+	ClientAuth string `toml:"client_auth"`
 	// MinVersion is "1.2", the default, or "1.3".
-	MinVersion string `yaml:"min_version"`
+	MinVersion string `toml:"min_version"`
 }
 
 // Admin is the administration listener.
 type Admin struct {
-	Address string `yaml:"address" env:"ADDRESS" default:"127.0.0.1:9901"`
+	Address string `toml:"address" env:"ADDRESS" default:"127.0.0.1:9901"`
 	// AllowRemote serves /status, /config and /reload to peers that are not
 	// on the loopback interface. Probes and /metrics are always served.
-	AllowRemote bool `yaml:"allow_remote" env:"ALLOW_REMOTE"`
+	AllowRemote bool `toml:"allow_remote" env:"ALLOW_REMOTE"`
 	// Disabled turns the admin listener off.
-	Disabled bool `yaml:"disabled"`
+	Disabled bool `toml:"disabled"`
 	// WriteToken enables PUT /config, which replaces the configuration file,
 	// for callers that send it as a bearer token. Empty, the default, keeps
 	// the endpoint off.
-	WriteToken string `yaml:"write_token" env:"WRITE_TOKEN"`
+	WriteToken string `toml:"write_token" env:"WRITE_TOKEN"`
 }
 
 // AccessLog configures the request log.
 type AccessLog struct {
-	Disabled bool `yaml:"disabled"`
+	Disabled bool `toml:"disabled"`
 }
 
 // Upgrade enables zero-downtime binary upgrades on SIGUSR2.
 type Upgrade struct {
-	Enabled      bool          `yaml:"enabled"`
-	PIDFile      string        `yaml:"pid_file"`
-	ReadyTimeout time.Duration `yaml:"ready_timeout"`
+	Enabled      bool          `toml:"enabled"`
+	PIDFile      string        `toml:"pid_file"`
+	ReadyTimeout time.Duration `toml:"ready_timeout"`
 }
 
 // LoadShedding rejects requests while the process is short of CPU.
 type LoadShedding struct {
-	CPUThreshold float64 `yaml:"cpu_threshold"`
+	CPUThreshold float64 `toml:"cpu_threshold"`
 }
 
 // Discoverer is a source of endpoints. Exactly one field is set.
 type Discoverer struct {
-	DNS    *DNS           `yaml:"dns"`
-	Consul *consul.Config `yaml:"consul"`
-	K8s    *k8s.Config    `yaml:"k8s"`
+	DNS    *DNS           `toml:"dns"`
+	Consul *consul.Config `toml:"consul"`
+	K8s    *k8s.Config    `toml:"k8s"`
 }
 
 // DNS resolves a service name with A/AAAA or SRV records.
@@ -169,14 +170,14 @@ type DNS struct {
 	disc.DNSConfig
 	// Host is the DNS name of a service, with "{service}" replaced by the
 	// cluster's discovery.service. The default is "{service}".
-	Host string `yaml:"host"`
+	Host string `toml:"host"`
 }
 
 // Auth declares the authentication providers that routes name, and how the
 // identity they establish reaches the backends.
 type Auth struct {
-	Providers []Provider `yaml:"providers"`
-	Identity  Identity   `yaml:"identity"`
+	Providers []Provider `toml:"providers"`
+	Identity  Identity   `toml:"identity"`
 }
 
 // Identity signs the Identity-* headers that quay sends to backends, which
@@ -190,25 +191,25 @@ type Identity struct {
 	// auth.identity.secret and lark's auth.gateway_secrets. To rotate it,
 	// have the backends accept the old and the new one, switch quay to the
 	// new one, then drop the old one.
-	Secret string `yaml:"secret" env:"SECRET"`
+	Secret string `toml:"secret" env:"SECRET"`
 	// SecretFile holds the secret instead, in the same base64, read again
 	// on every reload.
-	SecretFile string `yaml:"secret_file" env:"SECRET_FILE"`
+	SecretFile string `toml:"secret_file" env:"SECRET_FILE"`
 }
 
 // Provider verifies one kind of credential. Exactly one of JWT, Ward, APIKey,
 // HMAC and MTLS is set.
 type Provider struct {
-	Name string `yaml:"name"`
+	Name string `toml:"name"`
 	// ForwardCredential passes the verified credential to the backend. The
 	// default is true for jwt and ward, so that services can verify the token
 	// again, and false for api_key and hmac.
-	ForwardCredential *bool            `yaml:"forward_credential"`
-	JWT               *JWT             `yaml:"jwt"`
-	Ward              *Ward            `yaml:"ward"`
-	APIKey            *APIKey          `yaml:"api_key"`
-	HMAC              *HMAC            `yaml:"hmac"`
-	MTLS              *seal.MTLSConfig `yaml:"mtls"`
+	ForwardCredential *bool            `toml:"forward_credential"`
+	JWT               *JWT             `toml:"jwt"`
+	Ward              *Ward            `toml:"ward"`
+	APIKey            *APIKey          `toml:"api_key"`
+	HMAC              *HMAC            `toml:"hmac"`
+	MTLS              *seal.MTLSConfig `toml:"mtls"`
 }
 
 // Kind returns "jwt", "ward", "api_key", "hmac" or "mtls", or "" when not
@@ -247,20 +248,20 @@ func (p Provider) Forwards() bool {
 // JWT verifies bearer tokens. Exactly one of JWKSURL, OIDC and PublicKeys
 // supplies the keys.
 type JWT struct {
-	Issuer     string        `yaml:"issuer"`
-	Audience   []string      `yaml:"audience"`
-	Algorithms []string      `yaml:"algorithms"`
-	Leeway     time.Duration `yaml:"leeway"`
+	Issuer     string        `toml:"issuer"`
+	Audience   []string      `toml:"audience"`
+	Algorithms []string      `toml:"algorithms"`
+	Leeway     time.Duration `toml:"leeway"`
 	// Types are the accepted typ headers, such as at+jwt; a token with
 	// another or none is rejected. Empty accepts any.
-	Types []string `yaml:"types"`
+	Types []string `toml:"types"`
 	// JWKSURL is the URL of the key set.
-	JWKSURL string `yaml:"jwks_url"`
+	JWKSURL string `toml:"jwks_url"`
 	// OIDC discovers the key set from the issuer.
-	OIDC bool `yaml:"oidc"`
+	OIDC bool `toml:"oidc"`
 	// PublicKeys are PEM encoded public keys in files.
-	PublicKeys []PublicKey     `yaml:"public_keys"`
-	JWKS       seal.JWKSConfig `yaml:"jwks"`
+	PublicKeys []PublicKey     `toml:"public_keys"`
+	JWKS       seal.JWKSConfig `toml:"jwks"`
 }
 
 // Ward verifies the access tokens of a ward deployment: RFC 9068 tokens
@@ -268,15 +269,15 @@ type JWT struct {
 // <issuer>/.well-known/jwks.json, which are those of access tokens alone.
 type Ward struct {
 	// Issuer is ward's issuer setting, its public URL.
-	Issuer string `yaml:"issuer"`
+	Issuer string `toml:"issuer"`
 	// Apps are the IDs of the ward apps whose users may call.
-	Apps []string `yaml:"apps"`
+	Apps []string `toml:"apps"`
 	// JWKSURL fetches the keys elsewhere, such as at ward's address inside
 	// the network.
-	JWKSURL    string          `yaml:"jwks_url"`
-	Algorithms []string        `yaml:"algorithms"`
-	Leeway     time.Duration   `yaml:"leeway"`
-	JWKS       seal.JWKSConfig `yaml:"jwks"`
+	JWKSURL    string          `toml:"jwks_url"`
+	Algorithms []string        `toml:"algorithms"`
+	Leeway     time.Duration   `toml:"leeway"`
+	JWKS       seal.JWKSConfig `toml:"jwks"`
 }
 
 // WardJWKSPath is where ward publishes the keys of its access tokens.
@@ -292,25 +293,25 @@ func (w *Ward) KeysURL() string {
 
 // PublicKey is a key ID and the file that holds its public key.
 type PublicKey struct {
-	ID   string `yaml:"kid"`
-	File string `yaml:"file"`
+	ID   string `toml:"kid"`
+	File string `toml:"file"`
 }
 
 // APIKey verifies API keys made by quay apikey or seal.GenerateAPIKey.
 // Exactly one of Keys and Store holds the records.
 type APIKey struct {
-	Prefix string `yaml:"prefix"`
+	Prefix string `toml:"prefix"`
 	// Header carries the key; the default is X-API-Key.
-	Header string `yaml:"header"`
+	Header string `toml:"header"`
 	// Bearer also accepts the key as a bearer token.
-	Bearer bool        `yaml:"bearer"`
-	Keys   []APIRecord `yaml:"keys"`
+	Bearer bool        `toml:"bearer"`
+	Keys   []APIRecord `toml:"keys"`
 	// Store looks the records up in the service that issues the keys.
-	Store *APIKeyStore `yaml:"store"`
+	Store *APIKeyStore `toml:"store"`
 	// CacheTTL is how long a record, or the absence of one, is reused,
 	// which is also how long a revoked key keeps working. Zero selects one
 	// minute; a negative value asks the store every time.
-	CacheTTL time.Duration `yaml:"cache_ttl"`
+	CacheTTL time.Duration `toml:"cache_ttl"`
 }
 
 // APIKeyStore is a service that answers GET URL, with {id} replaced by the
@@ -318,13 +319,13 @@ type APIKey struct {
 // not exist or was revoked.
 type APIKeyStore struct {
 	// URL contains {id}, such as http://agents:8080/internal/api-keys/{id}.
-	URL string `yaml:"url"`
+	URL string `toml:"url"`
 	// Token is sent as a bearer token, so that only quay reads records.
 	// TokenFile holds it instead, read again on every reload.
-	Token     string `yaml:"token"`
-	TokenFile string `yaml:"token_file"`
+	Token     string `toml:"token"`
+	TokenFile string `toml:"token_file"`
 	// Timeout bounds one lookup; the default is 2s.
-	Timeout time.Duration `yaml:"timeout"`
+	Timeout time.Duration `toml:"timeout"`
 }
 
 // StoreIDPlaceholder is replaced by the key ID in APIKeyStore.URL.
@@ -332,34 +333,34 @@ const StoreIDPlaceholder = "{id}"
 
 // APIRecord is the stored form of one API key.
 type APIRecord struct {
-	ID string `yaml:"id"`
+	ID string `toml:"id"`
 	// SHA256 is the hex SHA-256 of the whole key.
-	SHA256    string    `yaml:"sha256"`
-	Subject   string    `yaml:"subject"`
-	Tenant    string    `yaml:"tenant"`
-	Scopes    []string  `yaml:"scopes"`
-	ExpiresAt time.Time `yaml:"expires_at"`
+	SHA256    string    `toml:"sha256"`
+	Subject   string    `toml:"subject"`
+	Tenant    string    `toml:"tenant"`
+	Scopes    []string  `toml:"scopes"`
+	ExpiresAt time.Time `toml:"expires_at"`
 }
 
 // HMAC verifies signed requests.
 type HMAC struct {
-	Headers []string      `yaml:"headers"`
-	Skew    time.Duration `yaml:"skew"`
-	MaxBody int64         `yaml:"max_body"`
+	Headers []string      `toml:"headers"`
+	Skew    time.Duration `toml:"skew"`
+	MaxBody int64         `toml:"max_body"`
 	// AllowReplay accepts signatures without a nonce, which can then be
 	// replayed within Skew. Nonces are tracked per gateway process.
-	AllowReplay bool         `yaml:"allow_replay"`
-	Keys        []HMACRecord `yaml:"keys"`
+	AllowReplay bool         `toml:"allow_replay"`
+	Keys        []HMACRecord `toml:"keys"`
 }
 
 // HMACRecord is one signing key. Exactly one of Secret and SecretFile is set.
 type HMACRecord struct {
-	ID         string   `yaml:"id"`
-	Secret     string   `yaml:"secret"`
-	SecretFile string   `yaml:"secret_file"`
-	Subject    string   `yaml:"subject"`
-	Tenant     string   `yaml:"tenant"`
-	Scopes     []string `yaml:"scopes"`
+	ID         string   `toml:"id"`
+	Secret     string   `toml:"secret"`
+	SecretFile string   `toml:"secret_file"`
+	Subject    string   `toml:"subject"`
+	Tenant     string   `toml:"tenant"`
+	Scopes     []string `toml:"scopes"`
 }
 
 // Cluster is a lane cluster with the gateway's upstream TLS settings.
@@ -367,14 +368,14 @@ type Cluster struct {
 	lane.Cluster
 	// UpstreamTLS connects with TLS using private authorities or a client
 	// certificate. It reloads from its files.
-	UpstreamTLS *UpstreamTLS `yaml:"upstream_tls"`
+	UpstreamTLS *UpstreamTLS `toml:"upstream_tls"`
 }
 
 // UpstreamTLS is the client TLS of a cluster.
 type UpstreamTLS struct {
-	CAFile   string `yaml:"ca_file"`
-	CertFile string `yaml:"cert_file"`
-	KeyFile  string `yaml:"key_file"`
+	CAFile   string `toml:"ca_file"`
+	CertFile string `toml:"cert_file"`
+	KeyFile  string `toml:"key_file"`
 }
 
 // Route is a lane route with typed plugin settings. A route with Transcode
@@ -382,13 +383,13 @@ type UpstreamTLS struct {
 type Route struct {
 	lane.Route
 	// SplitBy is lane's split_by, which it replaces, with identity added.
-	SplitBy *SplitKey `yaml:"split_by"`
+	SplitBy *SplitKey `toml:"split_by"`
 	// Canary sends the requests that a rule matches to its cluster, after
 	// authentication and before split or cluster. The first rule that
 	// matches wins.
-	Canary    []Canary   `yaml:"canary"`
-	Plugins   Plugins    `yaml:"plugins"`
-	Transcode *Transcode `yaml:"transcode"`
+	Canary    []Canary   `toml:"canary"`
+	Plugins   Plugins    `toml:"plugins"`
+	Transcode *Transcode `toml:"transcode"`
 }
 
 // SplitKey keeps the requests that share a value on one share of a split:
@@ -398,7 +399,7 @@ type SplitKey struct {
 	// Identity uses what authentication established, which a client cannot
 	// choose: subject, org, app or session. A request without the value,
 	// such as any request of a public route, is drawn at random.
-	Identity string `yaml:"identity"`
+	Identity string `toml:"identity"`
 }
 
 // SplitIdentities are the values of split_by.identity.
@@ -406,8 +407,8 @@ var SplitIdentities = []string{"subject", "org", "app", "session"}
 
 // Canary is a rule that sends the requests it matches to Cluster.
 type Canary struct {
-	Cluster string `yaml:"cluster"`
-	When    When   `yaml:"when"`
+	Cluster string `toml:"cluster"`
+	When    When   `toml:"when"`
 }
 
 // When matches a request. Every condition that is set must hold, and a
@@ -415,17 +416,17 @@ type Canary struct {
 // compare what authentication established, so they never hold on a public
 // route.
 type When struct {
-	Subjects []string `yaml:"subjects"`
-	Orgs     []string `yaml:"orgs"`
-	Apps     []string `yaml:"apps"`
+	Subjects []string `toml:"subjects"`
+	Orgs     []string `toml:"orgs"`
+	Apps     []string `toml:"apps"`
 	// Roles and OrgRoles hold when the caller has any one of them.
-	Roles    []string `yaml:"roles"`
-	OrgRoles []string `yaml:"org_roles"`
+	Roles    []string `toml:"roles"`
+	OrgRoles []string `toml:"org_roles"`
 	// AuthMethods are jwt (also for ward), api_key, hmac or mtls.
-	AuthMethods []string `yaml:"auth_methods"`
-	Platforms   []string `yaml:"platforms"`
+	AuthMethods []string `toml:"auth_methods"`
+	Platforms   []string `toml:"platforms"`
 	// Headers hold when any one of them matches, as lane matches headers.
-	Headers []lane.HeaderMatch `yaml:"headers"`
+	Headers []lane.HeaderMatch `toml:"headers"`
 }
 
 // AuthMethods are the values of Identity-Auth-Method that quay sends.
@@ -444,13 +445,13 @@ func (r *Route) Steered() bool {
 
 // Plugins are the policies of a route. Auth is required.
 type Plugins struct {
-	Auth           *RouteAuth    `yaml:"auth"`
-	RateLimit      *RateLimit    `yaml:"rate_limit"`
-	CORS           *CORS         `yaml:"cors"`
-	MaxConcurrency int           `yaml:"max_concurrency"`
-	ExternalAuth   *ExternalAuth `yaml:"external_auth"`
-	CircuitBreaker *Breaker      `yaml:"circuit_breaker"`
-	Cache          *Cache        `yaml:"cache"`
+	Auth           *RouteAuth    `toml:"auth"`
+	RateLimit      *RateLimit    `toml:"rate_limit"`
+	CORS           *CORS         `toml:"cors"`
+	MaxConcurrency int           `toml:"max_concurrency"`
+	ExternalAuth   *ExternalAuth `toml:"external_auth"`
+	CircuitBreaker *Breaker      `toml:"circuit_breaker"`
+	Cache          *Cache        `toml:"cache"`
 }
 
 // ExternalAuth asks a service of yours whether a request may pass, after
@@ -458,59 +459,59 @@ type Plugins struct {
 // of its headers, and admits it with a 2xx.
 type ExternalAuth struct {
 	// ForwardSignature gives the authorizer a replayable backend credential.
-	ForwardSignature bool   `yaml:"forward_signature"`
-	URL              string `yaml:"url"`
+	ForwardSignature bool   `toml:"forward_signature"`
+	URL              string `toml:"url"`
 	// Timeout bounds the question; the default is 2s. A service that does not
 	// answer rejects the request.
-	Timeout time.Duration `yaml:"timeout"`
+	Timeout time.Duration `toml:"timeout"`
 	// Headers are request headers sent to the service, besides the identity
 	// and X-Forwarded headers.
-	Headers []string `yaml:"headers"`
+	Headers []string `toml:"headers"`
 	// UpstreamHeaders are copied from an admitting answer into the request.
 	// What the client sent under these names is removed.
-	UpstreamHeaders []string `yaml:"upstream_headers"`
+	UpstreamHeaders []string `toml:"upstream_headers"`
 }
 
 // Breaker stops sending requests to a route's upstream while it fails.
 type Breaker struct {
 	// Failures opens the breaker after that many failures in a row; the
 	// default is 5 unless FailureRate is set.
-	Failures int `yaml:"failures"`
+	Failures int `toml:"failures"`
 	// FailureRate opens it when that share of the requests of Window failed,
 	// once there were MinRequests.
-	FailureRate float64       `yaml:"failure_rate"`
-	Window      time.Duration `yaml:"window"`
-	MinRequests int           `yaml:"min_requests"`
+	FailureRate float64       `toml:"failure_rate"`
+	Window      time.Duration `toml:"window"`
+	MinRequests int           `toml:"min_requests"`
 	// Cooldown is how long it stays open before a probe.
-	Cooldown time.Duration `yaml:"cooldown"`
+	Cooldown time.Duration `toml:"cooldown"`
 }
 
 // Cache answers repeated GET requests of a route from memory.
 type Cache struct {
 	// TTL is how long a response is served; a shorter max-age of the
 	// response wins.
-	TTL time.Duration `yaml:"ttl"`
+	TTL time.Duration `toml:"ttl"`
 	// MaxBytes bounds the memory of the route's cache; the default is 64 MiB.
-	MaxBytes int64 `yaml:"max_bytes"`
+	MaxBytes int64 `toml:"max_bytes"`
 	// MaxBodyBytes is the largest response that is kept; the default is 1 MiB.
-	MaxBodyBytes int64 `yaml:"max_body_bytes"`
+	MaxBodyBytes int64 `toml:"max_body_bytes"`
 	// Vary names further request headers that responses depend on, besides
 	// Accept, Accept-Encoding and Accept-Language.
-	Vary []string `yaml:"vary"`
+	Vary []string `toml:"vary"`
 }
 
 // RouteAuth says who may use a route: everyone, or a caller that one of the
 // providers authenticates and that has every scope, role and organization
 // role listed.
 type RouteAuth struct {
-	Public    bool     `yaml:"public"`
-	Providers []string `yaml:"providers"`
-	Scopes    []string `yaml:"scopes"`
+	Public    bool     `toml:"public"`
+	Providers []string `toml:"providers"`
+	Scopes    []string `toml:"scopes"`
 	// Roles are roles in the app, from a token's roles claim.
-	Roles []string `yaml:"roles"`
+	Roles []string `toml:"roles"`
 	// OrgRoles are roles in the organization the caller acts in, from a
 	// token's org_roles claim.
-	OrgRoles []string `yaml:"org_roles"`
+	OrgRoles []string `toml:"org_roles"`
 }
 
 // Requires reports whether the route asks more of a caller than to be
@@ -522,70 +523,65 @@ func (a *RouteAuth) Requires() bool {
 // RateLimit limits the route as a whole, each client address and each
 // authenticated subject.
 type RateLimit struct {
-	Global     *Limit `yaml:"global"`
-	PerIP      *Limit `yaml:"per_ip"`
-	PerSubject *Limit `yaml:"per_subject"`
+	Global     *Limit `toml:"global"`
+	PerIP      *Limit `toml:"per_ip"`
+	PerSubject *Limit `toml:"per_subject"`
 }
 
 // Limit is a token bucket.
 type Limit struct {
-	Rate    float64       `yaml:"rate"`
-	Per     time.Duration `yaml:"per"`
-	Burst   int           `yaml:"burst"`
-	MaxWait time.Duration `yaml:"max_wait"`
+	Rate    float64       `toml:"rate"`
+	Per     time.Duration `toml:"per"`
+	Burst   int           `toml:"burst"`
+	MaxWait time.Duration `toml:"max_wait"`
 	// MaxKeys bounds the callers tracked by per_ip and per_subject; the
 	// default is 100000.
-	MaxKeys int `yaml:"max_keys"`
+	MaxKeys int `toml:"max_keys"`
 	// Shared counts the limit across every replica, in the shared_store: at
 	// most rate requests in any window of per, without burst or max_wait.
-	Shared bool `yaml:"shared"`
+	Shared bool `toml:"shared"`
 }
 
 // CORS is the cross-origin policy of a route.
 type CORS struct {
-	AllowedOrigins   []string      `yaml:"allowed_origins"`
-	AllowedMethods   []string      `yaml:"allowed_methods"`
-	AllowedHeaders   []string      `yaml:"allowed_headers"`
-	ExposedHeaders   []string      `yaml:"exposed_headers"`
-	AllowCredentials bool          `yaml:"allow_credentials"`
-	MaxAge           time.Duration `yaml:"max_age"`
+	AllowedOrigins   []string      `toml:"allowed_origins"`
+	AllowedMethods   []string      `toml:"allowed_methods"`
+	AllowedHeaders   []string      `toml:"allowed_headers"`
+	ExposedHeaders   []string      `toml:"exposed_headers"`
+	AllowCredentials bool          `toml:"allow_credentials"`
+	MaxAge           time.Duration `toml:"max_age"`
 }
 
 // Transcode serves the listed gRPC services as HTTP/JSON by their
 // google.api.http annotations.
 type Transcode struct {
 	// Services are the fully qualified names to expose.
-	Services []string `yaml:"services"`
+	Services []string `toml:"services"`
 	// DescriptorSet is a file from protoc or buf build. Without it the
 	// descriptors come from the server's reflection service.
-	DescriptorSet string `yaml:"descriptor_set"`
+	DescriptorSet string `toml:"descriptor_set"`
 	// Refresh is how often descriptors are read again; the default is 1m.
-	Refresh time.Duration `yaml:"refresh"`
+	Refresh time.Duration `toml:"refresh"`
 	// GRPCWeb also serves gRPC-Web.
-	GRPCWeb bool `yaml:"grpc_web"`
+	GRPCWeb bool `toml:"grpc_web"`
 	// GRPC also passes native gRPC calls of the listed services through.
-	GRPC bool `yaml:"grpc"`
+	GRPC bool `toml:"grpc"`
 	// ForwardHeaders are request headers sent to the backend as metadata,
 	// besides Authorization, trace context and the identity headers.
-	ForwardHeaders []string `yaml:"forward_headers"`
+	ForwardHeaders []string `toml:"forward_headers"`
 	// ResponseHeaders are response metadata copied to HTTP headers.
-	ResponseHeaders []string `yaml:"response_headers"`
+	ResponseHeaders []string `toml:"response_headers"`
 	// MaxRequestBytes limits a request body; the default is 4 MiB.
-	MaxRequestBytes int64 `yaml:"max_request_bytes"`
+	MaxRequestBytes int64 `toml:"max_request_bytes"`
 }
 
-// Decode decodes a YAML document strictly. Unknown keys are errors, and so is
-// a key without a value, such as a bare "auth:", which would otherwise leave
-// the setting silently unset.
+// Decode decodes a TOML document strictly: unknown keys are errors, and so is
+// an empty document.
 func Decode(data []byte, v any) error {
-	var doc any
-	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return err
+	if len(bytes.TrimSpace(data)) == 0 {
+		return errors.New("the document is empty")
 	}
-	if err := errors.Join(nulls("", doc)...); err != nil {
-		return err
-	}
-	return yaml.Unmarshal(data, v)
+	return toml.Unmarshal(data, v)
 }
 
 // Clone returns a deep enough copy of c to redact it.

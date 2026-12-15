@@ -26,7 +26,7 @@ import (
 func decode(t testing.TB, doc string) *config.Config {
 	t.Helper()
 	cfg := new(config.Config)
-	if err := config.Decode([]byte("listeners: [{name: p, address: \":0\"}]\nadmin: {disabled: true}\n"+doc), cfg); err != nil {
+	if err := config.Decode(toTOML(t, "listeners: [{name: p, address: \":0\"}]\nadmin: {disabled: true}\n"+doc), cfg); err != nil {
 		t.Fatal(err)
 	}
 	return cfg
@@ -181,7 +181,7 @@ routes: [{name: r, cluster: other, transcode: {services: [a.B]}, plugins: {auth:
 		strings.Replace(web, "cluster: web,", "cluster: web, transcode: {services: [a.B]},", 1),
 	} {
 		cfg := new(config.Config)
-		if err := config.Decode([]byte("listeners: [{name: p, address: \":0\"}]\nadmin: {disabled: true}\n"+bad), cfg); err == nil {
+		if err := config.Decode(toTOML(t, "listeners: [{name: p, address: \":0\"}]\nadmin: {disabled: true}\n"+bad), cfg); err == nil {
 			err = g.Apply(cfg)
 			if err == nil {
 				t.Errorf("accepted:\n%s", bad)

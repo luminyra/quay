@@ -2,7 +2,7 @@
 
 # quay
 
-A gRPC-first API gateway assembled from the [Luminyra](https://github.com/luminyra) libraries. One binary and one YAML file give you:
+A gRPC-first API gateway assembled from the [Luminyra](https://github.com/luminyra) libraries. One binary and one TOML file give you:
 
 - reverse proxying of gRPC, HTTP, WebSocket and Server-Sent Events with load balancing, health checks, outlier ejection and retries ([lane](https://github.com/luminyra/lane));
 - HTTP/JSON and gRPC-Web in front of gRPC services, from their `google.api.http` annotations, with no code generation;
@@ -33,7 +33,7 @@ In two terminals, from the `quay` directory:
 
 ```sh
 go run ./examples/backend                      # a gRPC service on 127.0.0.1:50051
-go run ./cmd/quay -config examples/quay.yaml   # quay on 127.0.0.1:8080
+go run ./cmd/quay -config examples/quay.toml   # quay on 127.0.0.1:8080
 ```
 
 Start the backend first. A backend that fails its first health check gets traffic again after two successful checks, 4 seconds with the example's settings.
@@ -58,20 +58,20 @@ curl localhost:9901/status
 curl localhost:9901/metrics
 ```
 
-`examples/quay.yaml` contains a demo API key that is public knowledge. Make your own with `quay apikey`.
+`examples/quay.toml` contains a demo API key that is public knowledge. Make your own with `quay apikey`.
 
 ## Commands
 
 | Command | Does |
 | --- | --- |
-| `quay -config quay.yaml` | serves |
-| `quay check -config quay.yaml` | validates the file and loads the certificates, keys and descriptor sets it names, without serving or contacting anything; exit status 2 on error |
+| `quay -config quay.toml` | serves |
+| `quay check -config quay.toml` | validates the file and loads the certificates, keys and descriptor sets it names, without serving or contacting anything; exit status 2 on error |
 | `quay apikey -prefix name` | prints a new API key, shown once, and its record for the configuration |
 | `quay version` | prints the version |
 
 ## Configuration
 
-Durations are written like `500ms`, `5s` or `2m`. Decoding is strict: an unknown key, an unknown plugin, a key without a value (a bare `auth:`) and a route without an `auth` plugin are all errors, and every problem is reported at once with its field, such as `routes[2].plugins.auth.providers[0]`.
+The file is [TOML](https://toml.io). Durations are strings such as `"500ms"`, `"5s"` or `"2m"`. Decoding is strict: an unknown key, an unknown plugin and a route without an `auth` plugin are all errors, and every problem is reported at once with its field, such as `routes[2].plugins.auth.providers[0]`.
 
 `${NAME}` in the file is replaced from the environment, which is the way to keep secrets out of it. `QUAY_CONFIG` names the file when `-config` does not. Some settings can also be overridden by `QUAY_` variables; `quay -h` lists them, for example `QUAY_LOG_LEVEL` and `QUAY_ADMIN_ADDRESS`.
 
@@ -126,31 +126,30 @@ There is no server read or write timeout, which would cut streams; routes have t
 
 #### ACME
 
-```yaml
-listeners:
-  - name: public
-    address: ":443"
-    tls:
-      acme:
-        domains: [api.example.com]
-        cache_dir: /var/lib/quay/acme   # keep it between restarts
-        accept_tos: true                # you agree to the authority's terms
-        email: ops@example.com          # optional
+```toml
+[[listeners]]
+name = "public"
+address = ":443"
+tls.acme.domains = ["api.example.com"]
+tls.acme.cache_dir = "/var/lib/quay/acme"   # keep it between restarts
+tls.acme.accept_tos = true                  # you agree to the authority's terms
+tls.acme.email = "ops@example.com"          # optional
 ```
 
 Certificates are requested at the first handshake for a domain and renewed before they expire, from Let's Encrypt unless `directory_url` names another authority. quay answers the TLS-ALPN-01 challenge, so the authority must reach this listener on port 443 of each domain. There are no wildcard names, and `acme` excludes certificate files and client certificates. Replicas need a shared `cache_dir`, or each requests its own certificates, which authorities limit.
 
 #### TCP listeners
 
-```yaml
-listeners:
-  - name: database
-    address: ":5432"
-    tcp: {cluster: postgres, idle_timeout: 1h, max_connections: 1000}
-    # tls: {...}   terminate TLS and forward the plaintext
-clusters:
-  - name: postgres
-    endpoints: [{address: "10.0.0.5:5432"}, {address: "10.0.0.6:5432"}]
+```toml
+[[listeners]]
+name = "database"
+address = ":5432"
+tcp = { cluster = "postgres", idle_timeout = "1h", max_connections = 1000 }
+# tls = {...}   terminate TLS and forward the plaintext
+
+[[clusters]]
+name = "postgres"
+endpoints = [{ address = "10.0.0.5:5432" }, { address = "10.0.0.6:5432" }]
 ```
 
 Each connection is balanced over the cluster's endpoints, and another is tried when one refuses; `upstream_tls` or `tls: true` on the cluster encrypts it. A side that closes its sending direction is passed on, so the answer still arrives. **Route policies do not apply**: there is no authentication or rate limit, so expose such a listener only as far as the service behind it may be. A `health_check` of a cluster speaks HTTP or gRPC; use `outlier` for other protocols. Listeners change at the next start; their clusters reload.
@@ -207,18 +206,15 @@ A token's claims become the identity as [`seal/pass`](https://github.com/luminyr
 
 Keys listed under `keys` change only with the configuration. When a service issues and revokes keys itself, as one that hands keys to AI agents does, give the provider a `store` instead, and quay asks the service for each key's record:
 
-```yaml
-auth:
-  providers:
-    - name: agents
-      api_key:
-        prefix: agt                    # keys made by seal.GenerateAPIKey("agt")
-        bearer: true                   # also Authorization: Bearer agt_...
-        cache_ttl: 30s                 # how long a revoked key keeps working; negative asks every time
-        store:
-          url: http://agents:8080/internal/api-keys/{id}
-          token_file: /run/secrets/agents-store-token   # or token: ${AGENTS_STORE_TOKEN}
-          timeout: 2s
+```toml
+[[auth.providers]]
+name = "agents"
+api_key.prefix = "agt"           # keys made by seal.GenerateAPIKey("agt")
+api_key.bearer = true            # also Authorization: Bearer agt_...
+api_key.cache_ttl = "30s"        # how long a revoked key keeps working; negative asks every time
+api_key.store.url = "http://agents:8080/internal/api-keys/{id}"
+api_key.store.token_file = "/run/secrets/agents-store-token"   # or token = "${AGENTS_STORE_TOKEN}"
+api_key.store.timeout = "2s"
 ```
 
 The key is a [seal API key](https://github.com/luminyra/seal#api-keys), and quay verifies it with seal's `APIKeyVerifier`, the store being the service. A key with another prefix or a wrong checksum is rejected without asking. Otherwise quay sends `GET` to `url` with `{id}` replaced by the key's public ID, `Accept: application/json` and the token as `Authorization: Bearer`; the key itself never leaves quay. The service answers:
@@ -233,15 +229,13 @@ quay compares the hash in constant time and checks `expires_at`. Records and the
 
 **ward.** A `ward` provider accepts [ward](https://github.com/luminyra/ward)'s access tokens alone:
 
-```yaml
-auth:
-  providers:
-    - name: users
-      ward:
-        issuer: https://auth.example.com
-        apps: [01J9ZQ4M3V6B7N8P9R0S1T2U3W]
-        jwks_url: http://ward:8080/.well-known/jwks.json   # optional: ward inside the network
-        jwks: {allow_http: true}
+```toml
+[[auth.providers]]
+name = "users"
+ward.issuer = "https://auth.example.com"
+ward.apps = ["01J9ZQ4M3V6B7N8P9R0S1T2U3W"]
+ward.jwks_url = "http://ward:8080/.well-known/jwks.json"   # optional: ward inside the network
+ward.jwks = { allow_http = true }
 ```
 
 It is a `jwt` provider with ward's settings: the keys of `/.well-known/jwks.json`, which are those of access tokens alone, `types: [at+jwt]`, and the apps as the audience. A plain `jwt` provider with `oidc: true` against ward would find `/oauth2/jwks.json` through discovery, which also holds the keys of ID tokens; if you use one, set `types: [at+jwt]`, or an ID token passes for an access token. [examples/platform](examples/platform) puts quay in front of ward, lark and pier.
@@ -290,29 +284,36 @@ The keys are [lane](https://github.com/luminyra/lane)'s, plus `upstream_tls`.
 
 They run in this order: CORS, `max_concurrency`, `global`, `per_ip`, authentication, `per_subject`, `external_auth`, then the route's [rollout](#gradual-rollout) (`canary` and `split_by.identity`), `cache`, `circuit_breaker`. So preflight requests need no credentials, and `per_ip` also limits attempts to guess them.
 
-```yaml
-plugins:
-  auth:
-    providers: [users, partners]   # any one of them admits the caller
-    scopes: [orders.read]          # the caller needs all of them
-    roles: [support]               # and all of these roles in the app
-    org_roles: [owner]             # and these in the organization it acts in
-    # or, for an open route:  public: true
-  rate_limit:                      # any of the three
-    global:      {rate: 1000, burst: 100}
-    per_ip:      {rate: 10, burst: 20}
-    per_subject: {rate: 600, per: 1m, burst: 50, max_wait: 100ms, max_keys: 100000}
-  max_concurrency: 200             # requests and streams in progress
-  external_auth: {url: "http://authz:9000/check", headers: [Authorization], upstream_headers: [X-User-Role]}
-  circuit_breaker: {failure_rate: 0.5, window: 30s, min_requests: 20, cooldown: 10s}   # or failures: 5
-  cache: {ttl: 30s, vary: [X-Tenant], max_bytes: 67108864, max_body_bytes: 1048576}
-  cors:
-    allowed_origins: ["https://app.example.com"]
-    allowed_methods: [GET, POST]
-    allowed_headers: [Authorization, Content-Type]
-    exposed_headers: [X-Request-Id]
-    allow_credentials: false
-    max_age: 10m
+```toml
+[[routes]]
+name = "orders"
+cluster = "orders"
+
+[routes.plugins]
+max_concurrency = 200            # requests and streams in progress
+external_auth = { url = "http://authz:9000/check", headers = ["Authorization"], upstream_headers = ["X-User-Role"] }
+circuit_breaker = { failure_rate = 0.5, window = "30s", min_requests = 20, cooldown = "10s" }   # or failures = 5
+cache = { ttl = "30s", vary = ["X-Tenant"], max_bytes = 67108864, max_body_bytes = 1048576 }
+
+[routes.plugins.auth]
+providers = ["users", "partners"]   # any one of them admits the caller
+scopes = ["orders.read"]            # the caller needs all of them
+roles = ["support"]                 # and all of these roles in the app
+org_roles = ["owner"]               # and these in the organization it acts in
+# or, for an open route:  public = true
+
+[routes.plugins.rate_limit]         # any of the three
+global = { rate = 1000, burst = 100 }
+per_ip = { rate = 10, burst = 20 }
+per_subject = { rate = 600, per = "1m", burst = 50, max_wait = "100ms", max_keys = 100000 }
+
+[routes.plugins.cors]
+allowed_origins = ["https://app.example.com"]
+allowed_methods = ["GET", "POST"]
+allowed_headers = ["Authorization", "Content-Type"]
+exposed_headers = ["X-Request-Id"]
+allow_credentials = false
+max_age = "10m"
 ```
 
 `roles` and `org_roles` come from a token's `roles` and `org_roles` claims, which ward issues; `org_roles` also needs an organization (`org_id`). A caller without one of them gets 403. API keys, HMAC and mTLS carry no roles.
@@ -325,15 +326,14 @@ A rejection is 401, 403 or 429 (503 when credentials cannot be checked) as `appl
 
 A limit is counted by each quay process on its own, so with N replicas a client can get N times the rate. With `shared: true` the replicas count together, in NATS JetStream (2.12 or later):
 
-```yaml
-shared_store:
-  nats: {url: "nats://nats:4222"}   # also stream, replicas, memory, max_window (1h)
-routes:
-  - name: api
-    cluster: api
-    plugins:
-      auth: {providers: [users]}
-      rate_limit: {per_subject: {rate: 600, per: 1m, shared: true}}
+```toml
+shared_store.nats = { url = "nats://nats:4222" }   # also stream, replicas, memory, max_window (1h)
+
+[[routes]]
+name = "api"
+cluster = "api"
+plugins.auth.providers = ["users"]
+plugins.rate_limit.per_subject = { rate = 600, per = "1m", shared = true }
 ```
 
 A shared limit admits at most `rate` requests, a whole number, in any window of `per`; it has no `burst` or `max_wait`. Each admitted request costs a round trip to the store. While the store is unreachable every replica enforces the whole limit on its own.
@@ -383,10 +383,9 @@ Every request header starting with `identity-` or `x-quay-` (in any case, with `
 
 **Signing.** With `auth.identity.secret` or `secret_file`, each request's identity is signed, and a backend checks it with the same secret, within a minute of quay's clock. The secret is base64 (standard or URL-safe, padded or not) of at least 32 bytes, such as `openssl rand -base64 32` makes; the decoded bytes are the HMAC key. It is the same convention as the `gateway_secrets` of [ward's SDK](https://github.com/luminyra/ward/tree/main/sdk), pier's `auth.identity.secret` and lark's `auth.gateway_secrets`, so one string configures all of them:
 
-```yaml
-auth:
-  identity:
-    secret_file: /run/secrets/quay-identity   # base64 of 32 bytes or more; or secret: ${QUAY_IDENTITY_SECRET}
+```toml
+[auth.identity]
+secret_file = "/run/secrets/quay-identity"   # base64 of 32 bytes or more; or secret = "${QUAY_IDENTITY_SECRET}"
 ```
 
 A Go backend on ward's tokens gives the same string to the SDK, `ward.VerifierConfig{GatewaySecrets: []string{secret}}`, whose `HTTP` and `ReadIdentity` then accept what quay signed. With [seal/pass](https://github.com/luminyra/seal/tree/main/pass) alone, decode it first:
@@ -433,51 +432,54 @@ Listeners have no write timeout, so these are the only limits. Upgrades reach an
 
 An agent platform behind quay, the `agents` service here, has people who sign in with ward and agents that hold API keys the platform issues. It serves an MCP endpoint ([Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http): `POST` answered with JSON or an event stream, a long-lived `GET` event stream, `DELETE` to end the session), a REST API and an executor protocol of long polls and WebSocket:
 
-```yaml
-auth:
-  identity:
-    secret_file: /run/secrets/quay-identity      # the platform verifies Identity-* with the same secret
-  providers:
-    - name: users
-      ward: {issuer: https://auth.example.com, apps: [01J9ZQ4M3V6B7N8P9R0S1T2U3W]}
-    - name: agents
-      api_key:
-        prefix: agt
-        bearer: true
-        cache_ttl: 30s
-        store: {url: "http://agents:8080/internal/api-keys/{id}", token_file: /run/secrets/agents-store-token}
+```toml
+[auth.identity]
+secret_file = "/run/secrets/quay-identity"   # the platform verifies Identity-* with the same secret
 
-clusters:
-  - name: agents
-    endpoints: [{address: "agents:8080"}]   # or discovery, see above
-    health_check: {type: http, path: /readyz}
+[[auth.providers]]
+name = "users"
+ward = { issuer = "https://auth.example.com", apps = ["01J9ZQ4M3V6B7N8P9R0S1T2U3W"] }
 
-routes:
-  - name: agents-mcp
-    match: {path: /mcp, methods: [GET, POST, DELETE, OPTIONS]}
-    cluster: agents
-    timeout: 60s                 # a POST answered with JSON
-    stream_timeout: 24h          # a POST answered with events, and the GET stream
-    plugins:
-      auth: {providers: [users, agents]}
-      rate_limit: {per_subject: {rate: 20, burst: 40}}
-      cors:
-        allowed_origins: ["https://agents.example.com"]
-        allowed_methods: [GET, POST, DELETE]
-        allowed_headers: [Authorization, Content-Type, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-Id]
-        exposed_headers: [Mcp-Session-Id]
-  - name: agents-api
-    match: {prefix: /v1/}
-    cluster: agents
-    timeout: 30s
-    stream_timeout: 1h           # endpoints that answer with events
-    plugins: {auth: {providers: [users, agents]}}
-  - name: agents-executor
-    match: {prefix: /executor/}
-    cluster: agents
-    timeout: 90s                 # above the platform's long-poll wait
-    stream_timeout: 24h          # the executor's WebSocket
-    plugins: {auth: {providers: [agents], scopes: [executor]}}
+[[auth.providers]]
+name = "agents"
+api_key.prefix = "agt"
+api_key.bearer = true
+api_key.cache_ttl = "30s"
+api_key.store = { url = "http://agents:8080/internal/api-keys/{id}", token_file = "/run/secrets/agents-store-token" }
+
+[[clusters]]
+name = "agents"
+endpoints = [{ address = "agents:8080" }]   # or discovery, see above
+health_check = { type = "http", path = "/readyz" }
+
+[[routes]]
+name = "agents-mcp"
+match = { path = "/mcp", methods = ["GET", "POST", "DELETE", "OPTIONS"] }
+cluster = "agents"
+timeout = "60s"                  # a POST answered with JSON
+stream_timeout = "24h"           # a POST answered with events, and the GET stream
+plugins.auth.providers = ["users", "agents"]
+plugins.rate_limit.per_subject = { rate = 20, burst = 40 }
+plugins.cors.allowed_origins = ["https://agents.example.com"]
+plugins.cors.allowed_methods = ["GET", "POST", "DELETE"]
+plugins.cors.allowed_headers = ["Authorization", "Content-Type", "Mcp-Session-Id", "Mcp-Protocol-Version", "Last-Event-Id"]
+plugins.cors.exposed_headers = ["Mcp-Session-Id"]
+
+[[routes]]
+name = "agents-api"
+match.prefix = "/v1/"
+cluster = "agents"
+timeout = "30s"
+stream_timeout = "1h"            # endpoints that answer with events
+plugins.auth.providers = ["users", "agents"]
+
+[[routes]]
+name = "agents-executor"
+match.prefix = "/executor/"
+cluster = "agents"
+timeout = "90s"                  # above the platform's long-poll wait
+stream_timeout = "24h"           # the executor's WebSocket
+plugins.auth = { providers = ["agents"], scopes = ["executor"] }
 ```
 
 Do not route `/internal/` publicly. MCP clients send the key as `Authorization: Bearer agt_...`, which `bearer: true` accepts next to ward's tokens; `X-API-Key` works too. Neither the key nor, on these routes, any other credential than a ward token reaches the platform: it reads who called from the signed identity headers, with `Identity-Auth-Method` `api_key` for an agent and `jwt` for a person. Keep `Mcp-Session-Id` sessions on one replica of the platform with `load_balancing: {policy: ring_hash, hash_header: Mcp-Session-Id}` if the platform keeps them in memory.
@@ -500,18 +502,20 @@ A route moves traffic to a new version of a service in three ways, which combine
 
 The rollout runs after authentication, `per_subject` and `external_auth`, so the identity conditions compare what quay verified, never `Identity-*` headers a client sent; a header that `external_auth` adds through `upstream_headers` can be a condition too. Header conditions are the client's word: use them to let testers opt in or to route by client version, not to keep anyone out.
 
-```yaml
-routes:
-  - name: orders
-    match: {prefix: /v1/orders}
-    split:
-      - {cluster: orders, weight: 95}
-      - {cluster: orders-next, weight: 5}
-    split_by: {identity: subject}
-    canary:
-      - {cluster: orders-next, when: {roles: [beta]}}
-      - {cluster: orders-next, when: {orgs: [acme, initech]}}
-    plugins: {auth: {providers: [users]}}
+```toml
+[[routes]]
+name = "orders"
+match.prefix = "/v1/orders"
+split = [
+  { cluster = "orders", weight = 95 },
+  { cluster = "orders-next", weight = 5 },
+]
+split_by.identity = "subject"
+canary = [
+  { cluster = "orders-next", when = { roles = ["beta"] } },
+  { cluster = "orders-next", when = { orgs = ["acme", "initech"] } },
+]
+plugins.auth.providers = ["users"]
 ```
 
 **How a share is kept.** With `split_by.identity`, quay hashes the route name and the value, the same way in every replica and release, and takes the share the result falls in, in the order of `split` with the weights added up. So:
@@ -523,32 +527,36 @@ routes:
 
 **Recipes.**
 
-```yaml
+```toml
 # 5% of users, then 50%, then everyone: edit the weights and reload.
-split: [{cluster: api, weight: 95}, {cluster: api-next, weight: 5}]
-split_by: {identity: subject}
-# 50%:  [{cluster: api, weight: 50}, {cluster: api-next, weight: 50}]
-# 100%: cluster: api-next  (and drop split and split_by)
+split = [{ cluster = "api", weight = 95 }, { cluster = "api-next", weight = 5 }]
+split_by = { identity = "subject" }
+# 50%:  split = [{ cluster = "api", weight = 50 }, { cluster = "api-next", weight = 50 }]
+# 100%: cluster = "api-next"  (and drop split and split_by)
 
 # Whole organizations at a time, so that colleagues see the same version.
-split_by: {identity: org}
+split_by = { identity = "org" }
 
 # Testers first: everyone with the beta role, in the app or in their organization.
-canary:
-  - {cluster: api-next, when: {roles: [beta]}}
-  - {cluster: api-next, when: {org_roles: [beta]}}
+canary = [
+  { cluster = "api-next", when = { roles = ["beta"] } },
+  { cluster = "api-next", when = { org_roles = ["beta"] } },
+]
 
 # An allowlist of organizations, or of single users.
-canary: [{cluster: api-next, when: {orgs: [acme, initech]}}, {cluster: api-next, when: {subjects: [01J9ZQ4M3V6B7N8P9R0S1T2U3W]}}]
+canary = [
+  { cluster = "api-next", when = { orgs = ["acme", "initech"] } },
+  { cluster = "api-next", when = { subjects = ["01J9ZQ4M3V6B7N8P9R0S1T2U3W"] } },
+]
 
 # Agents only: callers that hold an API key, not people signed in with ward.
-canary: [{cluster: api-next, when: {auth_methods: [api_key]}}]
+canary = [{ cluster = "api-next", when = { auth_methods = ["api_key"] } }]
 
 # A client version: the 2.x iOS app, if it sends X-App-Version.
-canary: [{cluster: api-next, when: {platforms: [ios], headers: [{name: X-App-Version, prefix: "2."}]}}]
+canary = [{ cluster = "api-next", when = { platforms = ["ios"], headers = [{ name = "X-App-Version", prefix = "2." }] } }]
 
 # Let anyone opt in by a header, on a public route too.
-canary: [{cluster: api-next, when: {headers: [{name: X-Canary, value: "1"}]}}]
+canary = [{ cluster = "api-next", when = { headers = [{ name = "X-Canary", value = "1" }] } }]
 ```
 
 To roll back, remove the rule or set the canary's weight to 0 and reload; requests in flight finish where they started.
@@ -570,18 +578,17 @@ sum by (proxy_upstream_cluster) (rate(quay_route_requests_total{http_route="orde
 
 A route with `transcode` serves HTTP/JSON from a gRPC cluster (`protocol: h2` or `h2c`):
 
-```yaml
-routes:
-  - name: orders
-    match: {prefix: /v1/orders}
-    cluster: orders
-    timeout: 5s
-    transcode:
-      services: [shop.order.v1.OrderService]   # required: only these are exposed
-      descriptor_set: /etc/quay/orders.binpb   # omit to use server reflection
-      grpc_web: true
-      grpc: true                               # also pass native gRPC of these services
-    plugins: {auth: {providers: [users]}}
+```toml
+[[routes]]
+name = "orders"
+match.prefix = "/v1/orders"
+cluster = "orders"
+timeout = "5s"
+transcode.services = ["shop.order.v1.OrderService"]   # required: only these are exposed
+transcode.descriptor_set = "/etc/quay/orders.binpb"   # omit to use server reflection
+transcode.grpc_web = true
+transcode.grpc = true                                 # also pass native gRPC of these services
+plugins.auth.providers = ["users"]
 ```
 
 | Key | Default | Meaning |
@@ -608,10 +615,10 @@ Routes whose credentials a browser attaches by itself (public and mTLS routes) r
 
 quay answers its own errors in the language of the request's `Accept-Language` header: authentication, scopes, rate limits, concurrency caps, CORS, routing, upstream failures and transcoding errors. HTTP clients get it in the problem's `detail` and `fieldViolations`, gRPC and gRPC-Web clients, who send `accept-language` metadata, in `grpc-message`. Status, code and field names do not change, and the problem's `title` stays English. English and Simplified Chinese are built in ([glot](https://github.com/luminyra/glot)).
 
-```yaml
-i18n:
-  default_language: zh-CN      # for requests that ask for no language quay has; the default is en
-  directory: /etc/quay/i18n    # optional: files that override and add to the built-in ones
+```toml
+[i18n]
+default_language = "zh-CN"     # for requests that ask for no language quay has; the default is en
+directory = "/etc/quay/i18n"   # optional: files that override and add to the built-in ones
 ```
 
 A file is named for its language, such as `zh-CN.yaml` or `fr.json`:
@@ -635,8 +642,8 @@ What a backend answers is never rewritten on a passed-through request. quay forw
 
 **Binary upgrade** (not in containers):
 
-```yaml
-upgrade: {enabled: true, pid_file: /run/quay.pid, ready_timeout: 1m}
+```toml
+upgrade = { enabled = true, pid_file = "/run/quay.pid", ready_timeout = "1m" }
 ```
 
 Replace the binary and send `SIGUSR2`. The new process inherits the listening sockets; once it is ready the old one drains. No connection is refused. Rate limiter buckets and nonces start empty in the new process.
@@ -672,25 +679,26 @@ apiVersion: v1
 kind: ConfigMap
 metadata: {name: quay}
 data:
-  quay.yaml: |
-    listeners: [{name: public, address: ":8080"}]
-    admin: {address: ":9901"}            # probes and metrics; the rest stays loopback only
-    lifecycle: {drain_delay: 5s}
-    discovery:
-      cluster: {k8s: {port: grpc}}       # the Service port named "grpc"
-    auth:
-      providers:
-        - name: users
-          jwt: {issuer: "https://id.example.com", audience: [api], oidc: true}
-    clusters:
-      - name: orders
-        protocol: h2c
-        discovery: {discoverer: cluster, service: orders}
-    routes:
-      - name: orders
-        cluster: orders
-        transcode: {services: [shop.order.v1.OrderService], grpc: true}
-        plugins: {auth: {providers: [users]}}
+  quay.toml: |
+    listeners = [{ name = "public", address = ":8080" }]
+    admin.address = ":9901"                 # probes and metrics; the rest stays loopback only
+    lifecycle.drain_delay = "5s"
+    discovery.cluster.k8s.port = "grpc"     # the Service port named "grpc"
+
+    [[auth.providers]]
+    name = "users"
+    jwt = { issuer = "https://id.example.com", audience = ["api"], oidc = true }
+
+    [[clusters]]
+    name = "orders"
+    protocol = "h2c"
+    discovery = { discoverer = "cluster", service = "orders" }
+
+    [[routes]]
+    name = "orders"
+    cluster = "orders"
+    transcode = { services = ["shop.order.v1.OrderService"], grpc = true }
+    plugins.auth.providers = ["users"]
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -706,7 +714,7 @@ spec:
       containers:
         - name: quay
           image: quay:dev                # your registry's tag
-          args: [-config, /etc/quay/quay.yaml]
+          args: [-config, /etc/quay/quay.toml]
           ports: [{name: http, containerPort: 8080}, {name: admin, containerPort: 9901}]
           livenessProbe: {httpGet: {path: /livez, port: admin}}
           readinessProbe: {httpGet: {path: /readyz, port: admin}}
@@ -720,13 +728,13 @@ Mount the ConfigMap as a directory, not with `subPath`, so that edits reach the 
 
 Discover services through the local agent:
 
-```yaml
-discovery:
-  consul: {consul: {addr: "http://127.0.0.1:8500", token: "${CONSUL_HTTP_TOKEN}"}}
-clusters:
-  - name: orders
-    protocol: h2c
-    discovery: {discoverer: consul, service: orders}
+```toml
+discovery.consul.consul = { addr = "http://127.0.0.1:8500", token = "${CONSUL_HTTP_TOKEN}" }
+
+[[clusters]]
+name = "orders"
+protocol = "h2c"
+discovery = { discoverer = "consul", service = "orders" }
 ```
 
 Only instances that pass their checks are used. The token needs `service:read` and `node:read`.
@@ -734,7 +742,7 @@ Only instances that pass their checks are used. The token needs `service:read` a
 The configuration itself can also live in Consul KV, and quay reloads when the key changes:
 
 ```sh
-consul kv put quay/config @quay.yaml
+consul kv put quay/config @quay.toml
 QUAY_CONSUL_KEY=quay/config QUAY_CONSUL_ADDR=http://127.0.0.1:8500 quay
 ```
 

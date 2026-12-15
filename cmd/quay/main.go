@@ -1,7 +1,7 @@
 // Command quay is an API gateway for gRPC and HTTP services.
 //
-//	quay -config quay.yaml        serve
-//	quay check -config quay.yaml  validate the configuration and exit
+//	quay -config quay.toml        serve
+//	quay check -config quay.toml  validate the configuration and exit
 //	quay apikey -prefix quay      make an API key and its record
 //	quay version                  print the version
 package main

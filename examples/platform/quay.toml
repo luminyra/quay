@@ -1,0 +1,117 @@
+# quay in front of the Luminyra platform services:
+#
+#   auth.example.com  ward, HTTP/JSON and gRPC (ward checks its own callers)
+#   api.example.com   lark, HTTP/JSON and gRPC, for users signed in with ward
+#   ws.example.com    pier, WebSocket (pier checks tokens itself)
+#   :7000             pier, raw TCP, forwarded as it is
+#
+# Service names (ward, lark, pier) are those of a Compose project or of
+# Kubernetes Services in the same namespace. README.md explains each part;
+# `quay check -config quay.toml` validates the file.
+
+# The proxies in front of quay, if any, whose X-Forwarded-For quay believes.
+trusted_proxies = ["10.0.0.0/8"]
+
+[[listeners]]
+name = "public"
+address = ":8080" # HTTP/1.1 and h2c; terminate TLS here or in front of quay
+
+[[listeners]]
+name = "pier-tcp"
+address = ":7000"
+tcp = { cluster = "pier-tcp", idle_timeout = "10m" }
+
+[admin]
+address = "127.0.0.1:9901"
+
+# Signs the Identity-* headers that lark and your other services check
+# with ward's SDK or seal/pass. The file holds base64 of at least 32 bytes
+# (openssl rand -base64 32); give the same string to lark's
+# auth.gateway_secrets and to pier's auth.identity.secret.
+[auth.identity]
+secret_file = "/run/secrets/quay-identity"
+
+[[auth.providers]]
+name = "ward"
+ward.issuer = "https://auth.example.com"
+# The IDs of the ward apps whose users may call the API.
+ward.apps = ["01J9ZQ4M3V6B7N8P9R0S1T2U3W"]
+# ward's own address: the keys need not leave the network.
+ward.jwks_url = "http://ward:8080/.well-known/jwks.json"
+ward.jwks = { allow_http = true }
+
+[[clusters]]
+name = "ward-http"
+endpoints = [{ address = "ward:8080" }]
+health_check = { type = "http", path = "/readyz", interval = "5s" }
+
+[[clusters]]
+name = "ward-grpc"
+protocol = "h2c"
+endpoints = [{ address = "ward:9090" }]
+
+[[clusters]]
+name = "lark-http"
+endpoints = [{ address = "lark:8080" }]
+
+[[clusters]]
+name = "lark-grpc"
+protocol = "h2c"
+endpoints = [{ address = "lark:9090" }]
+
+[[clusters]]
+name = "pier-ws"
+endpoints = [{ address = "pier:7001" }]
+
+[[clusters]]
+name = "pier-tcp"
+endpoints = [{ address = "pier:7000" }]
+
+# ward answers browsers itself: its cross-origin policy is per app, it
+# reads X-Ward-App and keeps the refresh token in a __Host- cookie, so the
+# route is public, sets no CORS and passes all of it unchanged.
+[[routes]]
+name = "ward"
+match.hosts = ["auth.example.com"]
+cluster = "ward-http"
+timeout = "15s"
+plugins.auth.public = true
+plugins.rate_limit.per_ip = { rate = 20, burst = 40 }
+
+[[routes]]
+name = "ward-grpc"
+priority = 1
+match.hosts = ["auth.example.com"]
+match.headers = [{ name = "Content-Type", prefix = "application/grpc" }]
+cluster = "ward-grpc"
+plugins.auth.public = true
+
+# lark's HTTP/JSON API. lark gets the token as well as the signed identity.
+[[routes]]
+name = "lark"
+match = { hosts = ["api.example.com"], prefix = "/v1" }
+cluster = "lark-http"
+timeout = "15s"
+plugins.auth.providers = ["ward"]
+plugins.rate_limit.per_subject = { rate = 50, burst = 100 }
+plugins.cors.allowed_origins = ["https://app.example.com"]
+plugins.cors.allowed_methods = ["GET", "POST", "OPTIONS"]
+plugins.cors.allowed_headers = ["Authorization", "Content-Type"]
+
+[[routes]]
+name = "lark-grpc"
+match = { hosts = ["api.example.com"], prefix = "/lark.chat.v1.ChatService" }
+cluster = "lark-grpc"
+stream_timeout = "1h"
+plugins.auth.providers = ["ward"]
+
+# pier's WebSocket. Browsers cannot set headers on a WebSocket, so the
+# token comes in the access_token query parameter, which pier checks;
+# quay's access log masks it.
+[[routes]]
+name = "pier"
+match.hosts = ["ws.example.com"]
+cluster = "pier-ws"
+stream_timeout = "24h"
+plugins.auth.public = true
+plugins.rate_limit.per_ip = { rate = 5, burst = 10 }

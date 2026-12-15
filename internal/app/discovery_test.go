@@ -81,14 +81,14 @@ routes:
     plugins: {auth: {public: true}}
 `
 	}
-	fake.set(document("/test.v1.Echo"))
+	fake.set(toTOML(t, document("/test.v1.Echo")))
 	q := start(t, base, map[string]string{"QUAY_CONSUL_KEY": "quay/config", "QUAY_CONSUL_ADDR": server.URL})
 	conn := dial(t, q.addrs["public"].String(), nil)
 	if name, _, err := say(t, conn, "hi"); err != nil || name != "consul" {
 		t.Fatalf("say = %q %v", name, err)
 	}
 	// A change of the key reloads.
-	fake.set(document("/elsewhere"))
+	fake.set(toTOML(t, document("/elsewhere")))
 	waitFor(t, func() bool { _, _, err := say(t, conn, "hi"); return err != nil })
 }
 
@@ -112,23 +112,23 @@ func TestDiscoverers(t *testing.T) {
 
 func TestStartErrors(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir+"/quay.yaml", base+"routes: []\n")
+	write(t, dir+"/quay.toml", toTOML(t, base+"routes: []\n"))
 	busy, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer busy.Close()
-	write(t, dir+"/busy.yaml", `
-listeners: [{name: public, address: "`+busy.Addr().String()+`"}]
-admin: {disabled: true}
-access_log: {disabled: true}
-load_shedding: {cpu_threshold: 1}
-upgrade: {enabled: true, pid_file: `+dir+`/quay.pid}
-trusted_proxies: [10.0.0.0/8]
-clusters: [{name: a, endpoints: [{address: "127.0.0.1:1"}]}]
-routes: [{name: a, cluster: a, plugins: {auth: {public: true}}}]
+	write(t, dir+"/busy.toml", `
+listeners = [{name = "public", address = "`+busy.Addr().String()+`"}]
+admin = {disabled = true}
+access_log = {disabled = true}
+load_shedding = {cpu_threshold = 1}
+upgrade = {enabled = true, pid_file = "`+dir+`/quay.pid"}
+trusted_proxies = ["10.0.0.0/8"]
+clusters = [{name = "a", endpoints = [{address = "127.0.0.1:1"}]}]
+routes = [{name = "a", cluster = "a", plugins = {auth = {public = true}}}]
 `)
-	for _, args := range [][]string{{"-config", dir + "/quay.yaml"}, {"-config", dir + "/missing.yaml"}, {"-config", dir + "/busy.yaml"}, {"-h"}} {
+	for _, args := range [][]string{{"-config", dir + "/quay.toml"}, {"-config", dir + "/missing.toml"}, {"-config", dir + "/busy.toml"}, {"-h"}} {
 		if err := app.Run(context.Background(), args, app.Options{Log: &logBuffer{}, Lookup: env(nil)}); err == nil {
 			t.Errorf("Run(%v) succeeded", args)
 		}

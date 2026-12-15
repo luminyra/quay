@@ -22,7 +22,7 @@ func BenchmarkServeHTTP(b *testing.B) {
 		b.Fatal(err)
 	}
 	cfg := new(config.Config)
-	err = config.Decode([]byte(`
+	err = config.Decode(toTOML(b, `
 listeners: [{name: p, address: ":0"}]
 admin: {disabled: true}
 auth:

@@ -61,8 +61,8 @@ bench: ## Benchmark the hot paths
 build: ## Build bin/quay
 	CGO_ENABLED=0 $(GO) build -trimpath -o bin/quay ./cmd/quay
 
-run: ## Run quay with the configuration file CONFIG, examples/quay.yaml by default
-	$(GO) run ./cmd/quay -config $(or $(CONFIG),examples/quay.yaml)
+run: ## Run quay with the configuration file CONFIG, examples/quay.toml by default
+	$(GO) run ./cmd/quay -config $(or $(CONFIG),examples/quay.toml)
 
 image: ## Build the quay image from the workspace root, using go.work
 	docker build --build-arg GOPROXY="$$($(GO) env GOPROXY)" -f Dockerfile -t quay:dev ..

@@ -55,7 +55,7 @@ func Program(lookup func(string) (string, bool)) (conf.Program, []conf.Trigger) 
 	if lookup == nil {
 		lookup = os.LookupEnv
 	}
-	program := conf.Program{Name: "quay", Decode: config.Decode, Keys: "yaml", Env: true, Lookup: lookup}
+	program := conf.Program{Name: "quay", Decode: config.Decode, Keys: "toml", Env: true, Lookup: lookup}
 	key, ok := lookup("QUAY_CONSUL_KEY")
 	if !ok || key == "" {
 		return program, nil
@@ -276,7 +276,7 @@ func (a *app) admin(service *srv.App, metrics http.Handler, allowRemote bool) ht
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		w.Header().Set("Content-Type", "application/yaml")
+		w.Header().Set("Content-Type", "application/toml")
 		_, _ = w.Write(data)
 	})
 	private("POST /reload", func(w http.ResponseWriter, _ *http.Request) {

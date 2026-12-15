@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/luminyra/codec/toml"
+	"github.com/luminyra/codec/yaml"
 	"github.com/luminyra/quay/internal/config"
 	"github.com/luminyra/veto"
 )
@@ -23,13 +25,64 @@ routes:
     plugins: {auth: {public: true}}
 `
 
+// toTOML converts a configuration that a test writes, and edits, as YAML
+// into the TOML that quay reads.
+func toTOML(t *testing.T, doc string) []byte {
+	t.Helper()
+	if strings.TrimSpace(doc) == "" {
+		return nil
+	}
+	var v map[string]any
+	if err := yaml.Unmarshal([]byte(doc), &v); err != nil {
+		t.Fatalf("test configuration: %v\n%s", err, doc)
+	}
+	data, err := toml.Marshal(v)
+	if err != nil {
+		t.Fatalf("test configuration: %v", err)
+	}
+	return data
+}
+
 func decode(t *testing.T, doc string) (*config.Config, error) {
 	t.Helper()
 	cfg := new(config.Config)
-	if err := config.Decode([]byte(doc), cfg); err != nil {
+	if err := config.Decode(toTOML(t, doc), cfg); err != nil {
 		return nil, err
 	}
 	return cfg, cfg.Validate()
+}
+
+func TestDecodeTOML(t *testing.T) {
+	const doc = `
+listeners = [{name = "public", address = ":8080"}]
+admin.address = "127.0.0.1:9901"
+
+[[clusters]]
+name = "a"
+protocol = "h2c"
+endpoints = [{address = "127.0.0.1:9090"}]
+
+[[routes]]
+name = "a"
+cluster = "a"
+plugins.auth.public = true
+`
+	cfg := new(config.Config)
+	if err := config.Decode([]byte(doc), cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Validate(); err != nil || cfg.Routes[0].Cluster != "a" {
+		t.Fatalf("decoded %+v, %v", cfg.Routes, err)
+	}
+	for name, c := range map[string]struct{ doc, want string }{
+		"syntax":      {"routes = [", "toml"},
+		"unknown key": {doc + "atuh = 1\n", "atuh"},
+		"empty":       {" \n", "empty"},
+	} {
+		if err := config.Decode([]byte(c.doc), new(config.Config)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: error = %v, want %q", name, err, c.want)
+		}
+	}
 }
 
 func TestDecodeFailsClosed(t *testing.T) {
@@ -40,14 +93,11 @@ func TestDecodeFailsClosed(t *testing.T) {
 		"misspelled auth":    {"auth:", "atuh:", "atuh"},
 		"misspelled plugins": {"plugins:", "plugin:", "plugin"},
 		"unknown plugin":     {"{auth: {public: true}}", "{auth: {public: true}, ratelimit: {}}", "ratelimit"},
-		"empty auth":         {"{auth: {public: true}}", "{auth: }", "routes[0].plugins.auth: has no value"},
-		"empty scopes":       {"{public: true}", "{providers: [x], scopes: }", "scopes: has no value"},
 		"no auth":            {"{auth: {public: true}}", "{max_concurrency: 1}", "routes[0].plugins.auth"},
 		"no plugins":         {"    plugins: {auth: {public: true}}\n", "", "routes[0].plugins.auth"},
 		"unknown provider":   {"{public: true}", "{providers: [nope]}", `names no provider "nope"`},
 		"public and scopes":  {"{public: true}", "{public: true, scopes: [a]}", "excludes"},
 		"empty document":     {valid, "", "empty"},
-		"syntax":             {valid, "a: [", "yaml"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := decode(t, strings.Replace(valid, c.old, c.new, 1))
@@ -154,7 +204,7 @@ routes:
 }
 
 func TestExample(t *testing.T) {
-	for _, file := range []string{"../../examples/quay.yaml"} {
+	for _, file := range []string{"../../examples/quay.toml"} {
 		data, err := os.ReadFile(file)
 		if err != nil {
 			t.Skip(err)
@@ -216,7 +266,7 @@ routes:
 	if by := header.Lane().Routes[0].SplitBy; by == nil || by.Header != "X-User" {
 		t.Errorf("lane's split_by = %+v", by)
 	}
-	if out, err := cfg.Redacted(); err != nil || !strings.Contains(string(out), `"identity": "subject"`) {
+	if out, err := cfg.Redacted(); err != nil || !strings.Contains(string(out), `identity = "subject"`) {
 		t.Errorf("redacted: %v\n%s", err, out)
 	}
 
