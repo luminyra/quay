@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-15
+
+Released as `v0.8.1`.
+
+- Requires seal v0.6.0, memo v0.7.0 and trans/sse v0.3.0. A test covers that transcoded requests carry their trace context to the gRPC backend.
+
 ## [0.8.0] - 2026-12-15
 
 Released as `v0.8.0`.
