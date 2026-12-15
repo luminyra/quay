@@ -142,6 +142,11 @@ func makeCacheKey(r *http.Request, vary []string) cacheKey {
 			add(v)
 		}
 	}
+	// The cluster that a canary rule or split_by.identity chose: a canary
+	// may answer differently.
+	if ro := rolloutOf(r.Context()); ro != nil && ro.reason != "" {
+		add(ro.cluster)
+	}
 	return sha256.Sum256(b)
 }
 

@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Gradual rollout by identity. `split_by: {identity: subject|org|app|session}` keeps callers on one share of a route's `split` by what quay authenticated, after authentication; requests without the value, such as those of a public route, are drawn at random as before. The hash is stable across replicas and reloads, so a reload that keeps the weights keeps every caller where it was, and raising a share only moves callers onto it.
+- `canary` rules per route: `[{cluster, when: {subjects, orgs, apps, roles, org_roles, auth_methods, platforms, headers}}]` send the requests they match to their cluster before `split` or `cluster`; the first matching rule wins, every condition that is set must hold, and any value of a condition matches. They apply to plain, streaming and WebSocket routes, native gRPC and transcoded calls, and reload with the configuration. Identity conditions on a public route, unknown clusters, `auth_methods` other than `jwt`, `api_key`, `hmac` and `mtls`, and `Identity-*` header conditions are configuration errors.
+- `quay_route_requests_total` counts the requests that reached a cluster by route, cluster, `quay_rollout` (`canary`, `split` or `route`), status and error type. The access log of a request that a rollout steered has `rollout`, and transcoded requests now log `cluster` and `upstream` too.
+- README: [Gradual rollout](README.md#gradual-rollout), with recipes for 5% → 50% → 100% by subject, beta roles, organization allowlists, agents only and client versions.
+
+### Changed
+
+- The response cache keys the requests that a rollout steered by their cluster as well.
+- Requires lane v0.5.0 (`lane.WithCluster`).
+
 ## [0.7.0] - 2026-12-15
 
 Released as `v0.7.0`.

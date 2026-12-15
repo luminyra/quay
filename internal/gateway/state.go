@@ -34,6 +34,7 @@ type state struct {
 	transcoders map[string]*transcoder  // by route name
 	messages    *glot.Bundle
 	identity    *identityWriter
+	steered     bool // some route has canary rules or split_by.identity
 }
 
 type routePlan struct {
@@ -130,6 +131,7 @@ func (g *Gateway) build(cfg *config.Config, old *state) (_ *state, err error) {
 			return nil, fmt.Errorf("routes[%d]: %w", i, err)
 		}
 		s.routes[r.Name] = plan
+		s.steered = s.steered || cfg.Routes[i].Steered()
 		if plan.transcoder != nil {
 			internal = append(internal, internalRoute(*r))
 		}

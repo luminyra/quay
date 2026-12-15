@@ -631,3 +631,49 @@ routes:
 		t.Errorf("cross-site reload = %d", res.status)
 	}
 }
+
+// A canary rule of a transcode route reaches its internal calls, and native
+// gRPC calls it passes through.
+func TestTranscodeCanary(t *testing.T) {
+	a, b := backend(t, "a"), backend(t, "b")
+	q := start(t, base+clusters(a)+`
+  - name: echo-beta
+    protocol: h2c
+    endpoints: [{address: "`+b.Address+`"}]
+routes:
+  - name: api
+    match: {prefix: /}
+    cluster: echo
+    timeout: 5s
+    transcode: {services: [test.v1.Echo], grpc: true}
+    canary: [{cluster: echo-beta, when: {headers: [{name: X-Canary, value: "1"}]}}]
+    plugins: {auth: {public: true}}
+`)
+	backendOf := func(res response) string {
+		t.Helper()
+		if res.status != 200 || !strings.Contains(res.body, `"backend":"`) {
+			t.Fatalf("GET = %d %s", res.status, res.body)
+		}
+		return strings.Split(strings.Split(res.body, `"backend":"`)[1], `"`)[0]
+	}
+	for range 3 {
+		if got := backendOf(q.get("/v1/echo/hi")); got != "a" {
+			t.Errorf("without the header: %s", got)
+		}
+		if got := backendOf(q.get("/v1/echo/hi", "X-Canary", "1")); got != "b" {
+			t.Errorf("with the header: %s", got)
+		}
+	}
+	if res := q.get("/v1/count/3", "X-Canary", "1"); res.status != 200 || strings.Count(res.body, "\n") != 3 {
+		t.Errorf("stream = %d %q", res.status, res.body)
+	}
+	conn := dial(t, q.addrs["public"].String(), nil)
+	for md, want := range map[string]string{"0": "a", "1": "b"} {
+		if name, _, err := say(t, conn, "native", "x-canary", md); err != nil || name != want {
+			t.Errorf("native gRPC with x-canary %s: %s %v", md, name, err)
+		}
+	}
+	if log := q.log.String(); !strings.Contains(log, "echo-beta") || !strings.Contains(log, "rollout") {
+		t.Errorf("the access log does not tell the canary:\n%s", log)
+	}
+}

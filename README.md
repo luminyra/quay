@@ -8,7 +8,7 @@ A gRPC-first API gateway assembled from the [Luminyra](https://github.com/luminy
 - HTTP/JSON and gRPC-Web in front of gRPC services, from their `google.api.http` annotations, with no code generation;
 - JWT, API key (listed in the file or looked up in the service that issues them), HMAC and mutual TLS authentication, with a verified identity passed to backends;
 - rate limits (per replica or shared between them), concurrency caps, circuit breakers, response caching and CORS per route;
-- canary releases by weight, keeping each user on one version;
+- gradual rollouts: canary releases by weight, kept per user, organization or session that quay authenticated, and canary rules by role, organization, auth method, platform or header ([Gradual rollout](#gradual-rollout));
 - TLS termination with SNI and certificate reload or ACME, and mTLS to backends;
 - TCP forwarding for what is not HTTP;
 - its own errors in the client's language, for HTTP and gRPC, by `Accept-Language`;
@@ -275,7 +275,8 @@ The keys are [lane](https://github.com/luminyra/lane)'s, plus `upstream_tls`.
 | `match` | `{hosts, path or prefix, methods, headers: [{name, value or prefix}]}`; `{param}` matches one segment |
 | `priority` | higher first; otherwise the [most specific route wins](https://github.com/luminyra/lane#route-precedence) |
 | `cluster` or `split` | `split: [{cluster, weight}]` divides traffic |
-| `split_by` | `{header}`, `{cookie}` or `{client_ip: true}`: requests that share the value stay on the same share |
+| `split_by` | `{header}`, `{cookie}`, `{client_ip: true}` or `{identity: subject\|org\|app\|session}`: requests that share the value stay on the same share; see [Gradual rollout](#gradual-rollout) |
+| `canary` | `[{cluster, when: {subjects, orgs, apps, roles, org_roles, auth_methods, platforms, headers}}]`: requests that a rule matches go to its cluster; see [Gradual rollout](#gradual-rollout) |
 | `rewrite` | `{prefix, host, endpoint_host}` |
 | `request_headers`, `response_headers` | `{set, add, remove}`; `Identity-*` and `X-Quay-*` request headers cannot be set |
 | `timeout` | plain HTTP and transcoded unary calls |
@@ -287,7 +288,7 @@ The keys are [lane](https://github.com/luminyra/lane)'s, plus `upstream_tls`.
 
 ### plugins
 
-They run in this order: CORS, `max_concurrency`, `global`, `per_ip`, authentication, `per_subject`, `external_auth`, `cache`, `circuit_breaker`. So preflight requests need no credentials, and `per_ip` also limits attempts to guess them.
+They run in this order: CORS, `max_concurrency`, `global`, `per_ip`, authentication, `per_subject`, `external_auth`, then the route's [rollout](#gradual-rollout) (`canary` and `split_by.identity`), `cache`, `circuit_breaker`. So preflight requests need no credentials, and `per_ip` also limits attempts to guess them.
 
 ```yaml
 plugins:
@@ -481,6 +482,90 @@ routes:
 
 Do not route `/internal/` publicly. MCP clients send the key as `Authorization: Bearer aha_...`, which `bearer: true` accepts next to ward's tokens; `X-API-Key` works too. Neither the key nor, on these routes, any other credential than a ward token reaches aha: it reads who called from the signed identity headers, with `Identity-Auth-Method` `api_key` for an agent and `jwt` for a person. Keep `Mcp-Session-Id` sessions on one replica of aha with `load_balancing: {policy: ring_hash, hash_header: Mcp-Session-Id}` if aha keeps them in memory.
 
+## Gradual rollout
+
+A route moves traffic to a new version of a service in three ways, which combine:
+
+- **`split`** divides requests by weight. On its own, each request draws its share anew.
+- **`split_by`** keeps the requests that share a value on one share. `{identity: subject}` (or `org`, `app`, `session`) uses what quay authenticated, which a client cannot choose, unlike `{header}`, `{cookie}` and `{client_ip: true}`, which lane evaluates before authentication from what the client sent.
+- **`canary`** rules send the requests they match to their cluster, whatever the split says. The first rule that matches wins. In a rule's `when`, every condition that is set must hold, and a condition holds when any one of its values does: `{orgs: [acme], platforms: [ios, android]}` is acme's mobile apps.
+
+| `when` | Holds when the request's |
+| --- | --- |
+| `subjects`, `orgs`, `apps` | `Identity-Subject`, `-Org` or `-App` is listed |
+| `roles`, `org_roles` | roles in the app, or in the organization, include one listed |
+| `auth_methods` | `Identity-Auth-Method` is listed: `jwt` (also for ward), `api_key`, `hmac` or `mtls` |
+| `platforms` | `Identity-Platform`, the token's `platform` claim, is listed |
+| `headers` | header matches one of `[{name, value or prefix}]`; with neither, it only has to be present |
+
+The rollout runs after authentication, `per_subject` and `external_auth`, so the identity conditions compare what quay verified, never `Identity-*` headers a client sent; a header that `external_auth` adds through `upstream_headers` can be a condition too. Header conditions are the client's word: use them to let testers opt in or to route by client version, not to keep anyone out.
+
+```yaml
+routes:
+  - name: orders
+    match: {prefix: /v1/orders}
+    split:
+      - {cluster: orders, weight: 95}
+      - {cluster: orders-next, weight: 5}
+    split_by: {identity: subject}
+    canary:
+      - {cluster: orders-next, when: {roles: [beta]}}
+      - {cluster: orders-next, when: {orgs: [acme, initech]}}
+    plugins: {auth: {providers: [users]}}
+```
+
+**How a share is kept.** With `split_by.identity`, quay hashes the route name and the value, the same way in every replica and release, and takes the share the result falls in, in the order of `split` with the weights added up. So:
+
+- a reload that keeps the weights keeps every caller where it was, whatever else changes, such as the canary rules;
+- raising a share at the end of the list only moves callers onto it (5% → 50% keeps the first 5% there), as long as the weights add up to the same total: keep it at 100;
+- requests without the value, such as those of a public route (which has no identity) or `org` for a caller in no organization, are drawn at random, as without `split_by`;
+- each route hashes with its own name, so the small shares of two routes hold different callers; to move a caller's requests to the new version on several routes together, use one canary rule on each, such as the same `orgs` list.
+
+**Recipes.**
+
+```yaml
+# 5% of users, then 50%, then everyone: edit the weights and reload.
+split: [{cluster: api, weight: 95}, {cluster: api-next, weight: 5}]
+split_by: {identity: subject}
+# 50%:  [{cluster: api, weight: 50}, {cluster: api-next, weight: 50}]
+# 100%: cluster: api-next  (and drop split and split_by)
+
+# Whole organizations at a time, so that colleagues see the same version.
+split_by: {identity: org}
+
+# Testers first: everyone with the beta role, in the app or in their organization.
+canary:
+  - {cluster: api-next, when: {roles: [beta]}}
+  - {cluster: api-next, when: {org_roles: [beta]}}
+
+# An allowlist of organizations, or of single users.
+canary: [{cluster: api-next, when: {orgs: [acme, initech]}}, {cluster: api-next, when: {subjects: [01J9ZQ4M3V6B7N8P9R0S1T2U3W]}}]
+
+# Agents only: callers that hold an API key, not people signed in with ward.
+canary: [{cluster: api-next, when: {auth_methods: [api_key]}}]
+
+# A client version: the 2.x iOS app, if it sends X-App-Version.
+canary: [{cluster: api-next, when: {platforms: [ios], headers: [{name: X-App-Version, prefix: "2."}]}}]
+
+# Let anyone opt in by a header, on a public route too.
+canary: [{cluster: api-next, when: {headers: [{name: X-Canary, value: "1"}]}}]
+```
+
+To roll back, remove the rule or set the canary's weight to 0 and reload; requests in flight finish where they started.
+
+**Every route kind.** The choice applies to plain proxying, event streams, long polls and WebSocket (decided once, when the request or upgrade arrives), native gRPC, and the calls of a [transcode](#transcoding) route, whose canary clusters must also be `h2` or `h2c`. The route's rewrites, header rules, timeouts and retries apply whichever cluster serves; health checks, balancing and limits are the cluster's. A route without `canary` or `split_by.identity` works exactly as before.
+
+**Seeing it.** The access log has `cluster`, the configured name of the cluster that served, and `rollout`, `canary` or `split`, when the rollout chose it. Clients are not told. `quay_route_requests_total` counts requests by route, cluster, `quay_rollout` (`canary`, `split`, or `route` when the route's own cluster or split chose) and status, so a canary's error rate compares with the rest of its route:
+
+```promql
+sum by (proxy_upstream_cluster) (rate(quay_route_requests_total{http_route="orders", http_response_status_code=~"5.."}[5m]))
+  / sum by (proxy_upstream_cluster) (rate(quay_route_requests_total{http_route="orders"}[5m]))
+```
+
+`circuit_breaker` counts the route as a whole, canary included. The `cache` keeps a canary's responses apart from the others'.
+
+**Feature flags are not routes.** The rollout decides which deployment serves a request. Turning a feature on for some users inside one deployment belongs in the service, with Luminyra's feature-flag library vane, keyed on the identity that the service reads from the signed headers. Use both when a new version also hides new behavior behind a flag: the rollout picks the deployment, the flag what it does.
+
 ## Transcoding
 
 A route with `transcode` serves HTTP/JSON from a gRPC cluster (`protocol: h2` or `h2c`):
@@ -556,7 +641,7 @@ upgrade: {enabled: true, pid_file: /run/quay.pid, ready_timeout: 1m}
 
 Replace the binary and send `SIGUSR2`. The new process inherits the listening sockets; once it is ready the old one drains. No connection is refused. Rate limiter buckets and nonces start empty in the new process.
 
-**Telemetry.** `telemetry: {otlp_endpoint, otlp_insecure, otlp_logs, trace_sample_ratio, metric_interval, prometheus}`; `otlp_logs` sends log records to the collector as well, linked to their traces. With an OTLP endpoint, each request gets a span and its trace context is propagated to the backend. Prometheus metrics include `http_server_request_duration_seconds` and `rpc_server_call_duration_seconds` by route, and `proxy_upstream_errors_total` and `proxy_upstream_retries_total` by cluster. Per-attempt upstream durations are not recorded, because lane does not report attempts. Each route's response cache reports `cache_requests_total` by `cache_result` (`hit` or `miss`), `cache_evictions_total`, `cache_entries` and `cache_cost` with `cache_name` set to the route, and each circuit breaker `resil_breaker_state` and `resil_breaker_transitions_total` with `resil_policy` set to the route ([obs](https://github.com/luminyra/obs)); a reload reports only the routes it keeps. `load_shedding` reports `resil_shedder_usage_ratio`, and the Go runtime metrics (`go_*`) are always there.
+**Telemetry.** `telemetry: {otlp_endpoint, otlp_insecure, otlp_logs, trace_sample_ratio, metric_interval, prometheus}`; `otlp_logs` sends log records to the collector as well, linked to their traces. With an OTLP endpoint, each request gets a span and its trace context is propagated to the backend. Prometheus metrics include `http_server_request_duration_seconds` and `rpc_server_call_duration_seconds` by route, `proxy_upstream_errors_total` and `proxy_upstream_retries_total` by cluster, and `quay_route_requests_total` by route (`http_route`), cluster (`proxy_upstream_cluster`), `quay_rollout` (`canary`, `split` or `route`, see [Gradual rollout](#gradual-rollout)), status (`http_response_status_code` or `rpc_grpc_status_code`) and `error_type`. Per-attempt upstream durations are not recorded, because lane does not report attempts. Each route's response cache reports `cache_requests_total` by `cache_result` (`hit` or `miss`), `cache_evictions_total`, `cache_entries` and `cache_cost` with `cache_name` set to the route, and each circuit breaker `resil_breaker_state` and `resil_breaker_transitions_total` with `resil_policy` set to the route ([obs](https://github.com/luminyra/obs)); a reload reports only the routes it keeps. `load_shedding` reports `resil_shedder_usage_ratio`, and the Go runtime metrics (`go_*`) are always there.
 
 ## Deploying on Kubernetes
 

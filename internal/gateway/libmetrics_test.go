@@ -72,7 +72,8 @@ routes:
 		t.Fatal(err)
 	}
 	for k := range seen() {
-		if strings.Contains(k, "=web") && !strings.HasPrefix(k, "resil.breaker.transitions") && !strings.HasPrefix(k, "http") {
+		if strings.Contains(k, "=web") && !strings.HasPrefix(k, "resil.breaker.transitions") && !strings.HasPrefix(k, "http") &&
+			!strings.HasPrefix(k, "quay.route.requests") {
 			t.Errorf("%s still reported after the route was removed", k)
 		}
 	}

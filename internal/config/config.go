@@ -381,8 +381,65 @@ type UpstreamTLS struct {
 // serves HTTP/JSON from a gRPC cluster.
 type Route struct {
 	lane.Route
+	// SplitBy is lane's split_by, which it replaces, with identity added.
+	SplitBy *SplitKey `yaml:"split_by"`
+	// Canary sends the requests that a rule matches to its cluster, after
+	// authentication and before split or cluster. The first rule that
+	// matches wins.
+	Canary    []Canary   `yaml:"canary"`
 	Plugins   Plugins    `yaml:"plugins"`
 	Transcode *Transcode `yaml:"transcode"`
+}
+
+// SplitKey keeps the requests that share a value on one share of a split:
+// lane's header, cookie or client_ip, or Identity.
+type SplitKey struct {
+	lane.SplitKey
+	// Identity uses what authentication established, which a client cannot
+	// choose: subject, org, app or session. A request without the value,
+	// such as any request of a public route, is drawn at random.
+	Identity string `yaml:"identity"`
+}
+
+// SplitIdentities are the values of split_by.identity.
+var SplitIdentities = []string{"subject", "org", "app", "session"}
+
+// Canary is a rule that sends the requests it matches to Cluster.
+type Canary struct {
+	Cluster string `yaml:"cluster"`
+	When    When   `yaml:"when"`
+}
+
+// When matches a request. Every condition that is set must hold, and a
+// condition holds when any one of its values does. The identity conditions
+// compare what authentication established, so they never hold on a public
+// route.
+type When struct {
+	Subjects []string `yaml:"subjects"`
+	Orgs     []string `yaml:"orgs"`
+	Apps     []string `yaml:"apps"`
+	// Roles and OrgRoles hold when the caller has any one of them.
+	Roles    []string `yaml:"roles"`
+	OrgRoles []string `yaml:"org_roles"`
+	// AuthMethods are jwt (also for ward), api_key, hmac or mtls.
+	AuthMethods []string `yaml:"auth_methods"`
+	Platforms   []string `yaml:"platforms"`
+	// Headers hold when any one of them matches, as lane matches headers.
+	Headers []lane.HeaderMatch `yaml:"headers"`
+}
+
+// AuthMethods are the values of Identity-Auth-Method that quay sends.
+var AuthMethods = []string{"jwt", "api_key", "hmac", "mtls"}
+
+// Identities reports whether w has a condition on the identity.
+func (w *When) Identities() bool {
+	return len(w.Subjects)+len(w.Orgs)+len(w.Apps)+len(w.Roles)+len(w.OrgRoles)+len(w.AuthMethods)+len(w.Platforms) > 0
+}
+
+// Steered reports whether quay, not lane, may choose the cluster of some
+// requests of r.
+func (r *Route) Steered() bool {
+	return len(r.Canary) > 0 || r.SplitBy != nil && r.SplitBy.Identity != ""
 }
 
 // Plugins are the policies of a route. Auth is required.

@@ -24,7 +24,8 @@ type policy struct {
 //
 // The cache and the breaker come last, next to the upstream: every request
 // that they see is admitted, and what the cache answers says nothing about the
-// upstream.
+// upstream. The rollout, which chooses the cluster by the caller, comes after
+// every check of the caller and before the cache, whose key holds its choice.
 //
 // Preflight requests need no credentials, so CORS comes before authentication,
 // and limits by address also bound attempts to guess credentials. Limits by
@@ -37,6 +38,7 @@ var policies = []policy{
 	{"auth", authPolicy},
 	{"rate_limit.per_subject", subjectLimitPolicy},
 	{"external_auth", externalAuthPolicy},
+	{"rollout", rolloutPolicy},
 	{"cache", cachePolicy},
 	{"circuit_breaker", breakerPolicy},
 }

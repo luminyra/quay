@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 
 	"github.com/luminyra/lane"
@@ -15,11 +16,14 @@ import (
 // come from the configuration and discovery.
 type metrics struct {
 	proxy    *telemetry.ProxyMetrics
-	routes   sync.Map // string -> *telemetry.ProxyRoute
-	clusters sync.Map // string -> *telemetry.ProxyCluster
+	served   *servedCounter // nil if it could not be created
+	routes   sync.Map       // string -> *telemetry.ProxyRoute
+	clusters sync.Map       // string -> *telemetry.ProxyCluster
 }
 
-func newMetrics(p *telemetry.ProxyMetrics) *metrics { return &metrics{proxy: p} }
+func newMetrics(ins *telemetry.Instruments) *metrics {
+	return &metrics{proxy: ins.ProxyMetrics(), served: newServedCounter(ins.MeterProvider())}
+}
 
 func (m *metrics) route(name string) *telemetry.ProxyRoute {
 	if v, ok := m.routes.Load(name); ok {
@@ -60,6 +64,10 @@ type observer struct{ g *Gateway }
 func (o *observer) Observe(r *http.Request, route string) func(lane.Result) {
 	ctx := r.Context()
 	internal := isInternal(ctx)
+	// The internal call of a client's request, not one of quay's own such as
+	// reflection.
+	transcoded := internal && ctx.Value(originKey{}) != nil
+	ro := rolloutOf(ctx)
 	m := o.g.metrics
 	var request telemetry.ProxyRequest
 	if m != nil && !internal {
@@ -71,7 +79,10 @@ func (o *observer) Observe(r *http.Request, route string) func(lane.Result) {
 	return func(res lane.Result) {
 		kind := errorTypes[res.Error]
 		cluster := clusterName(res.Cluster)
-		if !internal {
+		switch {
+		case transcoded && cluster != "":
+			sl.AddRequestAttrs(ctx, slog.String("cluster", cluster), slog.String("upstream", res.Endpoint))
+		case !internal:
 			attrs := []slog.Attr{slog.String("route", res.Route)}
 			if cluster != "" {
 				attrs = append(attrs, slog.String("cluster", cluster), slog.String("upstream", res.Endpoint))
@@ -97,6 +108,19 @@ func (o *observer) Observe(r *http.Request, route string) func(lane.Result) {
 		}
 		if cluster == "" {
 			return
+		}
+		if m.served != nil && (!internal || transcoded) {
+			k := servedKey{route: strings.TrimPrefix(res.Route, internalRoutePrefix), cluster: cluster, reason: rolloutRoute, grpc: res.GRPC, code: res.Status}
+			if res.GRPC {
+				k.code = res.GRPCStatus
+			}
+			if ro != nil && ro.reason != "" {
+				k.reason = ro.reason
+			}
+			if kind != telemetry.ProxyOK {
+				k.errType = kind.String()
+			}
+			m.served.add(ctx, k)
 		}
 		c := m.cluster(cluster)
 		for range res.Retries {

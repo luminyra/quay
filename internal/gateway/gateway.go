@@ -88,7 +88,7 @@ func New(opts Options) *Gateway {
 	g.trusted = trans.TrustProxies(opts.TrustedProxies...)
 	g.authClient = newAuthClient()
 	if opts.Telemetry != nil {
-		g.metrics = newMetrics(opts.Telemetry.ProxyMetrics())
+		g.metrics = newMetrics(opts.Telemetry)
 		g.observeLibraries()
 		if opts.Trace {
 			g.tracer = opts.Telemetry.TracerProvider().Tracer("github.com/luminyra/quay")
@@ -150,6 +150,9 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if trans.ContextTranslator(r.Context()) == nil {
 		// A server without Context as its base context.
 		r = r.WithContext(g.Context(r.Context()))
+	}
+	if s := g.current.Load(); s != nil && s.steered {
+		r = r.WithContext(context.WithValue(r.Context(), rolloutKey{}, &rollout{}))
 	}
 	if s := g.opts.Shedder; s != nil && !s.Allow() {
 		grpcErrors(w, r, func(w http.ResponseWriter) {

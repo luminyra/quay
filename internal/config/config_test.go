@@ -180,3 +180,75 @@ func TestRedacted(t *testing.T) {
 		t.Errorf("redacted output does not decode: %v\n%s", err, data)
 	}
 }
+
+func TestRolloutValidation(t *testing.T) {
+	doc := `
+listeners: [{name: public, address: ":8080"}]
+admin: {address: "127.0.0.1:9901"}
+auth: {providers: [{name: k, api_key: {prefix: p, keys: [{id: a, sha256: "` + strings.Repeat("a", 64) + `", subject: s}]}}]}
+clusters:
+  - {name: a, endpoints: [{address: "127.0.0.1:1"}]}
+  - {name: b, endpoints: [{address: "127.0.0.1:2"}]}
+  - {name: g, protocol: h2c, endpoints: [{address: "127.0.0.1:3"}]}
+routes:
+  - name: r
+    split: [{cluster: a, weight: 95}, {cluster: b, weight: 5}]
+    split_by: {identity: subject}
+    canary:
+      - {cluster: b, when: {roles: [beta], auth_methods: [api_key], headers: [{name: X-Canary, value: "1"}]}}
+    plugins: {auth: {providers: [k]}}
+`
+	cfg, err := decode(t, doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := cfg.Routes[0]
+	if !r.Steered() || r.SplitBy.Identity != "subject" || len(r.Canary) != 1 || r.Canary[0].When.Headers[0].Value != "1" {
+		t.Fatalf("decoded %+v", r)
+	}
+	if lr := cfg.Lane().Routes[0]; lr.SplitBy != nil {
+		t.Errorf("lane got split_by %+v", lr.SplitBy)
+	}
+	header, err := decode(t, strings.Replace(doc, "{identity: subject}", "{header: X-User}", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if by := header.Lane().Routes[0].SplitBy; by == nil || by.Header != "X-User" {
+		t.Errorf("lane's split_by = %+v", by)
+	}
+	if out, err := cfg.Redacted(); err != nil || !strings.Contains(string(out), `"identity": "subject"`) {
+		t.Errorf("redacted: %v\n%s", err, out)
+	}
+
+	for name, c := range map[string]struct{ old, new, want string }{
+		"unknown identity": {"{identity: subject}", "{identity: email}", "routes[0].split_by.identity"},
+		"two keys":         {"{identity: subject}", "{identity: subject, header: X}", "routes[0].split_by needs exactly one"},
+		"no split": {"split: [{cluster: a, weight: 95}, {cluster: b, weight: 5}]", "cluster: a",
+			"routes[0].split_by needs split"},
+		"unknown cluster":  {"{cluster: b, when", "{cluster: nope, when", "routes[0].canary[0].cluster"},
+		"no condition":     {"when: {roles: [beta], auth_methods: [api_key], headers: [{name: X-Canary, value: \"1\"}]}", "when: {}", "routes[0].canary[0].when needs a condition"},
+		"ward method":      {"auth_methods: [api_key]", "auth_methods: [ward]", "routes[0].canary[0].when.auth_methods[0]"},
+		"empty role":       {"roles: [beta]", `roles: [""]`, "routes[0].canary[0].when.roles[0]"},
+		"identity header":  {"name: X-Canary", "name: Identity-Roles", "routes[0].canary[0].when.headers[0].name"},
+		"bad header":       {"name: X-Canary", "name: \"a b\"", "routes[0].canary[0].when.headers[0].name"},
+		"value and prefix": {`value: "1"`, `value: "1", prefix: "2"`, "routes[0].canary[0].when.headers[0].prefix"},
+		"public identity":  {"{auth: {providers: [k]}}", "{auth: {public: true}}", "routes[0].canary[0].when has identity conditions"},
+		"unknown key":      {"when: {roles", "when: {groups: [x], roles", "groups"},
+		"transcode h2": {"    plugins: {auth: {providers: [k]}}\n", "    plugins: {auth: {providers: [k]}}\n    transcode: {services: [a.B]}\n",
+			`cluster "b" must have protocol h2 or h2c`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := decode(t, strings.Replace(doc, c.old, c.new, 1))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("error = %v, want %q", err, c.want)
+			}
+		})
+	}
+	// On a public route, split_by.identity falls back to a random draw, and
+	// header conditions are fine.
+	public := strings.Replace(doc, "{auth: {providers: [k]}}", "{auth: {public: true}}", 1)
+	public = strings.Replace(public, "roles: [beta], auth_methods: [api_key], ", "", 1)
+	if _, err := decode(t, public); err != nil {
+		t.Errorf("public route: %v", err)
+	}
+}

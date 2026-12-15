@@ -540,7 +540,13 @@ func (c *Config) Lane() lane.Config {
 		lc.Clusters = append(lc.Clusters, cl.Cluster)
 	}
 	for _, r := range c.Routes {
-		lc.Routes = append(lc.Routes, r.Route)
+		lr := r.Route
+		lr.SplitBy = nil
+		if by := r.SplitBy; by != nil && by.Identity == "" {
+			k := by.SplitKey
+			lr.SplitBy = &k
+		}
+		lc.Routes = append(lc.Routes, lr)
 	}
 	return lc
 }
@@ -575,6 +581,7 @@ func (c *Config) validateRoutes(p *problems, providers map[string]string, cluste
 			}
 		}
 		validatePlugins(p, f+".plugins", r.Plugins, providers)
+		validateRollout(p, f, r, clusters)
 		if r.Transcode != nil {
 			validateTranscode(p, f, r, clusters)
 		}
@@ -762,9 +769,70 @@ func validateTranscode(p *problems, f string, r Route, clusters map[string]Clust
 	for _, s := range r.Split {
 		targets = append(targets, s.Cluster)
 	}
+	for _, c := range r.Canary {
+		targets = append(targets, c.Cluster)
+	}
 	for _, name := range targets {
 		if cl, ok := clusters[name]; ok && cl.Protocol != lane.H2 && cl.Protocol != lane.H2C {
 			p.add(tf, "cluster %q must have protocol h2 or h2c", name)
+		}
+	}
+}
+
+// validateRollout checks split_by.identity and the canary rules of a route.
+func validateRollout(p *problems, f string, r Route, clusters map[string]Cluster) {
+	if by := r.SplitBy; by != nil && by.Identity != "" {
+		switch {
+		case !slices.Contains(SplitIdentities, by.Identity):
+			p.add(f+".split_by.identity", "must be one of %s", strings.Join(SplitIdentities, ", "))
+		case by.Header != "" || by.Cookie != "" || by.ClientIP:
+			p.add(f+".split_by", "needs exactly one of header, cookie, client_ip and identity")
+		case len(r.Split) == 0:
+			p.add(f+".split_by", "needs split")
+		}
+	}
+	public := r.Plugins.Auth != nil && r.Plugins.Auth.Public
+	for i, c := range r.Canary {
+		cf := at(f+".canary", i)
+		if _, ok := clusters[c.Cluster]; !ok {
+			p.add(cf+".cluster", "names no cluster %q", c.Cluster)
+		}
+		w := c.When
+		switch {
+		case !w.Identities() && len(w.Headers) == 0:
+			p.add(cf+".when", "needs a condition; to move every request, change cluster or split")
+		case public && w.Identities():
+			p.add(cf+".when", "has identity conditions, which need authentication; the route is public")
+		}
+		for _, list := range []struct {
+			key   string
+			items []string
+		}{
+			{"subjects", w.Subjects}, {"orgs", w.Orgs}, {"apps", w.Apps}, {"roles", w.Roles},
+			{"org_roles", w.OrgRoles}, {"auth_methods", w.AuthMethods}, {"platforms", w.Platforms},
+		} {
+			for j, v := range list.items {
+				if v == "" || strings.Contains(v, " ") || !printable(v) {
+					p.add(at(cf+".when."+list.key, j), "must be printable ASCII without spaces")
+				}
+			}
+		}
+		for j, m := range w.AuthMethods {
+			if !slices.Contains(AuthMethods, m) {
+				p.add(at(cf+".when.auth_methods", j), "must be one of %s (ward tokens are jwt)", strings.Join(AuthMethods, ", "))
+			}
+		}
+		for j, h := range w.Headers {
+			hf := at(cf+".when.headers", j)
+			switch {
+			case !isToken(h.Name):
+				p.add(hf+".name", "must be a header name")
+			case Reserved(h.Name):
+				p.add(hf+".name", "%s are set by quay; use the identity conditions", reservedNames)
+			}
+			if h.Value != "" && h.Prefix != "" {
+				p.add(hf+".prefix", "excludes value")
+			}
 		}
 	}
 }
