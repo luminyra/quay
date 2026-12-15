@@ -12,9 +12,9 @@ require (
 	github.com/luminyra/glot v0.1.0
 	github.com/luminyra/ioc v0.2.0
 	github.com/luminyra/lane v0.2.0
-	github.com/luminyra/memo v0.4.0
+	github.com/luminyra/memo v0.5.0
 	github.com/luminyra/mint v0.1.0
-	github.com/luminyra/obs/otelmemo v0.2.0
+	github.com/luminyra/obs/otelmemo v0.3.0
 	github.com/luminyra/obs/otelresil v0.2.0
 	github.com/luminyra/obs/telemetry v0.6.0
 	github.com/luminyra/resil v0.5.0

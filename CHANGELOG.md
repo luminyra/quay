@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-15
+
+- Close gateway discovery watches after draining transcoders so a pending Consul request cannot outlive shutdown.
+- Update memo and otelmemo. Response caching stays local to preserve per-response freshness and route reload isolation. No shared response storage is enabled.
+
 ## [0.4.0] - 2026-12-15
 
 Released as `v0.4.0`.

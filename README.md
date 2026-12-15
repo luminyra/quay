@@ -321,6 +321,8 @@ A route's breaker opens when its upstream keeps failing: a 500, 502, 503 or 504,
 
 ### Response cache
 
+Responses stay local even with `shared_store.nats`. Each replica records a live HTTP exchange after streaming it and applies the shorter of the route TTL and upstream freshness limit. A shared read-through loader cannot replay that exchange from its hashed key. Refilling a full local TTL from an older shared response could exceed its remaining lifetime. Keeping entries local also ensures a route change discards responses from its previous policy, including identity-dependent variants.
+
 `cache` answers repeated `GET` requests from memory, marked `X-Quay-Cache: hit`. The key is the host, path, query, `Accept`, `Accept-Encoding`, `Accept-Language`, the headers in `vary` and, on authenticated routes, the caller's identity, so callers never share each other's entries.
 
 A request is not served from the cache when it has a `Cookie`, a range or a condition, asks `no-cache`, or carries `Authorization` to a public route. A response is stored only if it is a 200 without `Set-Cookie` or trailers, is not `private`, `no-store` or `no-cache`, is not an event stream, is no larger than `max_body_bytes`, and varies only on headers in the key. A shorter `max-age` or `s-maxage` wins over `ttl`.

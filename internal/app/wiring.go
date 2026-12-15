@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -35,6 +36,14 @@ type wiring struct {
 // startup is the configuration quay started with. The sections tagged
 // reload:"restart" are read from it; the gateway reads the rest from live.
 type startup struct{ *config.Config }
+
+// ioc calls only one lifecycle method. Drain transcoders and always
+// close the proxy so discovery watches and connections stop as well.
+type ownedGateway struct{ gateway *gateway.Gateway }
+
+func (g ownedGateway) Close(ctx context.Context) error {
+	return errors.Join(g.gateway.Shutdown(ctx), g.gateway.Close())
+}
 
 type discoverers map[string]disc.Discoverer
 
@@ -98,7 +107,7 @@ func register(c *ioc.Container, w wiring) {
 		}
 		return &sharedStore{store, closeStore}, nil
 	})
-	c.Provide(func(c *ioc.Container) (*gateway.Gateway, error) {
+	c.Provide(func(c *ioc.Container) (ownedGateway, error) {
 		cfg := c.Need[startup]()
 		opts := gateway.Options{
 			Discoverers: c.Need[discoverers](),
@@ -116,12 +125,12 @@ func register(c *ioc.Container, w wiring) {
 		if cfg.SharedStore != nil {
 			opts.Counters = c.Need[*sharedStore]().CounterStore
 		}
-		return gateway.New(opts), nil
+		return ownedGateway{gateway.New(opts)}, nil
 	})
 	c.Provide(func(c *ioc.Container) (*app, error) {
 		w, live := c.Need[wiring](), c.Need[*conf.Live[config.Config]]()
 		a := &app{
-			live: live, gw: c.Need[*gateway.Gateway](), logger: c.Need[*slog.Logger](),
+			live: live, gw: c.Need[ownedGateway]().gateway, logger: c.Need[*slog.Logger](),
 			writeToken: c.Need[startup]().Admin.WriteToken, path: w.path,
 		}
 		if err := a.apply(); err != nil {
