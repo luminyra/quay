@@ -38,6 +38,11 @@ func (c *Config) Redacted() ([]byte, error) {
 			for j := range a.Keys {
 				a.Keys[j].SHA256 = masked
 			}
+			if a.Store != nil && a.Store.Token != "" {
+				st := *a.Store
+				st.Token = masked
+				a.Store = &st
+			}
 			d.Auth.Providers[i].APIKey = &a
 		}
 	}

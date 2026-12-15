@@ -418,8 +418,22 @@ func validateAPIKey(p *problems, f string, a *APIKey) {
 	if h := a.Header; h != "" && (!isToken(h) || Reserved(h) || strings.EqualFold(h, "Authorization")) {
 		p.add(f+".header", "must be a header name other than Authorization, "+reservedNames)
 	}
-	if len(a.Keys) == 0 {
-		p.add(f+".keys", "is required")
+	switch {
+	case len(a.Keys) == 0 && a.Store == nil:
+		p.add(f+".keys", "is required unless a store is set")
+	case len(a.Keys) > 0 && a.Store != nil:
+		p.add(f+".store", "excludes keys")
+	}
+	if s := a.Store; s != nil {
+		sf := f + ".store"
+		if u, err := url.Parse(s.URL); err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" ||
+			!strings.Contains(s.URL, StoreIDPlaceholder) {
+			p.add(sf+".url", "must be an http or https URL containing "+StoreIDPlaceholder)
+		}
+		if s.Token != "" && s.TokenFile != "" {
+			p.add(sf+".token", "excludes token_file")
+		}
+		p.nonNegative(sf+".timeout", s.Timeout)
 	}
 	ids := map[string]bool{}
 	for i, k := range a.Keys {

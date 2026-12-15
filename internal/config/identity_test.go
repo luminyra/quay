@@ -218,3 +218,46 @@ func TestLoadIdentity(t *testing.T) {
 		t.Errorf("short: %v", err)
 	}
 }
+
+func TestAPIKeyStoreValidation(t *testing.T) {
+	record := `[{id: a, sha256: "` + strings.Repeat("0", 64) + `", subject: s}]`
+	doc := `
+listeners: [{name: l, address: ":1"}]
+admin: {disabled: true}
+auth:
+  providers:
+    - {name: both, api_key: {prefix: k, keys: ` + record + `, store: {url: "http://aha/keys/{id}"}}}
+    - {name: bad, api_key: {prefix: k, store: {url: "http://aha/keys", token: t, token_file: f, timeout: -1s}}}
+    - {name: scheme, api_key: {prefix: k, store: {url: "ftp://aha/{id}"}}}
+    - {name: good, api_key: {prefix: k, cache_ttl: -1s, store: {url: "https://aha/internal/api-keys/{id}", token: t}}}
+clusters: [{name: web, endpoints: [{address: "127.0.0.1:1"}]}]
+routes: [{name: r, cluster: web, plugins: {auth: {providers: [good]}}}]
+`
+	fields := violations(t, validate(t, doc))
+	for _, want := range []string{
+		"auth.providers[0].api_key.store", "auth.providers[1].api_key.store.url", "auth.providers[1].api_key.store.token",
+		"auth.providers[1].api_key.store.timeout", "auth.providers[2].api_key.store.url",
+	} {
+		if !fields[want] {
+			t.Errorf("no violation of %s in %v", want, fields)
+		}
+	}
+	for field := range fields {
+		if strings.HasPrefix(field, "auth.providers[3]") || strings.HasSuffix(field, ".keys") {
+			t.Errorf("unexpected violation of %s", field)
+		}
+	}
+
+	cfg := new(config.Config)
+	if err := config.Decode([]byte(doc), cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Auth.Providers[3].APIKey.Store.Token = "store-secret"
+	data, err := cfg.Redacted()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "store-secret") || cfg.Auth.Providers[3].APIKey.Store.Token != "store-secret" {
+		t.Errorf("redacted:\n%s", data)
+	}
+}

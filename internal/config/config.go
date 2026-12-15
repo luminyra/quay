@@ -297,6 +297,7 @@ type PublicKey struct {
 }
 
 // APIKey verifies API keys made by quay apikey or seal.GenerateAPIKey.
+// Exactly one of Keys and Store holds the records.
 type APIKey struct {
 	Prefix string `yaml:"prefix"`
 	// Header carries the key; the default is X-API-Key.
@@ -304,7 +305,30 @@ type APIKey struct {
 	// Bearer also accepts the key as a bearer token.
 	Bearer bool        `yaml:"bearer"`
 	Keys   []APIRecord `yaml:"keys"`
+	// Store looks the records up in the service that issues the keys.
+	Store *APIKeyStore `yaml:"store"`
+	// CacheTTL is how long a record, or the absence of one, is reused,
+	// which is also how long a revoked key keeps working. Zero selects one
+	// minute; a negative value asks the store every time.
+	CacheTTL time.Duration `yaml:"cache_ttl"`
 }
+
+// APIKeyStore is a service that answers GET URL, with {id} replaced by the
+// key ID, with the key's record as JSON, and 404 or 410 for a key that does
+// not exist or was revoked.
+type APIKeyStore struct {
+	// URL contains {id}, such as http://aha:8080/internal/api-keys/{id}.
+	URL string `yaml:"url"`
+	// Token is sent as a bearer token, so that only quay reads records.
+	// TokenFile holds it instead, read again on every reload.
+	Token     string `yaml:"token"`
+	TokenFile string `yaml:"token_file"`
+	// Timeout bounds one lookup; the default is 2s.
+	Timeout time.Duration `yaml:"timeout"`
+}
+
+// StoreIDPlaceholder is replaced by the key ID in APIKeyStore.URL.
+const StoreIDPlaceholder = "{id}"
 
 // APIRecord is the stored form of one API key.
 type APIRecord struct {

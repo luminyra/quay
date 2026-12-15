@@ -108,13 +108,21 @@ func (g *Gateway) buildProvider(p config.Provider, old, s *state) (*provider, er
 		})
 	case "api_key":
 		a := p.APIKey
-		var records []seal.APIKey
-		for _, k := range a.Keys {
-			record := seal.APIKey{ID: k.ID, Subject: k.Subject, Tenant: k.Tenant, Scopes: k.Scopes, ExpiresAt: k.ExpiresAt}
-			if _, err := hex.Decode(record.Hash[:], []byte(k.SHA256)); err != nil || len(k.SHA256) != 2*sha256.Size {
-				return nil, fmt.Errorf("key %q: bad sha256", k.ID)
+		var store seal.APIKeyStore
+		if a.Store != nil {
+			if store, err = newRemoteAPIKeys(p.Name, *a.Store, g.authClient, g.logger); err != nil {
+				return nil, err
 			}
-			records = append(records, record)
+		} else {
+			var records []seal.APIKey
+			for _, k := range a.Keys {
+				record := seal.APIKey{ID: k.ID, Subject: k.Subject, Tenant: k.Tenant, Scopes: k.Scopes, ExpiresAt: k.ExpiresAt}
+				if _, err := hex.Decode(record.Hash[:], []byte(k.SHA256)); err != nil || len(k.SHA256) != 2*sha256.Size {
+					return nil, fmt.Errorf("key %q: bad sha256", k.ID)
+				}
+				records = append(records, record)
+			}
+			store = seal.StaticAPIKeys(records...)
 		}
 		header := a.Header
 		if header == "" {
@@ -122,7 +130,7 @@ func (g *Gateway) buildProvider(p config.Provider, old, s *state) (*provider, er
 		}
 		built.header, built.bearer = http.CanonicalHeaderKey(header), a.Bearer
 		built.auth, err = seal.NewAPIKeyVerifier(seal.APIKeyConfig{
-			Prefix: a.Prefix, Header: header, Bearer: a.Bearer, Store: seal.StaticAPIKeys(records...),
+			Prefix: a.Prefix, Header: header, Bearer: a.Bearer, Store: store, CacheTTL: a.CacheTTL,
 		})
 	case "hmac":
 		built.auth, err = buildHMAC(*p.HMAC, nonces)
@@ -140,7 +148,8 @@ func (g *Gateway) buildProvider(p config.Provider, old, s *state) (*provider, er
 
 func readsFiles(p config.Provider) bool {
 	return p.JWT != nil && len(p.JWT.PublicKeys) > 0 ||
-		p.HMAC != nil && slices.ContainsFunc(p.HMAC.Keys, func(k config.HMACRecord) bool { return k.SecretFile != "" })
+		p.HMAC != nil && slices.ContainsFunc(p.HMAC.Keys, func(k config.HMACRecord) bool { return k.SecretFile != "" }) ||
+		p.APIKey != nil && p.APIKey.Store != nil && p.APIKey.Store.TokenFile != ""
 }
 
 func buildJWT(j config.JWT) (*seal.Verifier, error) {
