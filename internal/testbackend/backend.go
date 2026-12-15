@@ -184,12 +184,13 @@ func StartOn(address, name string, opts ...grpc.ServerOption) (*Backend, error) 
 	return b, nil
 }
 
-// reply reports the identity and credential headers the backend received.
+// reply reports the identity, credential and trace headers the backend
+// received.
 func (b *Backend) reply(ctx context.Context, text string) *dynamicpb.Message {
 	md, _ := metadata.FromIncomingContext(ctx)
 	var headers []string
 	for k, v := range md {
-		if strings.HasPrefix(k, "x-") || strings.HasPrefix(k, "identity-") || k == "authorization" || k == "accept-language" {
+		if strings.HasPrefix(k, "x-") || strings.HasPrefix(k, "identity-") || k == "authorization" || k == "accept-language" || k == "traceparent" {
 			headers = append(headers, k+"="+strings.Join(v, ","))
 		}
 	}

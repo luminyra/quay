@@ -17,6 +17,7 @@ import (
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/quay/internal/config"
 	"github.com/luminyra/quay/internal/gateway"
+	"github.com/luminyra/quay/internal/testbackend"
 	"github.com/luminyra/resil"
 	"github.com/luminyra/seal"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -118,6 +119,36 @@ routes:
 	// The issuer cannot be reached, so credentials cannot be checked.
 	if res := serve(g, "GET", "/oidc", "Authorization", "Bearer "+token); res.Code != http.StatusServiceUnavailable {
 		t.Errorf("unreachable issuer = %d %s", res.Code, res.Body)
+	}
+}
+
+// A transcoded request carries its trace to the gRPC backend.
+func TestTranscodeTracing(t *testing.T) {
+	backend, err := testbackend.Start("traced")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(backend.Close)
+	tp := sdktrace.NewTracerProvider()
+	t.Cleanup(func() { _ = tp.Shutdown(t.Context()) })
+	g := gateway.New(gateway.Options{Logger: quiet(), Telemetry: telemetry.New(telemetry.WithTracerProvider(tp)), Trace: true})
+	t.Cleanup(func() { _ = g.Close() })
+	if err := g.Apply(decode(t, `
+clusters: [{name: echo, protocol: h2c, endpoints: [{address: "`+backend.Address+`"}]}]
+routes:
+  - name: echo
+    match: {prefix: /v1}
+    cluster: echo
+    transcode: {services: [test.v1.Echo]}
+    plugins: {auth: {public: true}}
+`)); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequestWithContext(g.Context(t.Context()), "GET", "/v1/echo/x", nil)
+	w := httptest.NewRecorder()
+	g.ServeHTTP(w, r)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "traceparent=00-") {
+		t.Errorf("GET = %d %s", w.Code, w.Body)
 	}
 }
 
