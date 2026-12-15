@@ -2,6 +2,7 @@ package config
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -291,17 +292,60 @@ func (c *Config) validateProviders(p *problems) map[string]string {
 	return kinds
 }
 
-// MinIdentitySecret is the least number of bytes of auth.identity.secret,
-// as seal/pass requires.
+// MinIdentitySecret is the least number of bytes of the identity secret,
+// once decoded, as seal/pass requires.
 const MinIdentitySecret = 32
 
 func validateIdentity(p *problems, id Identity) {
 	switch {
 	case id.Secret != "" && id.SecretFile != "":
 		p.add("auth.identity", "needs at most one of secret and secret_file")
-	case id.Secret != "" && len(id.Secret) < MinIdentitySecret:
-		p.add("auth.identity.secret", "must have at least %d bytes", MinIdentitySecret)
+	case id.Secret != "":
+		if _, err := DecodeSecret(id.Secret); err != nil {
+			p.add("auth.identity.secret", "%s", err)
+		}
 	}
+}
+
+// DecodeSecret decodes an identity secret as ward's SDK decodes its
+// gateway_secrets and pier its auth.identity.secret: base64, standard or
+// URL-safe, padded or not, of at least MinIdentitySecret bytes. The bytes
+// are the HMAC key of seal/pass.
+func DecodeSecret(s string) ([]byte, error) {
+	s = strings.TrimSpace(s)
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		if b, err := enc.DecodeString(s); err == nil {
+			if len(b) < MinIdentitySecret {
+				return nil, fmt.Errorf("must be base64 of at least %d bytes, but decodes to %d; make one with openssl rand -base64 32", MinIdentitySecret, len(b))
+			}
+			return b, nil
+		}
+	}
+	return nil, errors.New("must be base64 of at least 32 bytes, such as the output of openssl rand -base64 32")
+}
+
+// Load returns the identity secret, decoded, read from its file when
+// secret_file is set, or nil when there is none.
+func (id Identity) Load() ([]byte, error) {
+	s, field := id.Secret, "auth.identity.secret"
+	if id.SecretFile != "" {
+		field = "auth.identity.secret_file"
+		data, err := os.ReadFile(id.SecretFile)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", field, err)
+		}
+		if s = strings.TrimSpace(string(data)); s == "" {
+			return nil, fmt.Errorf("%s: the file is empty", field)
+		}
+	}
+	if s == "" {
+		return nil, nil
+	}
+	secret, err := DecodeSecret(s)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", field, err)
+	}
+	return secret, nil
 }
 
 func validateWard(p *problems, f string, w *Ward) {

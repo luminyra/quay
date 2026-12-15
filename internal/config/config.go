@@ -183,11 +183,16 @@ type Auth struct {
 // check them with seal/pass. Without a secret the headers go unsigned, which
 // is safe only where nothing but quay can reach the backends.
 type Identity struct {
-	// Secret is shared with the backends: at least 32 bytes. To rotate it,
+	// Secret is shared with the backends: base64 (standard or URL-safe,
+	// padded or not) of at least 32 bytes, such as the output of
+	// openssl rand -base64 32. The decoded bytes are the HMAC key, so the
+	// same string goes into ward's SDK's gateway_secrets, pier's
+	// auth.identity.secret and lark's auth.gateway_secrets. To rotate it,
 	// have the backends accept the old and the new one, switch quay to the
 	// new one, then drop the old one.
 	Secret string `yaml:"secret" env:"SECRET"`
-	// SecretFile holds the secret instead, read again on every reload.
+	// SecretFile holds the secret instead, in the same base64, read again
+	// on every reload.
 	SecretFile string `yaml:"secret_file" env:"SECRET_FILE"`
 }
 

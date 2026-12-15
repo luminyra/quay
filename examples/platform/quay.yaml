@@ -23,7 +23,9 @@ trusted_proxies: [10.0.0.0/8]
 
 auth:
   # Signs the Identity-* headers that lark and your other services check
-  # with seal/pass. Give them the same secret.
+  # with ward's SDK or seal/pass. The file holds base64 of at least 32 bytes
+  # (openssl rand -base64 32); give the same string to lark's
+  # auth.gateway_secrets and to pier's auth.identity.secret.
   identity:
     secret_file: /run/secrets/quay-identity
   providers:

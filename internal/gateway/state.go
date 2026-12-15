@@ -77,7 +77,7 @@ func (g *Gateway) build(cfg *config.Config, old *state) (_ *state, err error) {
 		return nil, fmt.Errorf("i18n: %w", err)
 	}
 	if s.identity, err = newIdentityWriter(cfg.Auth.Identity); err != nil {
-		return nil, fmt.Errorf("auth.identity: %w", err)
+		return nil, err // names its field
 	}
 	for i, p := range cfg.Auth.Providers {
 		built, err := g.buildProvider(p, old, s)

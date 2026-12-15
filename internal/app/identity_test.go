@@ -1,7 +1,9 @@
 package app_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -72,7 +74,10 @@ func echoed(t *testing.T, body string) pass.MapCarrier {
 func TestWardIdentity(t *testing.T) {
 	a := backend(t, "a")
 	w := newWardIssuer(t)
-	secrets := []string{strings.Repeat("a", 32), strings.Repeat("b", 32)}
+	// The secrets are base64, as ward's SDK, pier and lark take them: the
+	// first standard and padded, the second URL-safe and unpadded.
+	keys := [][]byte{[]byte(strings.Repeat("a", 32)), bytes.Repeat([]byte{0xfb, 0xff}, 24)}
+	secrets := []string{base64.StdEncoding.EncodeToString(keys[0]), base64.RawURLEncoding.EncodeToString(keys[1])}
 	secretFile := filepath.Join(t.TempDir(), "identity")
 	write(t, secretFile, secrets[0]+"\n")
 	route := func(path, auth string) string {
@@ -94,8 +99,9 @@ routes:`, secretFile, w.url)+
 		route("admin", "{providers: [ward], roles: [admin]}")+
 		route("open", "{public: true}")+"\n")
 
-	verify := func(secret string, body string) (pass.Identity, error) {
-		v, err := pass.NewVerifier(pass.VerifierConfig{Secrets: [][]byte{[]byte(secret)}})
+	// Backends verify with the decoded bytes, as ward's SDK does.
+	verify := func(key []byte, body string) (pass.Identity, error) {
+		v, err := pass.NewVerifier(pass.VerifierConfig{Secrets: [][]byte{key}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -109,7 +115,7 @@ routes:`, secretFile, w.url)+
 	if res.status != 200 {
 		t.Fatalf("member = %d %s", res.status, res.body)
 	}
-	id, err := verify(secrets[0], res.body)
+	id, err := verify(keys[0], res.body)
 	want := pass.Identity{
 		Issuer: w.url, Subject: "alice", App: "chat", Session: "s-1", Device: "s-1", Platform: "web",
 		Roles: []string{"member"}, Org: "org-3", OrgRoles: []string{"owner", "billing"}, AuthMethod: "jwt", ClientIP: "127.0.0.1",
@@ -117,7 +123,7 @@ routes:`, secretFile, w.url)+
 	if err != nil || !reflect.DeepEqual(id, want) {
 		t.Fatalf("identity = %+v, %v\nwant %+v", id, err, want)
 	}
-	if _, err := verify(secrets[1], res.body); err == nil {
+	if _, err := verify(keys[1], res.body); err == nil {
 		t.Error("another secret verified the identity")
 	}
 
@@ -147,7 +153,7 @@ routes:`, secretFile, w.url)+
 
 	// A public route passes on the client's address alone, signed.
 	res = q.get("/v1/echo/open", "Identity-Subject", "mallory")
-	if id, err := verify(secrets[0], res.body); err != nil || !reflect.DeepEqual(id, pass.Identity{ClientIP: "127.0.0.1"}) {
+	if id, err := verify(keys[0], res.body); err != nil || !reflect.DeepEqual(id, pass.Identity{ClientIP: "127.0.0.1"}) {
 		t.Errorf("public = %+v %v: %s", id, err, res.body)
 	}
 
@@ -157,16 +163,20 @@ routes:`, secretFile, w.url)+
 		t.Fatalf("reload = %d %s", res.status, res.body)
 	}
 	res = q.get("/v1/echo/admin", "Authorization", "Bearer "+admin)
-	if _, err := verify(secrets[1], res.body); err != nil {
+	if _, err := verify(keys[1], res.body); err != nil {
 		t.Errorf("after rotation: %v %s", err, res.body)
 	}
-	// A secret that is too short is refused, and the previous one stays.
-	write(t, secretFile, "short")
-	if res := q.admin("POST", "/reload"); res.status != http.StatusUnprocessableEntity {
-		t.Errorf("short secret = %d %s", res.status, res.body)
+	// A secret that is too short or not base64 is refused, and the
+	// previous one stays. 32 characters of hex were enough before quay
+	// decoded the secret; they decode to 24 bytes.
+	for _, bad := range []string{"short", "0123456789abcdef0123456789abcdef", strings.Repeat("!", 44), ""} {
+		write(t, secretFile, bad)
+		if res := q.admin("POST", "/reload"); res.status != http.StatusUnprocessableEntity || !strings.Contains(res.body, "auth.identity.secret_file") {
+			t.Errorf("secret %q = %d %s", bad, res.status, res.body)
+		}
 	}
 	res = q.get("/v1/echo/admin", "Authorization", "Bearer "+admin)
-	if _, err := verify(secrets[1], res.body); err != nil {
+	if _, err := verify(keys[1], res.body); err != nil {
 		t.Errorf("after a refused reload: %v %s", err, res.body)
 	}
 }

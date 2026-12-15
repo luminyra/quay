@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
+Released as `v0.4.0`.
+
+### Changed
+
+- **Breaking:** `auth.identity.secret` and the content of `secret_file` are base64 (standard or URL-safe, padded or not) of at least 32 bytes, such as `openssl rand -base64 32` makes, and the decoded bytes sign the `Identity-*` headers. quay v0.3.0 signed with the string's own bytes, while ward's SDK (`gateway_secrets`), pier (`auth.identity.secret`) and lark (`auth.gateway_secrets`) decode the same setting as base64, so headers signed by quay did not verify there. One string now configures all of them. A secret that is not base64 or decodes to fewer than 32 bytes is refused with an error naming the setting (a reload keeps the previous one); an empty `secret_file` is refused instead of turning signing off. To upgrade, set the secret to the base64 of the old one (`printf %s "$OLD" | base64`), so that backends that give the old bytes to `pass.NewVerifier` keep working.
+
 ## [0.3.0] - 2026-12-15
 
 Released as `v0.3.0`.

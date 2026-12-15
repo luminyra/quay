@@ -1,7 +1,11 @@
 package config_test
 
 import (
+	"bytes"
+	"encoding/base64"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -9,7 +13,8 @@ import (
 	"github.com/luminyra/veto"
 )
 
-const secret32 = "0123456789abcdef0123456789abcdef"
+// secret32 is the base64 of 32 bytes, as auth.identity.secret takes it.
+const secret32 = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 
 func identityDoc(auth, routeAuth string) string {
 	return `
@@ -61,6 +66,8 @@ func TestIdentityValidation(t *testing.T) {
 	for name, c := range map[string]struct{ doc, field string }{
 		"both secrets":   {identityDoc(ward+"  identity: {secret: "+secret32+", secret_file: /x}", `{providers: [users]}`), "auth.identity"},
 		"short secret":   {identityDoc(ward+"  identity: {secret: short}", `{providers: [users]}`), "auth.identity.secret"},
+		"raw secret":     {identityDoc(ward+"  identity: {secret: 0123456789abcdef0123456789abcdef}", `{providers: [users]}`), "auth.identity.secret"},
+		"not base64":     {identityDoc(ward+"  identity: {secret: \"%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%\"}", `{providers: [users]}`), "auth.identity.secret"},
 		"issuer":         {identityDoc("  providers: [{name: users, ward: {issuer: auth.example.com, apps: [a]}}]", `{providers: [users]}`), "auth.providers[0].ward.issuer"},
 		"apps":           {identityDoc("  providers: [{name: users, ward: {issuer: \"https://a.example\"}}]", `{providers: [users]}`), "auth.providers[0].ward.apps"},
 		"empty app":      {identityDoc("  providers: [{name: users, ward: {issuer: \"https://a.example\", apps: [\"\"]}}]", `{providers: [users]}`), "auth.providers[0].ward.apps[0]"},
@@ -155,5 +162,59 @@ func TestRedactedIdentity(t *testing.T) {
 	}
 	if cfg.Auth.Identity.Secret != secret32 {
 		t.Error("Redacted changed the configuration")
+	}
+}
+
+func TestDecodeSecret(t *testing.T) {
+	key := []byte("\xfb\xff0123456789abcdef0123456789abcdef\xfe")
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		s := enc.EncodeToString(key)
+		got, err := config.DecodeSecret(" " + s + "\n")
+		if err != nil || !bytes.Equal(got, key) {
+			t.Errorf("%s: %x, %v", s, got, err)
+		}
+	}
+	for s, want := range map[string]string{
+		"0123456789abcdef0123456789abcdef": "decodes to 24",
+		"!!!!":                             "openssl rand -base64 32",
+		"":                                 "decodes to 0",
+	} {
+		if _, err := config.DecodeSecret(s); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", s, err, want)
+		}
+	}
+}
+
+func TestLoadIdentity(t *testing.T) {
+	if key, err := (config.Identity{}).Load(); key != nil || err != nil {
+		t.Errorf("none = %x, %v", key, err)
+	}
+	if key, err := (config.Identity{Secret: secret32}).Load(); string(key) != "0123456789abcdef0123456789abcdef" || err != nil {
+		t.Errorf("secret = %q, %v", key, err)
+	}
+	dir := t.TempDir()
+	file := func(content string) string {
+		path := filepath.Join(dir, "identity")
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	if key, err := (config.Identity{SecretFile: file(secret32 + "\n")}).Load(); string(key) != "0123456789abcdef0123456789abcdef" || err != nil {
+		t.Errorf("file = %q, %v", key, err)
+	}
+	for content, want := range map[string]string{
+		"\n":                               "auth.identity.secret_file: the file is empty",
+		"0123456789abcdef0123456789abcdef": "auth.identity.secret_file: must be base64",
+	} {
+		if _, err := (config.Identity{SecretFile: file(content)}).Load(); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", content, err, want)
+		}
+	}
+	if _, err := (config.Identity{SecretFile: filepath.Join(dir, "missing")}).Load(); err == nil || !strings.HasPrefix(err.Error(), "auth.identity.secret_file: ") {
+		t.Errorf("missing file: %v", err)
+	}
+	if _, err := (config.Identity{Secret: "short"}).Load(); err == nil || !strings.HasPrefix(err.Error(), "auth.identity.secret: ") {
+		t.Errorf("short: %v", err)
 	}
 }

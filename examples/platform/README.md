@@ -15,7 +15,7 @@
 
 The names `ward`, `lark` and `pier` are those of the services in one Compose project or one Kubernetes namespace. Start each service from its own repository's deployment (`deploy/compose.yaml` in ward and lark, the README in pier), on a network that quay joins, then:
 
-1. Make a signing secret of 32 bytes or more and give it to quay as `/run/secrets/quay-identity`, and to the services that read the identity headers:
+1. Make a signing secret, base64 of 32 bytes or more, and give it to quay as `/run/secrets/quay-identity`, and the same string to the services that read the identity headers (lark's `auth.gateway_secrets`, the `gateway_secrets` of ward's SDK in your services) and to pier's `auth.identity.secret`:
 
    ```sh
    openssl rand -base64 48 > quay-identity
@@ -44,6 +44,6 @@ Terminate TLS on the `public` listener (`tls:` with certificate files or `acme:`
 
 ## lark and pier behind quay
 
-- lark receives the bearer token (a `ward` provider forwards it) and the signed `Identity-*` headers: subject, app, session, device, platform, roles, organization and client address. A service that trusts quay checks them with [`seal/pass`](https://github.com/luminyra/seal/tree/main/pass) and the shared secret instead of verifying the token again.
+- lark receives the bearer token (a `ward` provider forwards it) and the signed `Identity-*` headers: subject, app, session, device, platform, roles, organization and client address. A service that trusts quay checks them with [ward's SDK](https://github.com/luminyra/ward/tree/main/sdk) (`gateway_secrets`, the same base64 string) or with [`seal/pass`](https://github.com/luminyra/seal/tree/main/pass) and the decoded bytes, instead of verifying the token again.
 - pier's WebSocket route is public because pier verifies the token itself, from the `Authorization` header or, for browsers, the `access_token` query parameter, which quay's access log masks. `stream_timeout` bounds how long one connection lives; pier's clients reconnect.
 - pier's raw TCP connections go through a TCP listener, which forwards bytes without looking at them. pier's webhook listener and lark's `/hooks/ward` are for ward alone and stay off the public routes.

@@ -3,6 +3,7 @@
 package platform_test
 
 import (
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,7 +23,7 @@ func TestConfig(t *testing.T) {
 	}
 	dir := t.TempDir()
 	secret := filepath.Join(dir, "identity")
-	if err := os.WriteFile(secret, []byte(strings.Repeat("s", 32)+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(secret, []byte(base64.StdEncoding.EncodeToString([]byte(strings.Repeat("s", 32)))+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	const path = "/run/secrets/quay-identity"

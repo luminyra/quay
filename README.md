@@ -92,7 +92,7 @@ Durations are written like `500ms`, `5s` or `2m`. Decoding is strict: an unknown
 | `discovery` | restart | named sources of endpoints |
 | `shared_store` | restart | where the counters of shared rate limits live |
 | `auth.providers` | yes | named ways to authenticate |
-| `auth.identity` | yes | `secret` or `secret_file` (32 bytes or more, the file read again on each reload): signs the [identity headers](#identity-headers) |
+| `auth.identity` | yes | `secret` or `secret_file` (base64 of 32 bytes or more, the file read again on each reload): signs the [identity headers](#identity-headers) |
 | `clusters` | yes | backends |
 | `routes` | yes | which requests go where, under which policies |
 
@@ -346,16 +346,19 @@ quay tells backends who called in the headers of [`seal/pass`](https://github.co
 
 Every request header starting with `identity-` or `x-quay-` (in any case, with `-` or `_`) that a client sends is removed, from headers and trailers, also on public routes. gRPC backends read the headers as metadata in lower case (`identity-subject`). A value that is not printable ASCII cannot travel in gRPC metadata, so a token that would put one there is rejected with 401 and a warning in the log.
 
-**Signing.** With `auth.identity.secret` or `secret_file`, each request's identity is signed, and a backend checks it with `pass.NewVerifier` and the same secret, within a minute of quay's clock:
+**Signing.** With `auth.identity.secret` or `secret_file`, each request's identity is signed, and a backend checks it with the same secret, within a minute of quay's clock. The secret is base64 (standard or URL-safe, padded or not) of at least 32 bytes, such as `openssl rand -base64 32` makes; the decoded bytes are the HMAC key. It is the same convention as the `gateway_secrets` of [ward's SDK](https://github.com/luminyra/ward/tree/main/sdk), pier's `auth.identity.secret` and lark's `auth.gateway_secrets`, so one string configures all of them:
 
 ```yaml
 auth:
   identity:
-    secret_file: /run/secrets/quay-identity   # 32 bytes or more; or secret: ${QUAY_IDENTITY_SECRET}
+    secret_file: /run/secrets/quay-identity   # base64 of 32 bytes or more; or secret: ${QUAY_IDENTITY_SECRET}
 ```
 
+A Go backend on ward's tokens gives the same string to the SDK, `ward.VerifierConfig{GatewaySecrets: []string{secret}}`, whose `HTTP` and `ReadIdentity` then accept what quay signed. With [seal/pass](https://github.com/luminyra/seal/tree/main/pass) alone, decode it first:
+
 ```go
-v, err := pass.NewVerifier(pass.VerifierConfig{Secrets: [][]byte{secret}})
+key, err := base64.StdEncoding.DecodeString(secret)
+v, err := pass.NewVerifier(pass.VerifierConfig{Secrets: [][]byte{key}})
 handler = v.HTTP(handler) // 401 without a valid signature; pass.FromContext(ctx) has the identity
 ```
 

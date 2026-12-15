@@ -36,16 +36,9 @@ type identityWriter struct {
 }
 
 func newIdentityWriter(cfg config.Identity) (*identityWriter, error) {
-	secret := []byte(cfg.Secret)
-	if cfg.SecretFile != "" {
-		data, err := os.ReadFile(cfg.SecretFile)
-		if err != nil {
-			return nil, err
-		}
-		secret = []byte(strings.TrimRight(string(data), "\r\n"))
-	}
-	if len(secret) == 0 {
-		return &identityWriter{}, nil
+	secret, err := cfg.Load()
+	if err != nil || secret == nil {
+		return &identityWriter{}, err
 	}
 	signer, err := pass.NewSigner(pass.SignerConfig{Secret: secret})
 	if err != nil {
