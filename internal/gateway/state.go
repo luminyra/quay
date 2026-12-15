@@ -33,11 +33,14 @@ type state struct {
 	upstream    map[string]*upstreamTLS // by lane cluster name
 	transcoders map[string]*transcoder  // by route name
 	messages    *glot.Bundle
+	identity    *identityWriter
 }
 
 type routePlan struct {
 	policies   []trans.Middleware // outermost first
 	transcoder *transcoder
+	identity   *identityWriter
+	public     bool
 }
 
 // upstreamTLS is the client TLS of a cluster, with the watchers that reload
@@ -72,6 +75,9 @@ func (g *Gateway) build(cfg *config.Config, old *state) (_ *state, err error) {
 
 	if s.messages, err = g.loadMessages(cfg.I18n); err != nil {
 		return nil, fmt.Errorf("i18n: %w", err)
+	}
+	if s.identity, err = newIdentityWriter(cfg.Auth.Identity); err != nil {
+		return nil, fmt.Errorf("auth.identity: %w", err)
 	}
 	for i, p := range cfg.Auth.Providers {
 		built, err := g.buildProvider(p, old, s)
@@ -139,7 +145,7 @@ func (g *Gateway) buildRoute(r config.Route, old, s *state) (*routePlan, error) 
 			b.providers = append(b.providers, s.providers[name])
 		}
 	}
-	plan := &routePlan{}
+	plan := &routePlan{identity: s.identity, public: r.Plugins.Auth.Public}
 	for _, p := range policies {
 		m, err := p.build(g, b)
 		if err != nil {

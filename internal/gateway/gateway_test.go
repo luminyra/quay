@@ -107,7 +107,7 @@ routes:
 	}
 	res := serve(g, "GET", "/", "Authorization", "Bearer "+token)
 	body := res.Body.String()
-	for _, want := range []string{"X-Quay-Subject: bob", "X-Added: yes-please", "Traceparent: 00-"} {
+	for _, want := range []string{"Identity-Subject: bob", "Identity-Auth-Method: jwt", "X-Added: yes-please", "Traceparent: 00-"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in %d %s", want, res.Code, body)
 		}

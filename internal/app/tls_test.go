@@ -119,7 +119,7 @@ routes:
 		return do(t, c, "GET", "https://"+address+"/v1/echo/tls", "")
 	}
 	res := get(orders)
-	if res.status != 200 || !strings.Contains(res.body, "x-quay-subject=spiffe://test/ns/prod/sa/orders") {
+	if res.status != 200 || !strings.Contains(res.body, "identity-subject=spiffe://test/ns/prod/sa/orders") {
 		t.Fatalf("mtls = %d %s", res.status, res.body)
 	}
 	if res = get(); res.status != http.StatusUnauthorized {

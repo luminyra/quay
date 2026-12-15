@@ -130,12 +130,12 @@ func ipLimitPolicy(g *Gateway, b *routeBuild) (trans.Middleware, error) {
 	return trans.LimitKeyed(v, g.ipKey), nil
 }
 
-func authPolicy(_ *Gateway, b *routeBuild) (trans.Middleware, error) {
+func authPolicy(g *Gateway, b *routeBuild) (trans.Middleware, error) {
 	a := b.route.Plugins.Auth
 	if a.Public {
 		return nil, nil
 	}
-	return authenticate(b.providers, a.Scopes), nil
+	return authenticate(b.providers, *a, b.s.identity, g.logger), nil
 }
 
 func subjectLimitPolicy(g *Gateway, b *routeBuild) (trans.Middleware, error) {

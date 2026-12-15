@@ -37,6 +37,8 @@ var (
 	msgUncheckable     = newMessage("quay/CREDENTIALS_UNCHECKABLE", "credentials cannot be checked; retry")
 	msgForbidden       = newMessage("quay/FORBIDDEN", "forbidden")
 	msgMissingScope    = newMessage("quay/MISSING_SCOPE", "missing scope")
+	msgMissingRole     = newMessage("quay/MISSING_ROLE", "missing role")
+	msgMissingOrgRole  = newMessage("quay/MISSING_ORG_ROLE", "missing organization role")
 	msgUnauthenticated = newMessage("quay/UNAUTHENTICATED", "authentication required")
 )
 

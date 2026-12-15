@@ -7,6 +7,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"reflect"
@@ -15,21 +16,62 @@ import (
 
 	"github.com/luminyra/quay/internal/config"
 	"github.com/luminyra/seal"
+	"github.com/luminyra/seal/pass"
 	"github.com/luminyra/sl"
 	"github.com/luminyra/trans"
 )
 
-// The headers that carry the verified identity to backends.
-const (
-	HeaderSubject  = "X-Quay-Subject"
-	HeaderTenant   = "X-Quay-Tenant"
-	HeaderScopes   = "X-Quay-Scopes"
-	HeaderIssuer   = "X-Quay-Issuer"
-	HeaderAuth     = "X-Quay-Auth"
-	HeaderClientIP = "X-Quay-Client-Ip"
-)
+// identityHeaders are the headers that carry the identity to backends, as
+// seal/pass names them, signature included.
+var identityHeaders = []string{
+	pass.HeaderIssuer, pass.HeaderSubject, pass.HeaderApp, pass.HeaderSession, pass.HeaderDevice,
+	pass.HeaderPlatform, pass.HeaderRoles, pass.HeaderOrg, pass.HeaderOrgRoles, pass.HeaderScopes,
+	pass.HeaderAuthMethod, pass.HeaderClientIP, pass.HeaderSignature,
+}
 
-var identityHeaders = []string{HeaderSubject, HeaderTenant, HeaderScopes, HeaderIssuer, HeaderAuth, HeaderClientIP}
+// identityWriter writes the identity headers of a request, signed when
+// auth.identity has a secret.
+type identityWriter struct {
+	signer *pass.Signer // nil writes them unsigned
+}
+
+func newIdentityWriter(cfg config.Identity) (*identityWriter, error) {
+	secret := []byte(cfg.Secret)
+	if cfg.SecretFile != "" {
+		data, err := os.ReadFile(cfg.SecretFile)
+		if err != nil {
+			return nil, err
+		}
+		secret = []byte(strings.TrimRight(string(data), "\r\n"))
+	}
+	if len(secret) == 0 {
+		return &identityWriter{}, nil
+	}
+	signer, err := pass.NewSigner(pass.SignerConfig{Secret: secret})
+	if err != nil {
+		return nil, err
+	}
+	return &identityWriter{signer: signer}, nil
+}
+
+// errNotASCII reports an identity value that gRPC metadata cannot carry.
+var errNotASCII = errors.New("an identity value is not printable ASCII, as gRPC metadata requires")
+
+// write replaces the identity headers of h with those of id. Every value must
+// be printable ASCII, so that the same identity reaches HTTP and gRPC
+// backends; otherwise h is left without identity headers.
+func (w *identityWriter) write(h http.Header, id pass.Identity) error {
+	values := slices.Concat([]string{id.Issuer, id.Subject, id.App, id.Session, id.Device, id.Platform, id.Org,
+		id.AuthMethod, id.ClientIP}, id.Roles, id.OrgRoles, id.Scopes)
+	if slices.ContainsFunc(values, func(v string) bool { return strings.ContainsFunc(v, func(r rune) bool { return r > '~' }) }) {
+		pass.Strip(pass.HeaderCarrier(h))
+		return errNotASCII
+	}
+	if w.signer == nil {
+		return pass.Write(pass.HeaderCarrier(h), id)
+	}
+	return w.signer.Write(pass.HeaderCarrier(h), id)
+}
 
 // provider is a built authentication provider.
 type provider struct {
@@ -64,6 +106,13 @@ func (g *Gateway) buildProvider(p config.Provider, old, s *state) (*provider, er
 	case "jwt":
 		built.bearer = true
 		built.auth, err = buildJWT(*p.JWT)
+	case "ward":
+		w := p.Ward
+		built.bearer = true
+		built.auth, err = seal.NewVerifier(seal.VerifierConfig{
+			Issuer: w.Issuer, Audience: w.Apps, Algorithms: w.Algorithms, Leeway: w.Leeway,
+			Types: []string{seal.AccessTokenType}, Keys: seal.JWKS(w.KeysURL(), w.JWKS),
+		})
 	case "api_key":
 		a := p.APIKey
 		var records []seal.APIKey
@@ -88,7 +137,7 @@ func (g *Gateway) buildProvider(p config.Provider, old, s *state) (*provider, er
 		built.header = ""
 		built.auth, err = seal.NewMTLS(*p.MTLS)
 	default:
-		err = errors.New("needs exactly one of jwt, api_key, hmac and mtls")
+		err = errors.New("needs exactly one of jwt, ward, api_key, hmac and mtls")
 	}
 	if err != nil {
 		return nil, err
@@ -120,7 +169,7 @@ func buildJWT(j config.JWT) (*seal.Verifier, error) {
 		keys = seal.StaticKeys(static)
 	}
 	return seal.NewVerifier(seal.VerifierConfig{
-		Issuer: j.Issuer, Audience: j.Audience, Algorithms: j.Algorithms, Leeway: j.Leeway, Keys: keys,
+		Issuer: j.Issuer, Audience: j.Audience, Algorithms: j.Algorithms, Leeway: j.Leeway, Types: j.Types, Keys: keys,
 	})
 }
 
@@ -154,10 +203,24 @@ func buildHMAC(h config.HMAC, nonces seal.NonceCache) (*seal.HMACVerifier, error
 	})
 }
 
+// identity returns the identity of a caller that p authenticated: for a
+// token, as pass.FromClaims reads it, and otherwise what the credential's
+// record says.
+func (p *provider) identity(c *seal.Claims) (pass.Identity, error) {
+	switch kind := p.cfg.Kind(); kind {
+	case "jwt", "ward":
+		return pass.FromClaims(c)
+	default:
+		return pass.Identity{
+			Issuer: c.Issuer, Subject: c.Subject, Org: c.Tenant, Scopes: slices.Clone(c.Scopes), AuthMethod: kind,
+		}, nil
+	}
+}
+
 // authenticate admits a request that one of the route's providers
-// authenticates and that has the route's scopes, and hands it to next with
-// the identity headers set and the unforwarded credentials removed.
-func authenticate(providers []*provider, scopes []string) trans.Middleware {
+// authenticates and that has what the route requires, and hands it to next
+// with the identity headers set and the unforwarded credentials removed.
+func authenticate(providers []*provider, require config.RouteAuth, ids *identityWriter, logger *slog.Logger) trans.Middleware {
 	challenge := ""
 	if slices.ContainsFunc(providers, func(p *provider) bool { return p.bearer }) {
 		challenge = "Bearer"
@@ -186,6 +249,12 @@ func authenticate(providers []*provider, scopes []string) trans.Middleware {
 					forbidden = true
 				}
 			}
+			unauthenticated := func() {
+				if challenge != "" {
+					w.Header().Set("WWW-Authenticate", challenge)
+				}
+				reject(w, r, http.StatusUnauthorized, trans.Unauthenticated, msgUnauthenticated)
+			}
 			switch {
 			case winner != nil:
 			case unavailable:
@@ -195,22 +264,50 @@ func authenticate(providers []*provider, scopes []string) trans.Middleware {
 				reject(w, r, http.StatusForbidden, trans.PermissionDenied, msgForbidden)
 				return
 			default:
-				if challenge != "" {
-					w.Header().Set("WWW-Authenticate", challenge)
-				}
-				reject(w, r, http.StatusUnauthorized, trans.Unauthenticated, msgUnauthenticated)
+				unauthenticated()
 				return
 			}
 			sl.AddRequestAttrs(r.Context(), userAttr(claims.Subject))
-			if len(scopes) > 0 && seal.RequireScopes(r.Context(), scopes...) != nil {
-				reject(w, r, http.StatusForbidden, trans.PermissionDenied, msgMissingScope)
+			id, err := winner.identity(claims)
+			if err != nil {
+				// A claim of the wrong type: the token is not one quay can
+				// describe to the backend.
+				unauthenticated()
 				return
 			}
+			switch {
+			case !containsAll(id.Scopes, require.Scopes):
+				reject(w, r, http.StatusForbidden, trans.PermissionDenied, msgMissingScope)
+				return
+			case !containsAll(id.Roles, require.Roles):
+				reject(w, r, http.StatusForbidden, trans.PermissionDenied, msgMissingRole)
+				return
+			case len(require.OrgRoles) > 0 && (id.Org == "" || !containsAll(id.OrgRoles, require.OrgRoles)):
+				reject(w, r, http.StatusForbidden, trans.PermissionDenied, msgMissingOrgRole)
+				return
+			}
+			id.ClientIP = clientIPOf(r.Context())
 			forwardCredentials(r.Header, providers, winner)
-			setIdentity(r.Header, winner.cfg.Name, claims)
-			next.ServeHTTP(w, r)
+			if err := ids.write(r.Header, id); err != nil {
+				// A value that headers cannot carry, such as a control
+				// character in the subject.
+				logger.WarnContext(r.Context(), "quay: identity not passed on; the request is rejected",
+					slog.String("provider", winner.cfg.Name), slog.Any("error", err))
+				unauthenticated()
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(pass.WithIdentity(r.Context(), id)))
 		})
 	}
+}
+
+func containsAll(have, want []string) bool {
+	for _, w := range want {
+		if !slices.Contains(have, w) {
+			return false
+		}
+	}
+	return true
 }
 
 // forwardCredentials leaves the backend only the credential that was
@@ -234,49 +331,17 @@ func forwardCredentials(h http.Header, providers []*provider, winner *provider) 
 	}
 }
 
-func setIdentity(h http.Header, providerName string, c *seal.Claims) {
-	set := func(name, value string) {
-		if value != "" {
-			h[name] = []string{headerSafe(value)}
-		}
-	}
-	set(HeaderAuth, providerName)
-	set(HeaderSubject, c.Subject)
-	set(HeaderTenant, c.Tenant)
-	set(HeaderIssuer, c.Issuer)
-	set(HeaderScopes, strings.Join(c.Scopes, " "))
-}
-
-// headerSafe percent-encodes the bytes of s that a header or gRPC metadata
-// value cannot carry, and '%'.
-func headerSafe(s string) string {
-	bad := func(c byte) bool { return c < 0x20 || c > 0x7e || c == '%' }
-	i := 0
-	for i < len(s) && !bad(s[i]) {
-		i++
-	}
-	if i == len(s) {
-		return s
-	}
-	var b strings.Builder
-	b.WriteString(s[:i])
-	for ; i < len(s); i++ {
-		if bad(s[i]) {
-			fmt.Fprintf(&b, "%%%02X", s[i])
-		} else {
-			b.WriteByte(s[i])
-		}
-	}
-	return b.String()
-}
-
 // isIdentityHeader reports whether name, in any case and with '_' for '-',
-// starts with x-quay-.
+// starts with identity- or x-quay-.
 func isIdentityHeader(name string) bool {
-	if len(name) < len(config.IdentityPrefix) {
+	return hasPrefixFold(name, config.IdentityPrefix) || hasPrefixFold(name, config.LegacyPrefix)
+}
+
+func hasPrefixFold(name, prefix string) bool {
+	if len(name) < len(prefix) {
 		return false
 	}
-	for i := range len(config.IdentityPrefix) {
+	for i := range len(prefix) {
 		c := name[i]
 		switch {
 		case 'A' <= c && c <= 'Z':
@@ -284,16 +349,17 @@ func isIdentityHeader(name string) bool {
 		case c == '_':
 			c = '-'
 		}
-		if c != config.IdentityPrefix[i] {
+		if c != prefix[i] {
 			return false
 		}
 	}
 	return true
 }
 
-// stripIdentity removes the identity headers a client sent. A Connection
-// header must not name them either, or the proxy would drop the ones quay
-// sets as hop-by-hop headers.
+// stripIdentity removes the identity headers a client sent, and those of
+// quay 0.2, so that a backend that still reads them cannot be deceived. A
+// Connection header must not name them either, or the proxy would drop the
+// ones quay sets as hop-by-hop headers.
 func stripIdentity(r *http.Request) {
 	for _, h := range []http.Header{r.Header, r.Trailer} {
 		for name := range h {
@@ -304,7 +370,8 @@ func stripIdentity(r *http.Request) {
 	}
 	values := r.Header["Connection"]
 	for i, v := range values {
-		if !strings.Contains(strings.ToLower(strings.ReplaceAll(v, "_", "-")), config.IdentityPrefix) {
+		lower := strings.ToLower(strings.ReplaceAll(v, "_", "-"))
+		if !strings.Contains(lower, config.IdentityPrefix) && !strings.Contains(lower, config.LegacyPrefix) {
 			continue
 		}
 		parts := strings.Split(v, ",")

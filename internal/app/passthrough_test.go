@@ -29,7 +29,7 @@ func TestStreaming(t *testing.T) {
 				return
 			}
 			defer conn.Close()
-			fmt.Fprintf(buf, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: echo\r\nConnection: Upgrade\r\nX-Seen: %s\r\n\r\n", r.Header.Get("X-Quay-Client-Ip"))
+			fmt.Fprintf(buf, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: echo\r\nConnection: Upgrade\r\nX-Seen: %s\r\n\r\n", r.Header.Get("Identity-Client-Ip"))
 			_ = buf.Flush()
 			line, err := buf.ReadString('\n')
 			if err == nil {

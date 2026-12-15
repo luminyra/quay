@@ -48,7 +48,8 @@ routes:
 	seen := map[string]bool{}
 	for range 4 {
 		name, headers, err := say(t, conn, "hi",
-			"x-quay-subject", "mallory", "x-quay-scopes", "admin", "x-quay-client-ip", "6.6.6.6", "x-custom", "kept")
+			"identity-subject", "mallory", "identity-roles", "admin", "identity-client-ip", "6.6.6.6",
+			"x-quay-subject", "mallory", "x-custom", "kept")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -56,7 +57,8 @@ routes:
 		if strings.Contains(headers, "mallory") || strings.Contains(headers, "admin") || strings.Contains(headers, "6.6.6.6") {
 			t.Fatalf("spoofed identity reached the backend: %s", headers)
 		}
-		if !strings.Contains(headers, "x-custom=kept") || !strings.Contains(headers, "x-quay-client-ip=127.0.0.1") {
+		if !strings.Contains(headers, "x-custom=kept") || !strings.Contains(headers, "identity-client-ip=127.0.0.1") ||
+			strings.Contains(headers, "identity-subject") || strings.Contains(headers, "x-quay-") {
 			t.Fatalf("headers = %s", headers)
 		}
 	}
@@ -65,7 +67,7 @@ routes:
 	}
 	// Naming an identity header in Connection must not make the proxy drop the
 	// one quay sets.
-	res := q.get("/nothing", "Connection", "X-Quay-Client-Ip")
+	res := q.get("/nothing", "Connection", "Identity-Client-Ip, X-Quay-Subject")
 	if res.status != http.StatusNotFound {
 		t.Errorf("unmatched = %d", res.status)
 	}
@@ -115,7 +117,7 @@ func TestTranscode(t *testing.T) {
 
 	seen := map[string]bool{}
 	for range 4 {
-		res := q.get("/v1/echo/hello", "X-Quay-Subject", "mallory", "X_Quay_Tenant", "evil")
+		res := q.get("/v1/echo/hello", "Identity-Subject", "mallory", "Identity_Org", "evil", "X-Quay-Subject", "mallory")
 		if res.status != 200 || !strings.Contains(res.body, `"text":"hello"`) || strings.Contains(res.body, "mallory") || strings.Contains(res.body, "evil") {
 			t.Fatalf("GET = %d %s", res.status, res.body)
 		}
@@ -264,7 +266,7 @@ auth:
         keys: [{id: %q, sha256: "%x", subject: partner, scopes: ["echo:read"]}]
     - name: signed
       hmac:
-        keys: [{id: batch, secret_file: %q, subject: "job ü%%", scopes: ["echo:read"]}]
+        keys: [{id: batch, secret_file: %q, subject: "batch-job", tenant: ops, scopes: ["echo:read"]}]
 `, jwks, record.ID, record.Hash, secretFile)
 	return c
 }
@@ -287,6 +289,7 @@ routes:
 		nil,
 		{"Authorization", "Bearer nonsense"},
 		{"X-API-Key", "quay_bad"},
+		{"Identity-Subject", "alice"},
 		{"X-Quay-Subject", "alice"},
 	} {
 		res := q.get("/v1/echo/no", header...)
@@ -312,33 +315,33 @@ routes:
 	}
 
 	// A JWT is forwarded; the identity is set.
-	_, headers, err := say(t, conn, "yes", "authorization", "Bearer "+c.jwt, "x-quay-subject", "mallory", "x-api-key", "leftover")
+	_, headers, err := say(t, conn, "yes", "authorization", "Bearer "+c.jwt, "identity-subject", "mallory", "x-api-key", "leftover")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"x-quay-subject=alice", "x-quay-tenant=acme", "x-quay-auth=jwt", "x-quay-scopes=echo:read",
-		"x-quay-issuer=https://issuer.test", "authorization=Bearer " + c.jwt} {
+	for _, want := range []string{"identity-subject=alice", "identity-org=acme", "identity-auth-method=jwt", "identity-scopes=echo:read",
+		"identity-issuer=https://issuer.test", "identity-app=api", "identity-client-ip=127.0.0.1", "authorization=Bearer " + c.jwt} {
 		if !strings.Contains(headers, want) {
 			t.Errorf("missing %q in\n%s", want, headers)
 		}
 	}
-	if strings.Contains(headers, "mallory") || strings.Contains(headers, "leftover") {
+	if strings.Contains(headers, "mallory") || strings.Contains(headers, "leftover") || strings.Contains(headers, "identity-signature") {
 		t.Errorf("unverified headers reached the backend:\n%s", headers)
 	}
 	res = q.get("/v1/echo/yes", "Authorization", "Bearer "+c.jwt)
-	if res.status != 200 || !strings.Contains(res.body, "x-quay-subject=alice") {
+	if res.status != 200 || !strings.Contains(res.body, "identity-subject=alice") {
 		t.Errorf("transcoded = %d %s", res.status, res.body)
 	}
 
 	// API keys are not forwarded, in either header.
 	for _, header := range [][]string{{"X-API-Key", c.apiKey}, {"Authorization", "Bearer " + c.apiKey}} {
 		res = q.get("/v1/echo/key", header...)
-		if res.status != 200 || !strings.Contains(res.body, "x-quay-subject=partner") || strings.Contains(res.body, c.apiKey) {
+		if res.status != 200 || !strings.Contains(res.body, "identity-subject=partner") || !strings.Contains(res.body, "identity-auth-method=api_key") || strings.Contains(res.body, c.apiKey) {
 			t.Errorf("api key = %d %s", res.status, res.body)
 		}
 	}
 
-	// A signed request, with a subject that needs encoding; a replay fails.
+	// A signed request; a replay fails.
 	req, _ := http.NewRequest("POST", q.url("/v1/echo"), strings.NewReader(`{"text":"signed"}`))
 	req.Header.Set("Content-Type", "application/json")
 	signer := &seal.HMACSigner{KeyID: "batch", Secret: []byte(c.hmacSecret), Nonce: true}
@@ -349,7 +352,8 @@ routes:
 	send := func() response {
 		return do(t, client, "POST", q.url("/v1/echo"), `{"text":"signed"}`, "Content-Type", "application/json", "Authorization", signature)
 	}
-	if res = send(); res.status != 200 || !strings.Contains(res.body, "job %C3%BC%25") || strings.Contains(res.body, "Signature") {
+	if res = send(); res.status != 200 || !strings.Contains(res.body, "identity-subject=batch-job") || !strings.Contains(res.body, "identity-org=ops") ||
+		!strings.Contains(res.body, "identity-auth-method=hmac") || strings.Contains(res.body, "Signature") {
 		t.Errorf("signed = %d %s", res.status, res.body)
 	}
 	if res = send(); res.status != http.StatusUnauthorized {

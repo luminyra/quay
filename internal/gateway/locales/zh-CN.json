@@ -6,6 +6,8 @@
   "quay/CREDENTIALS_UNCHECKABLE": "暂时无法校验凭证，请重试",
   "quay/FORBIDDEN": "禁止访问",
   "quay/MISSING_SCOPE": "缺少所需的权限范围",
+  "quay/MISSING_ROLE": "缺少所需的角色",
+  "quay/MISSING_ORG_ROLE": "缺少所需的组织角色",
   "quay/UNAUTHENTICATED": "需要身份认证",
   "lane/NO_ROUTE": "没有匹配该请求的路由",
   "lane/NOT_READY": "代理尚未加载配置",

@@ -12,6 +12,7 @@ import (
 
 	"github.com/luminyra/lane"
 	"github.com/luminyra/seal"
+	"github.com/luminyra/seal/pass"
 	"github.com/luminyra/trans"
 )
 
@@ -31,11 +32,27 @@ func (g *Gateway) wrap(route lane.Route, next http.Handler) (http.Handler, error
 	for _, m := range slices.Backward(plan.policies) {
 		h = m(h)
 	}
-	chain := h
+	chain, ids, public := h, plan.identity, plan.public
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Header[HeaderClientIP] = []string{g.clientIP(r)}
+		ip := g.clientIP(r)
+		r = r.WithContext(context.WithValue(r.Context(), clientIPKey{}, ip))
+		if public {
+			// Authentication writes the whole identity on other routes.
+			if err := ids.write(r.Header, pass.Identity{ClientIP: ip}); err != nil {
+				g.logger.Warn("quay: client address not passed on", slog.String("route", route.Name), slog.Any("error", err))
+			}
+		}
 		grpcErrors(w, r, func(w http.ResponseWriter) { chain.ServeHTTP(w, r) })
 	}), nil
+}
+
+type clientIPKey struct{}
+
+// clientIPOf returns the client address that wrap found for the request of
+// ctx.
+func clientIPOf(ctx context.Context) string {
+	ip, _ := ctx.Value(clientIPKey{}).(string)
+	return ip
 }
 
 // clientIP returns the client's address, behind trusted proxies the one they
@@ -54,7 +71,7 @@ func (g *Gateway) clientIP(r *http.Request) string {
 // ipKey limits IPv4 clients by address and IPv6 clients by their /64, which
 // one client commonly controls.
 func (g *Gateway) ipKey(r *http.Request) string {
-	ip := r.Header.Get(HeaderClientIP)
+	ip := clientIPOf(r.Context())
 	if a, err := netip.ParseAddr(ip); err == nil && a.Is6() && !a.Is4In6() {
 		prefix, _ := a.Prefix(64)
 		return prefix.String()

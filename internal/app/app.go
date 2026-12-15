@@ -25,11 +25,10 @@ import (
 	"github.com/luminyra/disc"
 	discconsul "github.com/luminyra/disc/consul"
 	"github.com/luminyra/disc/k8s"
-	"github.com/luminyra/obs/otelresil"
+	"github.com/luminyra/ioc"
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/quay/internal/config"
 	"github.com/luminyra/quay/internal/gateway"
-	"github.com/luminyra/resil"
 	"github.com/luminyra/sl"
 	"github.com/luminyra/srv"
 )
@@ -68,6 +67,7 @@ func Program(lookup func(string) (string, bool)) (conf.Program, []conf.Trigger) 
 	return program, []conf.Trigger{consul.Changes(kv)}
 }
 
+// app holds what the admin address and reloads share.
 type app struct {
 	live   *conf.Live[config.Config]
 	gw     *gateway.Gateway
@@ -103,163 +103,27 @@ func Run(ctx context.Context, args []string, o Options) (err error) {
 		}
 		return srv.UsageError(err)
 	}
-	cfg := live.Get()
-	logger := sl.New(out, cfg.Log, telemetry.LogMiddleware())
+	logger := sl.New(out, live.Get().Log, telemetry.LogMiddleware())
 	slog.SetDefault(logger)
 
-	tc := cfg.Telemetry
-	tc.Prometheus = tc.Prometheus || !cfg.Admin.Disabled
-	ins, err := telemetry.Setup(ctx, tc, telemetry.WithService("quay", o.Version), telemetry.WithErrorLogger(logger))
-	if err != nil {
-		return fmt.Errorf("telemetry: %w", err)
-	}
+	c := ioc.New()
+	register(c, wiring{
+		options: o, live: live, base: logger, path: configPath(args, o.Lookup), hup: hup,
+	})
 	defer func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		// What fails to close is reported, as before quay ran on a
+		// container, without failing the run.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		if err := ins.Shutdown(ctx); err != nil {
-			logger.Warn("telemetry not flushed", slog.Any("error", err))
+		if err := c.Close(ctx); err != nil {
+			logger.Warn("not every resource closed cleanly", slog.Any("error", err))
 		}
 	}()
-	// With telemetry.otlp_logs, records also go to the collector. The
-	// error logger above stays as it was, so failed exports are not exported.
-	logger = slog.New(ins.LogHandler(logger.Handler()))
-	slog.SetDefault(logger)
-
-	discoverers, err := Discoverers(cfg.Discovery, logger)
+	s, err := c.Resolve[*Service]()
 	if err != nil {
-		return srv.UsageError(err)
+		return err
 	}
-	var trusted []netip.Prefix
-	for _, s := range cfg.TrustedProxies {
-		p, _ := config.ParsePrefix(s) // validated
-		trusted = append(trusted, p)
-	}
-	opts := gateway.Options{
-		Discoverers: discoverers, TrustedProxies: trusted,
-		Telemetry: ins, Trace: tc.Endpoint != "", Logger: logger,
-	}
-	if s := cfg.LoadShedding; s != nil {
-		shedder, err := otelresil.New(ins).NewShedder("load_shedding", resil.ShedderConfig{Threshold: s.CPUThreshold})
-		if err != nil {
-			return srv.UsageError(err)
-		}
-		defer shedder.Close()
-		opts.Shedder = shedder
-	}
-	if s := cfg.SharedStore; s != nil {
-		store, closeStore, err := counters(ctx, s, logger)
-		if err != nil {
-			return err
-		}
-		defer closeStore()
-		opts.Counters = store
-	}
-	a := &app{live: live, gw: gateway.New(opts), logger: logger, writeToken: cfg.Admin.WriteToken, path: configPath(args, o.Lookup)}
-	defer a.gw.Close()
-	if err := a.apply(); err != nil {
-		return srv.UsageError(err)
-	}
-	live.OnChange(func(_, _ *config.Config) { _ = a.apply() })
-	live.OnError(a.failed)
-
-	life := cfg.Lifecycle
-	life.Logger = logger
-	service := srv.New(life)
-
-	var binder srv.Binder = srv.ListenConfig{}
-	if u := cfg.Upgrade; u.Enabled {
-		upgrader, err := srv.NewUpgrader(srv.UpgradeConfig{
-			Signal: syscall.SIGUSR2, PIDFile: u.PIDFile, ReadyTimeout: u.ReadyTimeout, Logger: logger,
-		})
-		if err != nil {
-			return err
-		}
-		binder = upgrader
-		service.Add(srv.Serve("upgrader", upgrader))
-	}
-
-	servers := map[string]interface{ Addr() net.Addr }{}
-	var workers []srv.Component
-	if !cfg.Admin.Disabled {
-		admin := &http.Server{
-			Handler:           a.admin(service, ins.PrometheusHandler(), cfg.Admin.AllowRemote),
-			ReadHeaderTimeout: defaultReadHeaderTimeout,
-			IdleTimeout:       defaultIdleTimeout,
-		}
-		server := srv.HTTP(cfg.Admin.Address, admin).Bind(binder)
-		servers["admin"] = server
-		service.Add(srv.Serve("admin", server))
-	}
-
-	handler := http.Handler(a.gw)
-	if !cfg.AccessLog.Disabled {
-		handler = sl.HTTPMiddleware(logger, sl.HTTPConfig{
-			RequestIDHeader: "X-Request-Id",
-			ClientIP:        a.gw.ClientIP,
-		})(handler)
-	}
-	var public []srv.Component
-	for _, l := range cfg.Listeners {
-		if l.TCP != nil {
-			server, run, err := a.newTCPServer(l, binder, cfg.AccessLog.Disabled)
-			if err != nil {
-				return srv.UsageError(fmt.Errorf("listener %s: %w", l.Name, err))
-			}
-			for i, fn := range run {
-				workers = append(workers, srv.Worker(fmt.Sprintf("certificates-%s-%d", l.Name, i), fn))
-			}
-			servers[l.Name] = server
-			public = append(public, srv.Serve(l.Name, server))
-			continue
-		}
-		server, run, err := newServer(l, handler, logger)
-		if err != nil {
-			return srv.UsageError(fmt.Errorf("listener %s: %w", l.Name, err))
-		}
-		// Read once per error rather than put on every request.
-		base := a.gw.Context(context.Background())
-		server.BaseContext = func(net.Listener) context.Context { return base }
-		for i, fn := range run {
-			workers = append(workers, srv.Worker(fmt.Sprintf("certificates-%s-%d", l.Name, i), fn))
-		}
-		served := srv.HTTP(l.Address, server).Bind(binder)
-		servers[l.Name] = served
-		public = append(public, srv.Serve(l.Name, served))
-	}
-	// The transcoded streams end while the listeners drain.
-	public = append(public, srv.Drain("streams", a.gw))
-	service.Add(srv.Together(public...))
-	service.Add(workers...)
-	service.Add(
-		srv.Worker("config", live.Run),
-		srv.Worker("sighup", func(ctx context.Context) error {
-			for {
-				select {
-				case <-ctx.Done():
-					return nil
-				case <-hup:
-					_ = a.reload()
-				}
-			}
-		}),
-	)
-	if o.Started != nil {
-		service.Add(srv.Hook("started", func(context.Context) error {
-			addrs := map[string]net.Addr{}
-			for name, s := range servers {
-				addrs[name] = s.Addr()
-			}
-			o.Started(addrs)
-			return nil
-		}, nil))
-	}
-	for name, s := range servers {
-		service.Add(srv.Hook("log-"+name, func(context.Context) error {
-			logger.Info("listening", slog.String("listener", name), slog.String("address", s.Addr().String()))
-			return nil
-		}, nil))
-	}
-	return service.Run(ctx)
+	return s.Run(ctx)
 }
 
 func (a *app) newTCPServer(l config.Listener, binder srv.Binder, quiet bool) (*tcpServer, []func(context.Context) error, error) {

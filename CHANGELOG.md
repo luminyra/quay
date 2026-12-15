@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The `ward` provider accepts the access tokens of a [ward](https://github.com/luminyra/ward) deployment: keys from `<issuer>/.well-known/jwks.json` (or `jwks_url`), typ `at+jwt` only, and the configured `apps` as the audience.
+- `types` on `jwt` providers lists the accepted `typ` headers, such as `[at+jwt]`, so that an ID token from the same issuer is not taken for an access token.
+- `roles` and `org_roles` in a route's `auth`, next to `scopes`: the caller needs every listed role, from the token's `roles` and `org_roles` claims.
+- `auth.identity.secret` or `secret_file` signs the identity headers with seal/pass's `Identity-Signature`; the file is read again on every reload, for rotation.
+- `examples/platform`: a reference configuration in front of ward (HTTP and gRPC), lark (HTTP and gRPC) and pier (WebSocket and TCP), validated by a test, with notes on fronting ward's per-app CORS and cookies.
+- Route caches, circuit breakers and load shedding report metrics; logs can go to the collector with `telemetry.otlp_logs` (telemetry v0.6.0).
+
+### Changed
+
+- **Breaking:** the identity reaches backends in seal/pass's `Identity-*` headers (`Identity-Subject`, `-App`, `-Session`, `-Device`, `-Platform`, `-Roles`, `-Org`, `-Org-Roles`, `-Scopes`, `-Issuer`, `-Auth-Method`, `-Client-Ip`, `-Signature`) instead of `X-Quay-Subject`, `-Tenant`, `-Scopes`, `-Issuer`, `-Auth` and `-Client-Ip`. Tokens' `org_id`, `roles`, `sid`, `device_id` and `platform` are now passed on; `Identity-Auth-Method` names the kind of provider, not its name. Inbound `X-Quay-*` headers are still removed, and still reserved in the configuration.
+- **Breaking:** an identity value that is not printable ASCII, which gRPC metadata cannot carry, rejects the request with 401 instead of being percent-encoded; `api_key` and `hmac` records must have ASCII subjects, tenants and scopes.
+- The process is assembled with ioc and run by srv, like ward; resources that fail to close are logged.
+- Requires seal v0.4.0.
+
 ## [0.2.0] - 2026-12-14
 
 Released as `v0.2.0`.

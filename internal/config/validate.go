@@ -24,9 +24,24 @@ import (
 	"github.com/luminyra/veto"
 )
 
-// IdentityPrefix starts every header that carries the identity quay verified.
-// Clients cannot set them, and neither can a route's header rules.
-const IdentityPrefix = "x-quay-"
+// IdentityPrefix starts every header that carries the identity quay verified,
+// as seal/pass names them. Clients cannot set them, and neither can a route's
+// header rules.
+const IdentityPrefix = "identity-"
+
+// LegacyPrefix started the identity headers of quay 0.2 and earlier. quay
+// still removes them from requests, so that a backend that reads them cannot
+// be deceived, and reserves them like the identity headers.
+const LegacyPrefix = "x-quay-"
+
+// Reserved reports whether a header name, in any case, starts with
+// IdentityPrefix or LegacyPrefix.
+func Reserved(name string) bool {
+	n := strings.ToLower(name)
+	return strings.HasPrefix(n, IdentityPrefix) || strings.HasPrefix(n, LegacyPrefix)
+}
+
+const reservedNames = "Identity-* and X-Quay-*"
 
 var namePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$`)
 
@@ -250,9 +265,11 @@ func (c *Config) validateProviders(p *problems) map[string]string {
 		kinds[pr.Name] = pr.Kind()
 		switch pr.Kind() {
 		case "":
-			p.add(f, "needs exactly one of jwt, api_key, hmac and mtls")
+			p.add(f, "needs exactly one of jwt, ward, api_key, hmac and mtls")
 		case "jwt":
 			validateJWT(p, f+".jwt", pr.JWT)
+		case "ward":
+			validateWard(p, f+".ward", pr.Ward)
 		case "api_key":
 			validateAPIKey(p, f+".api_key", pr.APIKey)
 		case "hmac":
@@ -270,7 +287,53 @@ func (c *Config) validateProviders(p *problems) map[string]string {
 			}
 		}
 	}
+	validateIdentity(p, c.Auth.Identity)
 	return kinds
+}
+
+// MinIdentitySecret is the least number of bytes of auth.identity.secret,
+// as seal/pass requires.
+const MinIdentitySecret = 32
+
+func validateIdentity(p *problems, id Identity) {
+	switch {
+	case id.Secret != "" && id.SecretFile != "":
+		p.add("auth.identity", "needs at most one of secret and secret_file")
+	case id.Secret != "" && len(id.Secret) < MinIdentitySecret:
+		p.add("auth.identity.secret", "must have at least %d bytes", MinIdentitySecret)
+	}
+}
+
+func validateWard(p *problems, f string, w *Ward) {
+	if u, err := url.Parse(w.Issuer); err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
+		p.add(f+".issuer", "must be ward's public URL, such as https://auth.example.com")
+	}
+	if len(w.Apps) == 0 {
+		p.add(f+".apps", "is required: list the IDs of the apps whose users may call")
+	}
+	for i, a := range w.Apps {
+		if a == "" {
+			p.add(at(f+".apps", i), "must not be empty")
+		}
+	}
+	if w.JWKSURL != "" {
+		if u, err := url.Parse(w.JWKSURL); err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
+			p.add(f+".jwks_url", "must be an http or https URL")
+		}
+	}
+	validateAlgorithms(p, f, w.Algorithms)
+	p.nonNegative(f+".leeway", w.Leeway)
+	p.check(f+".jwks", w.JWKS.Validate())
+}
+
+func validateAlgorithms(p *problems, f string, algorithms []string) {
+	for i, a := range algorithms {
+		switch a {
+		case "RS256", "ES256", "EdDSA":
+		default:
+			p.add(at(f+".algorithms", i), "must be RS256, ES256 or EdDSA")
+		}
+	}
 }
 
 func validateJWT(p *problems, f string, j *JWT) {
@@ -294,11 +357,10 @@ func validateJWT(p *problems, f string, j *JWT) {
 			p.add(at(f+".public_keys", i), "needs kid and file")
 		}
 	}
-	for i, a := range j.Algorithms {
-		switch a {
-		case "RS256", "ES256", "EdDSA":
-		default:
-			p.add(at(f+".algorithms", i), "must be RS256, ES256 or EdDSA")
+	validateAlgorithms(p, f, j.Algorithms)
+	for i, t := range j.Types {
+		if strings.TrimSpace(t) == "" {
+			p.add(at(f+".types", i), "must not be empty")
 		}
 	}
 	p.nonNegative(f+".leeway", j.Leeway)
@@ -309,8 +371,8 @@ func validateAPIKey(p *problems, f string, a *APIKey) {
 	if a.Prefix == "" {
 		p.add(f+".prefix", "is required")
 	}
-	if h := a.Header; h != "" && (!isToken(h) || strings.HasPrefix(strings.ToLower(h), IdentityPrefix) || strings.EqualFold(h, "Authorization")) {
-		p.add(f+".header", "must be a header name other than Authorization and X-Quay-*")
+	if h := a.Header; h != "" && (!isToken(h) || Reserved(h) || strings.EqualFold(h, "Authorization")) {
+		p.add(f+".header", "must be a header name other than Authorization, "+reservedNames)
 	}
 	if len(a.Keys) == 0 {
 		p.add(f+".keys", "is required")
@@ -328,7 +390,30 @@ func validateAPIKey(p *problems, f string, a *APIKey) {
 		if k.Subject == "" {
 			p.add(kf+".subject", "is required")
 		}
+		p.identity(kf, k.Subject, k.Tenant, k.Scopes)
 	}
+}
+
+// identity checks that the identity of a credential record can travel in
+// headers and gRPC metadata.
+func (p *problems) identity(f, subject, tenant string, scopes []string) {
+	if !printable(subject) {
+		p.add(f+".subject", "must be printable ASCII")
+	}
+	if !printable(tenant) {
+		p.add(f+".tenant", "must be printable ASCII")
+	}
+	for i, s := range scopes {
+		if s == "" || strings.Contains(s, " ") || !printable(s) {
+			p.add(at(f+".scopes", i), "must be printable ASCII without spaces")
+		}
+	}
+}
+
+// printable reports whether s is printable ASCII without surrounding
+// spaces, which is what an identity value may hold.
+func printable(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return r < ' ' || r > '~' }) && strings.TrimSpace(s) == s
 }
 
 func validateHMAC(p *problems, f string, h *HMAC) {
@@ -352,6 +437,7 @@ func validateHMAC(p *problems, f string, h *HMAC) {
 		if k.Subject == "" {
 			p.add(kf+".subject", "is required")
 		}
+		p.identity(kf, k.Subject, k.Tenant, k.Scopes)
 	}
 }
 
@@ -425,7 +511,7 @@ func (c *Config) validateRoutes(p *problems, providers map[string]string, cluste
 		}{{"request_headers", r.RequestHeaders}, {"response_headers", r.ResponseHeaders}} {
 			touched := slices.Concat(slices.Collect(maps.Keys(rules.h.Set)), slices.Collect(maps.Keys(rules.h.Add)), rules.h.Remove)
 			for _, h := range touched {
-				if rules.key == "request_headers" && strings.HasPrefix(strings.ToLower(h), IdentityPrefix) {
+				if rules.key == "request_headers" && Reserved(h) {
 					p.add(f+"."+rules.key, "%s is set by quay only", h)
 				}
 			}
@@ -442,8 +528,8 @@ func validatePlugins(p *problems, f string, pl Plugins, providers map[string]str
 	switch {
 	case a == nil:
 		p.add(f+".auth", `is required: set "providers", or "public: true" for an open route`)
-	case a.Public && (len(a.Providers) > 0 || len(a.Scopes) > 0):
-		p.add(f+".auth.public", "excludes providers and scopes")
+	case a.Public && (len(a.Providers) > 0 || a.Requires()):
+		p.add(f+".auth.public", "excludes providers, scopes, roles and org_roles")
 	case !a.Public && len(a.Providers) == 0:
 		p.add(f+".auth.providers", `is required unless "public: true"`)
 	default:
@@ -452,9 +538,14 @@ func validatePlugins(p *problems, f string, pl Plugins, providers map[string]str
 				p.add(at(f+".auth.providers", i), "names no provider %q", name)
 			}
 		}
-		for i, s := range a.Scopes {
-			if s == "" {
-				p.add(at(f+".auth.scopes", i), "must not be empty")
+		for _, list := range []struct {
+			key   string
+			items []string
+		}{{"scopes", a.Scopes}, {"roles", a.Roles}, {"org_roles", a.OrgRoles}} {
+			for i, s := range list.items {
+				if s == "" || strings.Contains(s, " ") || !printable(s) {
+					p.add(at(f+".auth."+list.key, i), "must be printable ASCII without spaces")
+				}
 			}
 		}
 	}
@@ -498,8 +589,8 @@ func validatePlugins(p *problems, f string, pl Plugins, providers map[string]str
 		}
 		for i, h := range e.UpstreamHeaders {
 			switch name := http.CanonicalHeaderKey(h); {
-			case !isToken(h) || strings.HasPrefix(strings.ToLower(h), IdentityPrefix):
-				p.add(at(ef+".upstream_headers", i), "must be a header name other than X-Quay-*")
+			case !isToken(h) || Reserved(h):
+				p.add(at(ef+".upstream_headers", i), "must be a header name other than "+reservedNames)
 			case name == "Host" || name == "Content-Length" || name == "Transfer-Encoding" || name == "Connection" || name == "Content-Type":
 				p.add(at(ef+".upstream_headers", i), "may not be replaced")
 			}
@@ -602,8 +693,8 @@ func validateTranscode(p *problems, f string, r Route, clusters map[string]Clust
 		p.add(tf+".max_request_bytes", "must not be negative")
 	}
 	for i, h := range t.ForwardHeaders {
-		if !isToken(h) || strings.HasPrefix(strings.ToLower(h), IdentityPrefix) {
-			p.add(at(tf+".forward_headers", i), "must be a header name other than X-Quay-*")
+		if !isToken(h) || Reserved(h) {
+			p.add(at(tf+".forward_headers", i), "must be a header name other than "+reservedNames)
 		}
 	}
 	if r.Rewrite.Prefix != "" {

@@ -6,6 +6,8 @@
   "quay/CREDENTIALS_UNCHECKABLE": "credentials cannot be checked; retry",
   "quay/FORBIDDEN": "forbidden",
   "quay/MISSING_SCOPE": "missing scope",
+  "quay/MISSING_ROLE": "missing role",
+  "quay/MISSING_ORG_ROLE": "missing organization role",
   "quay/UNAUTHENTICATED": "authentication required",
   "lane/NO_ROUTE": "no route matches the request",
   "lane/NOT_READY": "the proxy has no configuration",

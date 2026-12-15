@@ -92,6 +92,7 @@ Durations are written like `500ms`, `5s` or `2m`. Decoding is strict: an unknown
 | `discovery` | restart | named sources of endpoints |
 | `shared_store` | restart | where the counters of shared rate limits live |
 | `auth.providers` | yes | named ways to authenticate |
+| `auth.identity` | yes | `secret` or `secret_file` (32 bytes or more, the file read again on each reload): signs the [identity headers](#identity-headers) |
 | `clusters` | yes | backends |
 | `routes` | yes | which requests go where, under which policies |
 
@@ -188,18 +189,34 @@ Each entry has a name and exactly one of:
 
 ### auth.providers
 
-Each provider has a `name` and exactly one of `jwt`, `api_key`, `hmac` and `mtls`.
+Each provider has a `name` and exactly one of `jwt`, `ward`, `api_key`, `hmac` and `mtls`.
 
-`forward_credential` says whether the backend also receives the verified credential. It defaults to `true` for `jwt`, so that services can verify the token again, and `false` for `api_key` and `hmac`. It does not apply to `mtls`.
+`forward_credential` says whether the backend also receives the verified credential. It defaults to `true` for `jwt` and `ward`, so that services can verify the token again, and `false` for `api_key` and `hmac`. It does not apply to `mtls`.
 
 | Provider | Keys |
 | --- | --- |
-| `jwt` | `issuer`, `audience` (list), and one of `jwks_url`, `oidc: true` (discover from the issuer) or `public_keys: [{kid, file}]`; `algorithms` (`RS256`, `ES256`, `EdDSA`), `leeway`, `jwks: {ttl, min_refresh, max_stale}` |
+| `jwt` | `issuer`, `audience` (list), and one of `jwks_url`, `oidc: true` (discover from the issuer) or `public_keys: [{kid, file}]`; `types` (accepted `typ` headers, such as `[at+jwt]`; empty accepts any), `algorithms` (`RS256`, `ES256`, `EdDSA`), `leeway`, `jwks: {ttl, min_refresh, max_stale, allow_http}` |
+| `ward` | `issuer` (ward's `issuer` setting), `apps` (the app IDs whose users may call), `jwks_url` (default `<issuer>/.well-known/jwks.json`), `algorithms`, `leeway`, `jwks` |
 | `api_key` | `prefix`, `header` (`X-API-Key`), `bearer` (also accept as a bearer token), `keys: [{id, sha256, subject, tenant, scopes, expires_at}]` |
 | `hmac` | `keys: [{id, secret or secret_file, subject, tenant, scopes}]`, `headers` (additional signed headers), `skew`, `max_body`, `allow_replay` |
 | `mtls` | `allow` (identities such as `dns:*.internal` or `spiffe://prod/ns/*/sa/orders`), `scopes` (map from an `allow` entry to scopes); needs a listener with `client_ca_file` |
 
-A JWT's `sub`, `tid` and `scp`/`scope` claims become the subject, tenant and scopes. HMAC callers sign with [`seal.HMACSigner`](https://github.com/luminyra/seal); nonces are required unless `allow_replay`. API keys are not accepted in query parameters, which end up in logs.
+A token's claims become the identity as [`seal/pass`](https://github.com/luminyra/seal/tree/main/pass) reads them: `sub`, `iss`, the first `aud` as the app, `sid`, `device_id` (else `sid`), `platform`, `roles`, `org_id` (else `tid`), `org_roles` and `scp`/`scope`. HMAC callers sign with [`seal.HMACSigner`](https://github.com/luminyra/seal); nonces are required unless `allow_replay`. API keys are not accepted in query parameters, which end up in logs. The subjects, tenants and scopes of `api_key` and `hmac` records are printable ASCII, as gRPC metadata requires.
+
+**ward.** A `ward` provider accepts [ward](https://github.com/luminyra/ward)'s access tokens alone:
+
+```yaml
+auth:
+  providers:
+    - name: users
+      ward:
+        issuer: https://auth.example.com
+        apps: [01J9ZQ4M3V6B7N8P9R0S1T2U3W]
+        jwks_url: http://ward:8080/.well-known/jwks.json   # optional: ward inside the network
+        jwks: {allow_http: true}
+```
+
+It is a `jwt` provider with ward's settings: the keys of `/.well-known/jwks.json`, which are those of access tokens alone, `types: [at+jwt]`, and the apps as the audience. A plain `jwt` provider with `oidc: true` against ward would find `/oauth2/jwks.json` through discovery, which also holds the keys of ID tokens; if you use one, set `types: [at+jwt]`, or an ID token passes for an access token. [examples/platform](examples/platform) puts quay in front of ward, lark and pier.
 
 ### clusters
 
@@ -232,7 +249,7 @@ The keys are [lane](https://github.com/luminyra/lane)'s, plus `upstream_tls`.
 | `cluster` or `split` | `split: [{cluster, weight}]` divides traffic |
 | `split_by` | `{header}`, `{cookie}` or `{client_ip: true}`: requests that share the value stay on the same share |
 | `rewrite` | `{prefix, host, endpoint_host}` |
-| `request_headers`, `response_headers` | `{set, add, remove}`; `X-Quay-*` request headers cannot be set |
+| `request_headers`, `response_headers` | `{set, add, remove}`; `Identity-*` and `X-Quay-*` request headers cannot be set |
 | `timeout` | plain HTTP and transcoded unary calls |
 | `stream_timeout` | gRPC calls, WebSocket, SSE |
 | `idle_timeout`, `response_header_timeout` | |
@@ -249,6 +266,8 @@ plugins:
   auth:
     providers: [users, partners]   # any one of them admits the caller
     scopes: [orders.read]          # the caller needs all of them
+    roles: [support]               # and all of these roles in the app
+    org_roles: [owner]             # and these in the organization it acts in
     # or, for an open route:  public: true
   rate_limit:                      # any of the three
     global:      {rate: 1000, burst: 100}
@@ -266,6 +285,8 @@ plugins:
     allow_credentials: false
     max_age: 10m
 ```
+
+`roles` and `org_roles` come from a token's `roles` and `org_roles` claims, which ward issues; `org_roles` also needs an organization (`org_id`). A caller without one of them gets 403. API keys, HMAC and mTLS carry no roles.
 
 A rejection is 401, 403 or 429 (503 when credentials cannot be checked) as `application/problem+json`, and a gRPC status for gRPC and gRPC-Web callers. A rejected request never reaches the backend. A route that limits `match.methods` must include `OPTIONS` for preflight requests to reach CORS.
 
@@ -308,22 +329,41 @@ On a public route, a backend that answers differently by any other request heade
 
 ## Identity headers
 
-Every request header starting with `x-quay-` (in any case, with `-` or `_`) that a client sends is removed, from headers and trailers. quay then sets:
+quay tells backends who called in the headers of [`seal/pass`](https://github.com/luminyra/seal/tree/main/pass), the contract that Luminyra services read:
 
 | Header | Value |
 | --- | --- |
-| `X-Quay-Subject` | the authenticated subject |
-| `X-Quay-Tenant` | its tenant, if any |
-| `X-Quay-Scopes` | its scopes, separated by spaces |
-| `X-Quay-Issuer` | the token issuer, if any |
-| `X-Quay-Auth` | the name of the provider that authenticated it |
-| `X-Quay-Client-Ip` | the client address, behind `trusted_proxies` the one they report; set on public routes too |
+| `Identity-Issuer` | the token issuer, if any |
+| `Identity-Subject` | the authenticated subject |
+| `Identity-App` | the app the token was issued for: its first `aud` |
+| `Identity-Session`, `Identity-Device`, `Identity-Platform` | the token's `sid`, `device_id` (else `sid`) and `platform` |
+| `Identity-Roles` | its roles in the app, separated by spaces |
+| `Identity-Org`, `Identity-Org-Roles` | the organization it acts in (`org_id`, else `tid`; an API key's or HMAC key's `tenant`), and its roles there |
+| `Identity-Scopes` | its scopes, separated by spaces |
+| `Identity-Auth-Method` | `jwt` (also for `ward`), `api_key`, `hmac` or `mtls` |
+| `Identity-Client-Ip` | the client address, behind `trusted_proxies` the one they report; on public routes too, alone |
+| `Identity-Signature` | `t=<Unix seconds>,v1=<HMAC-SHA256>` over all of them, with `auth.identity`'s secret |
 
-gRPC backends read them as metadata in lower case (`x-quay-subject`). Bytes a header cannot carry, and `%`, are percent-encoded.
+Every request header starting with `identity-` or `x-quay-` (in any case, with `-` or `_`) that a client sends is removed, from headers and trailers, also on public routes. gRPC backends read the headers as metadata in lower case (`identity-subject`). A value that is not printable ASCII cannot travel in gRPC metadata, so a token that would put one there is rejected with 401 and a warning in the log.
 
-Backends may trust these headers only if nothing but quay can reach them: restrict them with network policy, or require quay's client certificate (`upstream_tls`).
+**Signing.** With `auth.identity.secret` or `secret_file`, each request's identity is signed, and a backend checks it with `pass.NewVerifier` and the same secret, within a minute of quay's clock:
+
+```yaml
+auth:
+  identity:
+    secret_file: /run/secrets/quay-identity   # 32 bytes or more; or secret: ${QUAY_IDENTITY_SECRET}
+```
+
+```go
+v, err := pass.NewVerifier(pass.VerifierConfig{Secrets: [][]byte{secret}})
+handler = v.HTTP(handler) // 401 without a valid signature; pass.FromContext(ctx) has the identity
+```
+
+To rotate the secret, give the backends the old and the new one, switch quay to the new one (the file is read again on every reload), then drop the old one. Without a secret the headers go unsigned, and backends may trust them only if nothing but quay can reach them: restrict them with network policy, or require quay's client certificate (`upstream_tls`). Even signed, keep the backends on a private network: a signature is valid for any request within the minute.
 
 On an authenticated route, only the verified credential is forwarded, and only if its provider sets `forward_credential`; the headers of the route's other providers are removed. **On a public route, the client's `Authorization` and cookies pass through unchecked.** A backend must not treat them as verified by quay.
+
+quay 0.2 and earlier sent `X-Quay-Subject`, `-Tenant`, `-Scopes`, `-Issuer`, `-Auth` and `-Client-Ip`. quay no longer sets them, but still removes them from requests, so that a backend that has not moved to `Identity-*` cannot be deceived by a client that sends them.
 
 ## Transcoding
 
@@ -533,3 +573,5 @@ Runs vary by a quarter at 256 callers. Passed-through gRPC, whose path did not c
 ## Development
 
 `make check` runs formatting, module, vet, race and coverage checks (at least 92%); `make help` lists the targets. Tests start real gRPC backends from `internal/testbackend`.
+
+`internal/app` assembles the process with [ioc](https://github.com/luminyra/ioc), as the other Luminyra services do: `wiring.go` provides the telemetry, discovery, load shedding, shared store, gateway and admin state, and `Service`, which [srv](https://github.com/luminyra/srv) runs. The container closes them in reverse order of building when quay stops.

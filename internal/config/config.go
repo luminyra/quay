@@ -5,6 +5,7 @@ package config
 import (
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/luminyra/codec/yaml"
@@ -171,31 +172,49 @@ type DNS struct {
 	Host string `yaml:"host"`
 }
 
-// Auth declares the authentication providers that routes name.
+// Auth declares the authentication providers that routes name, and how the
+// identity they establish reaches the backends.
 type Auth struct {
 	Providers []Provider `yaml:"providers"`
+	Identity  Identity   `yaml:"identity"`
 }
 
-// Provider verifies one kind of credential. Exactly one of JWT, APIKey, HMAC
-// and MTLS is set.
+// Identity signs the Identity-* headers that quay sends to backends, which
+// check them with seal/pass. Without a secret the headers go unsigned, which
+// is safe only where nothing but quay can reach the backends.
+type Identity struct {
+	// Secret is shared with the backends: at least 32 bytes. To rotate it,
+	// have the backends accept the old and the new one, switch quay to the
+	// new one, then drop the old one.
+	Secret string `yaml:"secret" env:"SECRET"`
+	// SecretFile holds the secret instead, read again on every reload.
+	SecretFile string `yaml:"secret_file" env:"SECRET_FILE"`
+}
+
+// Provider verifies one kind of credential. Exactly one of JWT, Ward, APIKey,
+// HMAC and MTLS is set.
 type Provider struct {
 	Name string `yaml:"name"`
 	// ForwardCredential passes the verified credential to the backend. The
-	// default is true for jwt, so that services can verify the token again,
-	// and false for api_key and hmac.
+	// default is true for jwt and ward, so that services can verify the token
+	// again, and false for api_key and hmac.
 	ForwardCredential *bool            `yaml:"forward_credential"`
 	JWT               *JWT             `yaml:"jwt"`
+	Ward              *Ward            `yaml:"ward"`
 	APIKey            *APIKey          `yaml:"api_key"`
 	HMAC              *HMAC            `yaml:"hmac"`
 	MTLS              *seal.MTLSConfig `yaml:"mtls"`
 }
 
-// Kind returns "jwt", "api_key", "hmac" or "mtls", or "" when not exactly one
-// block is set.
+// Kind returns "jwt", "ward", "api_key", "hmac" or "mtls", or "" when not
+// exactly one block is set.
 func (p Provider) Kind() string {
 	var kinds []string
 	if p.JWT != nil {
 		kinds = append(kinds, "jwt")
+	}
+	if p.Ward != nil {
+		kinds = append(kinds, "ward")
 	}
 	if p.APIKey != nil {
 		kinds = append(kinds, "api_key")
@@ -217,7 +236,7 @@ func (p Provider) Forwards() bool {
 	if p.ForwardCredential != nil {
 		return *p.ForwardCredential
 	}
-	return p.JWT != nil
+	return p.JWT != nil || p.Ward != nil
 }
 
 // JWT verifies bearer tokens. Exactly one of JWKSURL, OIDC and PublicKeys
@@ -227,6 +246,9 @@ type JWT struct {
 	Audience   []string      `yaml:"audience"`
 	Algorithms []string      `yaml:"algorithms"`
 	Leeway     time.Duration `yaml:"leeway"`
+	// Types are the accepted typ headers, such as at+jwt; a token with
+	// another or none is rejected. Empty accepts any.
+	Types []string `yaml:"types"`
 	// JWKSURL is the URL of the key set.
 	JWKSURL string `yaml:"jwks_url"`
 	// OIDC discovers the key set from the issuer.
@@ -234,6 +256,33 @@ type JWT struct {
 	// PublicKeys are PEM encoded public keys in files.
 	PublicKeys []PublicKey     `yaml:"public_keys"`
 	JWKS       seal.JWKSConfig `yaml:"jwks"`
+}
+
+// Ward verifies the access tokens of a ward deployment: RFC 9068 tokens
+// (typ at+jwt) whose audience is one of Apps, with the keys at
+// <issuer>/.well-known/jwks.json, which are those of access tokens alone.
+type Ward struct {
+	// Issuer is ward's issuer setting, its public URL.
+	Issuer string `yaml:"issuer"`
+	// Apps are the IDs of the ward apps whose users may call.
+	Apps []string `yaml:"apps"`
+	// JWKSURL fetches the keys elsewhere, such as at ward's address inside
+	// the network.
+	JWKSURL    string          `yaml:"jwks_url"`
+	Algorithms []string        `yaml:"algorithms"`
+	Leeway     time.Duration   `yaml:"leeway"`
+	JWKS       seal.JWKSConfig `yaml:"jwks"`
+}
+
+// WardJWKSPath is where ward publishes the keys of its access tokens.
+const WardJWKSPath = "/.well-known/jwks.json"
+
+// KeysURL returns the URL of the key set.
+func (w *Ward) KeysURL() string {
+	if w.JWKSURL != "" {
+		return w.JWKSURL
+	}
+	return strings.TrimSuffix(w.Issuer, "/") + WardJWKSPath
 }
 
 // PublicKey is a key ID and the file that holds its public key.
@@ -363,11 +412,23 @@ type Cache struct {
 }
 
 // RouteAuth says who may use a route: everyone, or a caller that one of the
-// providers authenticates and that has every scope.
+// providers authenticates and that has every scope, role and organization
+// role listed.
 type RouteAuth struct {
 	Public    bool     `yaml:"public"`
 	Providers []string `yaml:"providers"`
 	Scopes    []string `yaml:"scopes"`
+	// Roles are roles in the app, from a token's roles claim.
+	Roles []string `yaml:"roles"`
+	// OrgRoles are roles in the organization the caller acts in, from a
+	// token's org_roles claim.
+	OrgRoles []string `yaml:"org_roles"`
+}
+
+// Requires reports whether the route asks more of a caller than to be
+// authenticated.
+func (a *RouteAuth) Requires() bool {
+	return len(a.Scopes) > 0 || len(a.Roles) > 0 || len(a.OrgRoles) > 0
 }
 
 // RateLimit limits the route as a whole, each client address and each

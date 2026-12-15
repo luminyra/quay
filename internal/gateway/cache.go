@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/luminyra/memo"
+	"github.com/luminyra/seal/pass"
 	"github.com/luminyra/trans"
 )
 
@@ -72,10 +73,11 @@ func cachePolicy(_ *Gateway, b *routeBuild) (trans.Middleware, error) {
 	for _, h := range names {
 		vary = append(vary, http.CanonicalHeaderKey(h))
 	}
-	// Who the caller is, as quay tells the upstream.
+	// Who the caller is, as quay tells the upstream; not where they are, or
+	// when quay signed it.
 	for _, h := range identityHeaders {
-		if h != HeaderClientIP {
-			vary = append(vary, http.CanonicalHeaderKey(h))
+		if h != pass.HeaderClientIP && h != pass.HeaderSignature {
+			vary = append(vary, h)
 		}
 	}
 

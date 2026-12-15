@@ -10,12 +10,16 @@ import (
 
 const masked = "***"
 
-// Redacted returns c as YAML with its secrets masked: HMAC secrets, API key
-// hashes, discovery tokens and header rules that look like credentials.
+// Redacted returns c as YAML with its secrets masked: the identity secret,
+// HMAC secrets, API key hashes, discovery tokens and header rules that look
+// like credentials.
 func (c *Config) Redacted() ([]byte, error) {
 	d := c.clone()
 	if d.Admin.WriteToken != "" {
 		d.Admin.WriteToken = masked
+	}
+	if d.Auth.Identity.Secret != "" {
+		d.Auth.Identity.Secret = masked
 	}
 	for i, p := range d.Auth.Providers {
 		if p.HMAC != nil {

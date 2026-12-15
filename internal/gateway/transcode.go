@@ -52,7 +52,7 @@ func internalRequest(r *http.Request) *http.Request {
 		return r
 	}
 	r.Host, r.TLS, r.RemoteAddr = origin.Host, origin.TLS, origin.RemoteAddr
-	if ip := origin.Header.Get(HeaderClientIP); ip != "" {
+	if ip := clientIPOf(ctx); ip != "" {
 		r.RemoteAddr = net.JoinHostPort(ip, "0")
 	}
 	return r
