@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Apply upstream TLS credentials atomically through lane and sign authenticated mTLS identities even when the subject is empty.
 
-- Require explicit shared freshness on public routes, withhold public and external authorization signatures by default, expose signing status and reload upstream TLS snapshots.
+- Require Cache-Control public or positive s-maxage on public routes. Update upstream headers and list varying fields in vary before upgrading. Keep responses replica-local, withhold public and external authorization signatures by default, expose signing status and reload upstream TLS snapshots.
 
 ## [0.5.0] - 2026-12-15
 
