@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
+Released as `v0.3.0`.
+
 ### Added
 
 - The `ward` provider accepts the access tokens of a [ward](https://github.com/luminyra/ward) deployment: keys from `<issuer>/.well-known/jwks.json` (or `jwks_url`), typ `at+jwt` only, and the configured `apps` as the audience.
