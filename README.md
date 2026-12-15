@@ -152,7 +152,7 @@ name = "postgres"
 endpoints = [{ address = "10.0.0.5:5432" }, { address = "10.0.0.6:5432" }]
 ```
 
-Each connection is balanced over the cluster's endpoints, and another is tried when one refuses; `upstream_tls` or `tls: true` on the cluster encrypts it. A side that closes its sending direction is passed on, so the answer still arrives. **Route policies do not apply**: there is no authentication or rate limit, so expose such a listener only as far as the service behind it may be. A `health_check` of a cluster speaks HTTP or gRPC; use `outlier` for other protocols. Listeners change at the next start; their clusters reload.
+Each connection is balanced over the cluster's endpoints, and another is tried when one refuses; `upstream_tls` or `tls = true` on the cluster encrypts it. A side that closes its sending direction is passed on, so the answer still arrives. **Route policies do not apply**: there is no authentication or rate limit, so expose such a listener only as far as the service behind it may be. A `health_check` of a cluster speaks HTTP or gRPC; use `outlier` for other protocols. Listeners change at the next start; their clusters reload.
 
 ### admin
 
@@ -194,10 +194,10 @@ Each provider has a `name` and exactly one of `jwt`, `ward`, `api_key`, `hmac` a
 
 | Provider | Keys |
 | --- | --- |
-| `jwt` | `issuer`, `audience` (list), and one of `jwks_url`, `oidc: true` (discover from the issuer) or `public_keys: [{kid, file}]`; `types` (accepted `typ` headers, such as `[at+jwt]`; empty accepts any), `algorithms` (`RS256`, `ES256`, `EdDSA`), `leeway`, `jwks: {ttl, min_refresh, max_stale, allow_http}` |
+| `jwt` | `issuer`, `audience` (list), and one of `jwks_url`, `oidc = true` (discover from the issuer) or `public_keys = [{kid, file}]`; `types` (accepted `typ` headers, such as `[at+jwt]`; empty accepts any), `algorithms` (`RS256`, `ES256`, `EdDSA`), `leeway`, `jwks = {ttl, min_refresh, max_stale, allow_http}` |
 | `ward` | `issuer` (ward's `issuer` setting), `apps` (the app IDs whose users may call), `jwks_url` (default `<issuer>/.well-known/jwks.json`), `algorithms`, `leeway`, `jwks` |
-| `api_key` | `prefix`, `header` (`X-API-Key`), `bearer` (also accept as a bearer token), and either `keys: [{id, sha256, subject, tenant, scopes, expires_at}]` or a `store` that issues them, see [API keys from a service](#api-keys-from-a-service); `cache_ttl` (`1m`) |
-| `hmac` | `keys: [{id, secret or secret_file, subject, tenant, scopes}]`, `headers` (additional signed headers), `skew`, `max_body`, `allow_replay` |
+| `api_key` | `prefix`, `header` (`X-API-Key`), `bearer` (also accept as a bearer token), and either `keys = [{id, sha256, subject, tenant, scopes, expires_at}]` or a `store` that issues them, see [API keys from a service](#api-keys-from-a-service); `cache_ttl` (`1m`) |
+| `hmac` | `keys = [{id, secret or secret_file, subject, tenant, scopes}]`, `headers` (additional signed headers), `skew`, `max_body`, `allow_replay` |
 | `mtls` | `allow` (identities such as `dns:*.internal` or `spiffe://prod/ns/*/sa/orders`), `scopes` (map from an `allow` entry to scopes); needs a listener with `client_ca_file` |
 
 A token's claims become the identity as [`seal/pass`](https://github.com/luminyra/seal/tree/main/pass) reads them: `sub`, `iss`, the first `aud` as the app, `sid`, `device_id` (else `sid`), `platform`, `roles`, `org_id` (else `tid`), `org_roles` and `scp`/`scope`. HMAC callers sign with [`seal.HMACSigner`](https://github.com/luminyra/seal); nonces are required unless `allow_replay`. API keys are not accepted in query parameters, which end up in logs. The subjects, tenants and scopes of `api_key` and `hmac` records are printable ASCII, as gRPC metadata requires.
@@ -238,7 +238,7 @@ ward.jwks_url = "http://ward:8080/.well-known/jwks.json"   # optional: ward insi
 ward.jwks = { allow_http = true }
 ```
 
-It is a `jwt` provider with ward's settings: the keys of `/.well-known/jwks.json`, which are those of access tokens alone, `types: [at+jwt]`, and the apps as the audience. A plain `jwt` provider with `oidc: true` against ward would find `/oauth2/jwks.json` through discovery, which also holds the keys of ID tokens; if you use one, set `types: [at+jwt]`, or an ID token passes for an access token. [examples/platform](examples/platform) puts quay in front of ward, lark and pier.
+It is a `jwt` provider with ward's settings: the keys of `/.well-known/jwks.json`, which are those of access tokens alone, `types = ["at+jwt"]`, and the apps as the audience. A plain `jwt` provider with `oidc = true` against ward would find `/oauth2/jwks.json` through discovery, which also holds the keys of ID tokens; if you use one, set `types = ["at+jwt"]`, or an ID token passes for an access token. [examples/platform](examples/platform) puts quay in front of ward, lark and pier.
 
 ### clusters
 
@@ -268,7 +268,7 @@ The keys are [lane](https://github.com/luminyra/lane)'s, plus `upstream_tls`.
 | `name` | required, unique; labels logs and metrics |
 | `match` | `{hosts, path or prefix, methods, headers: [{name, value or prefix}]}`; `{param}` matches one segment |
 | `priority` | higher first; otherwise the [most specific route wins](https://github.com/luminyra/lane#route-precedence) |
-| `cluster` or `split` | `split: [{cluster, weight}]` divides traffic |
+| `cluster` or `split` | `split = [{cluster, weight}]` divides traffic |
 | `split_by` | `{header}`, `{cookie}`, `{client_ip: true}` or `{identity: subject\|org\|app\|session}`: requests that share the value stay on the same share; see [Gradual rollout](#gradual-rollout) |
 | `canary` | `[{cluster, when: {subjects, orgs, apps, roles, org_roles, auth_methods, platforms, headers}}]`: requests that a rule matches go to its cluster; see [Gradual rollout](#gradual-rollout) |
 | `rewrite` | `{prefix, host, endpoint_host}` |
@@ -324,7 +324,7 @@ A rejection is 401, 403 or 429 (503 when credentials cannot be checked) as `appl
 
 ### Shared limits
 
-A limit is counted by each quay process on its own, so with N replicas a client can get N times the rate. With `shared: true` the replicas count together, in NATS JetStream (2.12 or later):
+A limit is counted by each quay process on its own, so with N replicas a client can get N times the rate. With `shared = true` the replicas count together, in NATS JetStream (2.12 or later):
 
 ```toml
 shared_store.nats = { url = "nats://nats:4222" }   # also stream, replicas, memory, max_window (1h)
@@ -482,7 +482,7 @@ stream_timeout = "24h"           # the executor's WebSocket
 plugins.auth = { providers = ["agents"], scopes = ["executor"] }
 ```
 
-Do not route `/internal/` publicly. MCP clients send the key as `Authorization: Bearer agt_...`, which `bearer: true` accepts next to ward's tokens; `X-API-Key` works too. Neither the key nor, on these routes, any other credential than a ward token reaches the platform: it reads who called from the signed identity headers, with `Identity-Auth-Method` `api_key` for an agent and `jwt` for a person. Keep `Mcp-Session-Id` sessions on one replica of the platform with `load_balancing: {policy: ring_hash, hash_header: Mcp-Session-Id}` if the platform keeps them in memory.
+Do not route `/internal/` publicly. MCP clients send the key as `Authorization: Bearer agt_...`, which `bearer = true` accepts next to ward's tokens; `X-API-Key` works too. Neither the key nor, on these routes, any other credential than a ward token reaches the platform: it reads who called from the signed identity headers, with `Identity-Auth-Method` `api_key` for an agent and `jwt` for a person. Keep `Mcp-Session-Id` sessions on one replica of the platform with `load_balancing = { policy = "ring_hash", hash_header = "Mcp-Session-Id" }` if the platform keeps them in memory.
 
 ## Gradual rollout
 
@@ -576,7 +576,7 @@ sum by (proxy_upstream_cluster) (rate(quay_route_requests_total{http_route="orde
 
 ## Transcoding
 
-A route with `transcode` serves HTTP/JSON from a gRPC cluster (`protocol: h2` or `h2c`):
+A route with `transcode` serves HTTP/JSON from a gRPC cluster (`protocol = "h2"` or `h2c`):
 
 ```toml
 [[routes]]
@@ -648,7 +648,7 @@ upgrade = { enabled = true, pid_file = "/run/quay.pid", ready_timeout = "1m" }
 
 Replace the binary and send `SIGUSR2`. The new process inherits the listening sockets; once it is ready the old one drains. No connection is refused. Rate limiter buckets and nonces start empty in the new process.
 
-**Telemetry.** `telemetry: {otlp_endpoint, otlp_insecure, otlp_logs, trace_sample_ratio, metric_interval, prometheus}`; `otlp_logs` sends log records to the collector as well, linked to their traces. With an OTLP endpoint, each request gets a span and its trace context is propagated to the backend. Prometheus metrics include `http_server_request_duration_seconds` and `rpc_server_call_duration_seconds` by route, `proxy_upstream_errors_total` and `proxy_upstream_retries_total` by cluster, and `quay_route_requests_total` by route (`http_route`), cluster (`proxy_upstream_cluster`), `quay_rollout` (`canary`, `split` or `route`, see [Gradual rollout](#gradual-rollout)), status (`http_response_status_code` or `rpc_grpc_status_code`) and `error_type`. Per-attempt upstream durations are not recorded, because lane does not report attempts. Each route's response cache reports `cache_requests_total` by `cache_result` (`hit` or `miss`), `cache_evictions_total`, `cache_entries` and `cache_cost` with `cache_name` set to the route, and each circuit breaker `resil_breaker_state` and `resil_breaker_transitions_total` with `resil_policy` set to the route ([obs](https://github.com/luminyra/obs)); a reload reports only the routes it keeps. `load_shedding` reports `resil_shedder_usage_ratio`, and the Go runtime metrics (`go_*`) are always there.
+**Telemetry.** `telemetry = {otlp_endpoint, otlp_insecure, otlp_logs, trace_sample_ratio, metric_interval, prometheus}`; `otlp_logs` sends log records to the collector as well, linked to their traces. With an OTLP endpoint, each request gets a span and its trace context is propagated to the backend. Prometheus metrics include `http_server_request_duration_seconds` and `rpc_server_call_duration_seconds` by route, `proxy_upstream_errors_total` and `proxy_upstream_retries_total` by cluster, and `quay_route_requests_total` by route (`http_route`), cluster (`proxy_upstream_cluster`), `quay_rollout` (`canary`, `split` or `route`, see [Gradual rollout](#gradual-rollout)), status (`http_response_status_code` or `rpc_grpc_status_code`) and `error_type`. Per-attempt upstream durations are not recorded, because lane does not report attempts. Each route's response cache reports `cache_requests_total` by `cache_result` (`hit` or `miss`), `cache_evictions_total`, `cache_entries` and `cache_cost` with `cache_name` set to the route, and each circuit breaker `resil_breaker_state` and `resil_breaker_transitions_total` with `resil_policy` set to the route ([obs](https://github.com/luminyra/obs)); a reload reports only the routes it keeps. `load_shedding` reports `resil_shedder_usage_ratio`, and the Go runtime metrics (`go_*`) are always there.
 
 ## Deploying on Kubernetes
 
