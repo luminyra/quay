@@ -1,0 +1,43 @@
+# coffer, the credential vault of delegations, which ward and atoll check
+# with. up.sh fills the @...@ values.
+addr = ":8080"
+# ward's HTTP listener, which ward registers in Consul as ward-http.
+ward_origin = "disc:///ward-http"
+keys = "@COFFER_KEYS@"
+digest_key = "@COFFER_DIGEST_KEY@"
+
+[database]
+url = "postgres://luminyra@postgres:5432/coffer?sslmode=disable"
+password = "@POSTGRES_PASSWORD@"
+
+[internal]
+addr = ":9100"
+
+[telemetry]
+otlp_endpoint = "otel-collector:4317"
+otlp_insecure = true
+
+# Registered as coffer, which ward dials as disc:///coffer.
+[discovery]
+enabled = true
+address = "coffer:8080"
+consul = { addr = "http://consul:8500" }
+
+# coffer's certificate, spiffe://luminyra.internal/coffer, and its secret
+# for service tokens to ward, which ward verifies as well as the
+# certificate; coffer verifies ward's with ward's keys.
+[identity]
+enabled = true
+cert_file = "/run/certs/cert.pem"
+key_file = "/run/certs/key.pem"
+ca_file = "/run/certs/ca.pem"
+
+[identity.tokens]
+# The issuer of the local platform is an http URL; its keys come over
+# https all the same.
+issuer = "http://auth.localhost:8080"
+allow_http = true
+token_url = "https://ward:8080/oauth2/token"
+jwks_url = "https://ward:8080/.well-known/jwks.json"
+service = "ward"
+client_secret = "@COFFER_SERVICE_SECRET@"

@@ -6,8 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-16
+
+Released as `v0.10.0`.
+
 ### Added
 
+- `ward.jwks_tls = {ca_file, cert_file, key_file}` on a `ward` provider fetches the keys with private authorities and a client certificate, from a ward that serves its platform's services over mutual TLS. The https URL's host is the name the certificate must hold, and the files reload like a cluster's `upstream_tls`.
+- `examples/platform` gives every service but lark and pier a certificate of a local authority and a `spiffe://luminyra.internal/<service>` identity: they serve and call with mutual TLS, ward issues coffer and atoll service tokens and lets only them call its delegation API, coffer and atoll join the platform beside ward and reach it through `disc:///ward-http`, quay calls ward, till and weir with its certificate, and `check.sh` checks all of it.
 - `examples/platform` runs quay in front of ward, lark, pier, bell and weir on one machine with Docker Compose: each service registers in Consul, quay's gRPC clusters follow it, and `check.sh` checks discovery, routing, one trace across bell and ward, withdrawal on stop and bell's breaker for ward.
 
 ## [0.9.0] - 2026-12-16

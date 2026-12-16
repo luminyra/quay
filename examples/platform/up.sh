@@ -1,9 +1,10 @@
 #!/bin/sh
 # Starts the local Luminyra platform of compose.yaml. The first run makes
-# the secrets, starts ward, creates a ward app named Demo with a secret key,
-# and writes every service's configuration under local/ from config/; later
-# runs keep them, and add what a newer compose.yaml needs. Needs Docker,
-# curl and openssl.
+# the secrets and an authority that issues each service its certificate,
+# starts ward, creates a ward app named Demo with a secret key, and writes
+# every service's configuration under local/ from config/; later runs keep
+# them, and add what a newer compose.yaml needs. Needs Docker, curl and
+# openssl.
 #
 # till pays through the fake Stripe of compose.yaml, unless STRIPE_SECRET_KEY
 # holds a key of Stripe's test mode: then through Stripe itself, with
@@ -47,12 +48,58 @@ fi
 if ! grep -q '^STRIPE_FAKE_WEBHOOK_SECRET=' local/secrets.env; then
     echo "STRIPE_FAKE_WEBHOOK_SECRET=whsec_$(openssl rand -hex 24)" >> local/secrets.env
 fi
+if ! grep -q '^COFFER_SERVICE_SECRET=' local/secrets.env; then
+    {
+        echo "COFFER_SERVICE_SECRET=$(openssl rand -hex 32)"
+        echo "ATOLL_SERVICE_SECRET=$(openssl rand -hex 32)"
+        echo "COFFER_KEYS=1:$(openssl rand -base64 32)"
+        echo "COFFER_DIGEST_KEY=$(openssl rand -base64 32)"
+    } >> local/secrets.env
+fi
 set -a
 . ./local/secrets.env
 [ -e local/app.env ] && . ./local/app.env
 set +a
 SIGNING_KEY=$(cat local/signing-key.pem)
 export SIGNING_KEY
+# ward keeps the SHA-256 of each service's secret only.
+COFFER_SECRET_HASH=$(printf %s "$COFFER_SERVICE_SECRET" | openssl dgst -sha256 -r | cut -d' ' -f1)
+ATOLL_SECRET_HASH=$(printf %s "$ATOLL_SERVICE_SECRET" | openssl dgst -sha256 -r | cut -d' ' -f1)
+export COFFER_SECRET_HASH ATOLL_SECRET_HASH
+
+# The platform's own certificate authority, for local runs only, and a
+# certificate for each service, spiffe://luminyra.internal/<service>, that
+# serves and calls with mutual TLS; check is that of check.sh and of this
+# script's calls to ward's admin API. Each also names the service, localhost
+# and 127.0.0.1. The keys are readable by the containers' user.
+certs=local/certs
+mkdir -p "$certs"
+if [ ! -e "$certs/ca.pem" ]; then
+    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$certs/ca.key" 2>/dev/null
+    printf '%s\n' '[req]' 'distinguished_name = dn' 'x509_extensions = ext' 'prompt = no' \
+        '[dn]' 'CN = Luminyra local platform' \
+        '[ext]' 'basicConstraints = critical,CA:TRUE' 'keyUsage = critical,keyCertSign,cRLSign' \
+        'subjectKeyIdentifier = hash' > "$certs/ca.cnf"
+    openssl req -x509 -new -key "$certs/ca.key" -config "$certs/ca.cnf" -days 3650 -out "$certs/ca.pem"
+    rm "$certs/ca.cnf"
+    echo "made the platform's certificate authority, local/certs/ca.pem"
+fi
+for name in ward bell weir till coffer atoll quay check; do
+    [ -e "$certs/$name.pem" ] && continue
+    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$certs/$name.key" 2>/dev/null
+    chmod 644 "$certs/$name.key"
+    printf '%s\n' '[req]' 'distinguished_name = dn' 'prompt = no' '[dn]' "CN = $name" \
+        '[ext]' 'basicConstraints = critical,CA:FALSE' 'keyUsage = critical,digitalSignature' \
+        'extendedKeyUsage = serverAuth,clientAuth' \
+        "subjectAltName = URI:spiffe://luminyra.internal/$name,DNS:$name,DNS:localhost,IP:127.0.0.1" > "$certs/$name.cnf"
+    openssl req -new -key "$certs/$name.key" -config "$certs/$name.cnf" -out "$certs/$name.csr"
+    openssl x509 -req -in "$certs/$name.csr" -CA "$certs/ca.pem" -CAkey "$certs/ca.key" -CAcreateserial \
+        -days 365 -extfile "$certs/$name.cnf" -extensions ext -out "$certs/$name.pem" 2>/dev/null
+    rm "$certs/$name.csr" "$certs/$name.cnf"
+    echo "issued local/certs/$name.pem"
+done
+# mtls is curl with check's certificate.
+mtls() { curl --cacert "$certs/ca.pem" --cert "$certs/check.pem" --key "$certs/check.key" "$@"; }
 
 # render writes local/<file> from config/<file>, with each @NAME@ replaced
 # by the variable NAME.
@@ -67,10 +114,11 @@ render() {
     mv "local/$1.tmp" "local/$1"
 }
 
-# wait_for polls a URL until it answers, for at most two minutes.
+# wait_for polls a URL until it answers, for at most two minutes; an https
+# one with check's certificate.
 wait_for() {
     i=0
-    until curl -sf -o /dev/null "$1"; do
+    until mtls -sf -o /dev/null "$1"; do
         i=$((i + 1))
         if [ "$i" -gt 120 ]; then
             echo "$1 did not answer" >&2
@@ -82,14 +130,14 @@ wait_for() {
 
 render ward.toml
 docker compose up -d --build ward
-wait_for http://127.0.0.1:18080/.well-known/jwks.json
+wait_for https://127.0.0.1:18080/.well-known/jwks.json
 
 if [ ! -e local/app.env ]; then
     admin="Authorization: Bearer $ADMIN_TOKEN"
-    APP_ID=$(curl -sf -H "$admin" -H 'Content-Type: application/json' -d '{"name":"Demo"}' \
-        http://127.0.0.1:18080/v1/apps | sed -n 's/.*"appId":"\([^"]*\)".*/\1/p')
-    SECRET_KEY=$(curl -sf -H "$admin" -H 'Content-Type: application/json' -d '{}' \
-        "http://127.0.0.1:18080/v1/apps/$APP_ID/secretKeys" | sed -n 's/.*"secret":"\([^"]*\)".*/\1/p')
+    APP_ID=$(mtls -sf -H "$admin" -H 'Content-Type: application/json' -d '{"name":"Demo"}' \
+        https://127.0.0.1:18080/v1/apps | sed -n 's/.*"appId":"\([^"]*\)".*/\1/p')
+    SECRET_KEY=$(mtls -sf -H "$admin" -H 'Content-Type: application/json' -d '{}' \
+        "https://127.0.0.1:18080/v1/apps/$APP_ID/secretKeys" | sed -n 's/.*"secret":"\([^"]*\)".*/\1/p')
     if [ -z "$APP_ID" ] || [ -z "$SECRET_KEY" ]; then
         echo "could not create the Demo app in ward" >&2
         exit 1
@@ -100,7 +148,7 @@ if [ ! -e local/app.env ]; then
 fi
 
 # A volume made before a service was added has no database for it.
-for db in ward bell lark weir till; do
+for db in ward bell lark weir till coffer atoll; do
     if ! docker compose exec -T postgres psql -U luminyra -d postgres -tAc \
         "SELECT 1 FROM pg_database WHERE datname = '$db'" | grep -q 1; then
         docker compose exec -T postgres psql -U luminyra -d postgres -qc "CREATE DATABASE $db"
@@ -156,7 +204,7 @@ fi
 export STRIPE_BASE_URL STRIPE_KEY STRIPE_WEBHOOK_SECRET PRICE_PRO PRICE_TEAM
 printf 'STRIPE_MODE=%s\nPRICE_PRO=%s\nPRICE_TEAM=%s\n' "$STRIPE_MODE" "$PRICE_PRO" "$PRICE_TEAM" > local/stripe.env
 
-for f in bell.toml lark.toml pier.toml weir.toml till.toml stripe-fake.env quay.toml; do
+for f in bell.toml lark.toml pier.toml weir.toml till.toml coffer.toml atoll.toml stripe-fake.env quay.toml; do
     render "$f"
 done
 # shellcheck disable=SC2086 # profiles is empty or one flag and its value
@@ -172,6 +220,7 @@ The platform is up:
   http://models.localhost:8080  weir
   http://pay.localhost:8080     till, for ward's users (Stripe: $STRIPE_MODE)
   http://127.0.0.1:12111        the fake Stripe's pages, such as till's Checkout URLs
+  https://127.0.0.1:18083       coffer, with local/certs/check.pem
   http://127.0.0.1:8500         Consul, where the services register
   http://127.0.0.1:16686        Jaeger, the traces
   http://127.0.0.1:8889/metrics the metrics of every service

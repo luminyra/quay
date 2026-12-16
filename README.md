@@ -195,7 +195,7 @@ Each provider has a `name` and exactly one of `jwt`, `ward`, `api_key`, `hmac` a
 | Provider | Keys |
 | --- | --- |
 | `jwt` | `issuer`, `audience` (list), and one of `jwks_url`, `oidc = true` (discover from the issuer) or `public_keys = [{kid, file}]`; `types` (accepted `typ` headers, such as `[at+jwt]`; empty accepts any), `algorithms` (`RS256`, `ES256`, `EdDSA`), `leeway`, `jwks = {ttl, min_refresh, max_stale, allow_http}` |
-| `ward` | `issuer` (ward's `issuer` setting), `apps` (the app IDs whose users may call), `jwks_url` (default `<issuer>/.well-known/jwks.json`), `algorithms`, `leeway`, `jwks` |
+| `ward` | `issuer` (ward's `issuer` setting), `apps` (the app IDs whose users may call), `jwks_url` (default `<issuer>/.well-known/jwks.json`), `algorithms`, `leeway`, `jwks`, `jwks_tls = {ca_file, cert_file, key_file}` (fetch the keys from a ward that serves its platform's services over mutual TLS: the https URL's host is the name its certificate must hold; reloaded from the files) |
 | `api_key` | `prefix`, `header` (`X-API-Key`), `bearer` (also accept as a bearer token), and either `keys = [{id, sha256, subject, tenant, scopes, expires_at}]` or a `store` that issues them, see [API keys from a service](#api-keys-from-a-service); `cache_ttl` (`1m`) |
 | `hmac` | `keys = [{id, secret or secret_file, subject, tenant, scopes}]`, `headers` (additional signed headers), `skew`, `max_body`, `allow_replay` |
 | `mtls` | `allow` (identities such as `dns:*.internal` or `spiffe://prod/ns/*/sa/orders`), `scopes` (map from an `allow` entry to scopes); needs a listener with `client_ca_file` |

@@ -5,12 +5,14 @@ secret_key = "@SECRET_KEY@"
 
 [auth]
 issuer = "http://auth.localhost:8080"
-jwks_url = "http://ward:8080/.well-known/jwks.json"
+# lark has no [identity] yet, so it cannot reach ward, which serves mutual
+# TLS only: it fetches the keys and calls ward through quay, which answers
+# to auth.localhost inside the network too.
 jwks = { allow_http = true }
 gateway_secrets = ["@IDENTITY@"]
 
 [ward]
-address = "disc:///ward"
+address = "auth.localhost:8080"
 insecure = true
 
 [database]

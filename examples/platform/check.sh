@@ -10,7 +10,11 @@
 #      mode, it takes a top-up paid with a test card; bell turns till's
 #      events into receipts in the customer's inbox;
 #   5. a stopping service leaves Consul before it goes, and comes back;
-#   6. while ward is down, bell's breaker for it opens, and closes after.
+#   6. while ward is down, bell's breaker for it opens, and closes after;
+#   7. the services call each other with mutual TLS and service tokens:
+#      a caller without a certificate is refused, ward issues service
+#      tokens, lets only coffer and atoll call its delegation API, and
+#      coffer reaches ward through disc:///ward-http.
 set -eu
 
 cd "$(dirname "$0")"
@@ -19,6 +23,10 @@ set -a
 . ./local/app.env
 . ./local/stripe.env
 set +a
+
+certs=local/certs
+# mtls is curl with check.sh's certificate, spiffe://luminyra.internal/check.
+mtls() { curl --cacert "$certs/ca.pem" --cert "$certs/check.pem" --key "$certs/check.key" "$@"; }
 
 fail() {
     echo "FAIL: $*" >&2
@@ -45,7 +53,7 @@ registered() { [ "$(passing "$1")" -ge 1 ]; }
 withdrawn() { [ "$(passing "$1")" -eq 0 ]; }
 
 echo "1. Consul"
-for s in ward bell lark pier weir till; do
+for s in ward ward-http bell lark pier weir till coffer atoll; do
     eventually registered "$s" || fail "$s is not registered in Consul"
     echo "   $s: $(passing "$s") instance(s) passing"
 done
@@ -70,7 +78,7 @@ echo "   ward-grpc, lark-grpc, till-grpc, pier-ws and weir follow Consul"
 
 echo "3. bell -> ward"
 user="check-$(date +%s)"
-curl -sf http://127.0.0.1:18081/v1/notifications -H "Authorization: Bearer $BELL_KEY" -H 'Content-Type: application/json' -d '{
+mtls -sf https://127.0.0.1:18081/v1/notifications -H "Authorization: Bearer $BELL_KEY" -H 'Content-Type: application/json' -d '{
   "recipient": {"userId": "'"$user"'"},
   "template": "order.shipped",
   "data": {"order": "A-1"},
@@ -89,9 +97,9 @@ echo "4. till -> Stripe ($STRIPE_MODE)"
 # body to post.
 till() {
     if [ $# -gt 1 ]; then
-        curl -sf "http://127.0.0.1:18082$1" -H "Authorization: Bearer $TILL_KEY" -H 'Content-Type: application/json' -d "$2"
+        mtls -sf "https://127.0.0.1:18082$1" -H "Authorization: Bearer $TILL_KEY" -H 'Content-Type: application/json' -d "$2"
     else
-        curl -sf "http://127.0.0.1:18082$1" -H "Authorization: Bearer $TILL_KEY"
+        mtls -sf "https://127.0.0.1:18082$1" -H "Authorization: Bearer $TILL_KEY"
     fi
 }
 # field prints the string field $1 of the JSON on stdin, the first one.
@@ -99,8 +107,8 @@ field() { sed -n 's/.*"'"$1"'":"\([^"]*\)".*/\1/p' | head -n 1; }
 # The customer is a user of ward's with a verified address, so that bell
 # finds where to send till's receipts.
 email="check-$(date +%s)-$$@example.test"
-customer=$(curl -sf -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
-    -d '{"email":"'"$email"'","emailVerified":true}' "http://127.0.0.1:18080/v1/apps/$APP_ID/users" | field userId)
+customer=$(mtls -sf -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+    -d '{"email":"'"$email"'","emailVerified":true}' "https://127.0.0.1:18080/v1/apps/$APP_ID/users" | field userId)
 [ -n "$customer" ] || fail "ward did not create the customer"
 topup() {
     till /v1/payments '{"customerId":"'"$customer"'","purpose":"PURPOSE_TOP_UP","amount":'"$1"',"currency":"USD","idempotencyKey":"'"$customer-$2"'"'"$3"'}'
@@ -126,7 +134,7 @@ eventually paid "$id" || fail "till's top-up $id did not succeed"
 # bell turns till's payment.succeeded into a receipt: in the customer's
 # inbox, and mailed to their address in Mailpit.
 receipt() {
-    curl -sf http://127.0.0.1:18081/v1/inbox -H "Authorization: Bearer $BELL_KEY" -H "Bell-User-Id: $customer" | grep -q '20\.00'
+    mtls -sf https://127.0.0.1:18081/v1/inbox -H "Authorization: Bearer $BELL_KEY" -H "Bell-User-Id: $customer" | grep -q '20\.00'
 }
 mailed() { curl -sf "http://127.0.0.1:8025/api/v1/search?query=to:$email" | grep -q '"messages_count":[1-9]'; }
 eventually receipt || fail "bell did not put till's receipt for $id in the customer's inbox"
@@ -174,14 +182,14 @@ echo "6. ward down"
 # send posts a notification to bell and prints its ID. bell plans it with a
 # call to ward.
 send() {
-    curl -sf http://127.0.0.1:18081/v1/notifications -H "Authorization: Bearer $BELL_KEY" -H 'Content-Type: application/json' -d '{
+    mtls -sf https://127.0.0.1:18081/v1/notifications -H "Authorization: Bearer $BELL_KEY" -H 'Content-Type: application/json' -d '{
       "recipient": {"userId": "'"$1"'"}, "template": "order.shipped", "data": {"order": "A-1"}, "idempotencyKey": "'"$1"'"
     }' | sed -n 's/.*"id":"\([^"]*\)".*/\1/p'
 }
 # planned reports whether bell has planned notification $1, past ACCEPTED.
 planned() {
-    curl -sf "http://127.0.0.1:18081/v1/notifications/$1" -H "Authorization: Bearer $BELL_KEY" | grep -q '"state":"NOTIFICATION_STATE_' &&
-        ! curl -sf "http://127.0.0.1:18081/v1/notifications/$1" -H "Authorization: Bearer $BELL_KEY" | grep -q '"state":"NOTIFICATION_STATE_ACCEPTED"'
+    mtls -sf "https://127.0.0.1:18081/v1/notifications/$1" -H "Authorization: Bearer $BELL_KEY" | grep -q '"state":"NOTIFICATION_STATE_' &&
+        ! mtls -sf "https://127.0.0.1:18081/v1/notifications/$1" -H "Authorization: Bearer $BELL_KEY" | grep -q '"state":"NOTIFICATION_STATE_ACCEPTED"'
 }
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker compose stop ward > /dev/null 2>&1
@@ -201,5 +209,51 @@ id=$(send "up-$$")
 [ -n "$id" ] || fail "bell did not take a notification"
 eventually planned "$id" || fail "bell did not plan a notification after ward came back"
 echo "   ward is back in Consul, and bell's breaker let its calls through again"
+
+echo "7. service identity"
+code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/readyz)
+[ "$code" = 400 ] || fail "ward answered $code to plain HTTP, not 400"
+curl -s -o /dev/null --cacert "$certs/ca.pem" https://127.0.0.1:18080/readyz &&
+    fail "ward served a caller without a certificate"
+mtls -sf -o /dev/null https://127.0.0.1:18080/readyz || fail "ward refused check's certificate"
+echo "   ward serves mutual TLS only: plain HTTP and callers without a certificate are refused"
+# token prints the service token that ward issues to $1 with secret $2.
+token() {
+    mtls -s -u "$1:$2" https://127.0.0.1:18080/oauth2/token -d grant_type=client_credentials -d audience=ward | field access_token
+}
+# claims prints the claims of the JWT $1.
+claims() {
+    payload=$(echo "$1" | cut -d. -f2 | tr '_-' '/+')
+    while [ $((${#payload} % 4)) -ne 0 ]; do payload="$payload="; done
+    echo "$payload" | openssl base64 -d -A
+}
+service_token=$(token coffer "$COFFER_SERVICE_SECRET")
+[ -n "$service_token" ] || fail "ward issued coffer no service token"
+claims "$service_token" | grep -q '"sub":"spiffe://luminyra.internal/coffer"' ||
+    fail "coffer's service token does not name it: $(claims "$service_token")"
+[ -z "$(token coffer wrong-secret)" ] || fail "ward issued a service token for a wrong secret"
+echo "   ward issues coffer a service token for spiffe://luminyra.internal/coffer, and none for a wrong secret"
+code=$(mtls -s -o /dev/null -w '%{http_code}' https://127.0.0.1:18080/v1/authz/identity -H 'Authorization: Bearer not-a-token')
+[ "$code" = 403 ] || fail "ward's delegation API answered $code to check, not 403"
+code=$(curl -s -o /dev/null -w '%{http_code}' --cacert "$certs/ca.pem" --cert "$certs/coffer.pem" --key "$certs/coffer.key" \
+    -H "Service-Authorization: Bearer $service_token" -H 'Authorization: Bearer not-a-token' https://127.0.0.1:18080/v1/authz/identity)
+[ "$code" = 401 ] || fail "ward's delegation API answered $code to coffer with a bad user token, not 401"
+code=$(curl -s -o /dev/null -w '%{http_code}' --cacert "$certs/ca.pem" --cert "$certs/atoll.pem" --key "$certs/atoll.key" \
+    -H "Service-Authorization: Bearer $service_token" https://127.0.0.1:18080/v1/authz/identity)
+[ "$code" = 401 ] || fail "ward took atoll's certificate with coffer's token: $code, not 401"
+echo "   ward's delegation API refuses check (403), takes coffer and checks its user next (401), and refuses a certificate and token of two services"
+# coffer asks ward who the bearer is, through disc:///ward-http with its
+# certificate and token: ward's answer, no such user, makes coffer refuse
+# (403); had coffer not reached ward, it would answer 503.
+code=$(mtls -s -o /dev/null -w '%{http_code}' https://127.0.0.1:18083/v1/credentials -H 'Authorization: Bearer not-a-token' \
+    -H 'Idempotency-Key: check' -H 'Content-Type: application/json' -d '{}')
+[ "$code" = 403 ] || fail "coffer answered $code for a token ward does not know, not 403"
+cofferward() {
+    since=$(date -u -v-10M +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '10 minutes ago' +%Y-%m-%dT%H:%M:%SZ)
+    curl -sf "http://127.0.0.1:16686/api/v3/traces?query.service_name=coffer&query.start_time_min=$since&query.start_time_max=$(date -u +%Y-%m-%dT%H:%M:%SZ)&query.search_depth=200" |
+        grep -q '"stringValue":"ward"'
+}
+eventually cofferward || fail "no trace of coffer's has a span of ward's"
+echo "   coffer asked ward over disc:///ward-http with mutual TLS, in one trace across both"
 
 echo "OK"

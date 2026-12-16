@@ -278,6 +278,11 @@ type Ward struct {
 	Algorithms []string        `toml:"algorithms"`
 	Leeway     time.Duration   `toml:"leeway"`
 	JWKS       seal.JWKSConfig `toml:"jwks"`
+	// JWKSTLS fetches the keys with private authorities or a client
+	// certificate, such as from a ward that serves only its platform's
+	// services over mutual TLS. The host of the key set's URL is the name
+	// the server's certificate must hold. It reloads from its files.
+	JWKSTLS *UpstreamTLS `toml:"jwks_tls"`
 }
 
 // WardJWKSPath is where ward publishes the keys of its access tokens.

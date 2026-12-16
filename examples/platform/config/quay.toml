@@ -2,6 +2,11 @@
 # values. The gRPC services, pier's WebSocket and weir come from Consul,
 # where each registers itself while it is ready; the HTTP/JSON listeners of
 # ward, lark and till, which Consul does not know, by their Compose names.
+# quay calls ward, till and weir with mutual TLS, presenting the certificate
+# spiffe://luminyra.internal/quay that up.sh issued, and fetches ward's keys
+# with it too. Inside the network quay also answers to auth.localhost and
+# pay.localhost, for lark and pier, which reach ward through it, and for
+# Stripe's events to till.
 #
 #   auth.localhost:8080    ward
 #   api.localhost:8080     lark
@@ -38,17 +43,21 @@ secret_file = "/run/secrets/quay-identity"
 name = "ward"
 ward.issuer = "http://auth.localhost:8080"
 ward.apps = ["@APP_ID@"]
-ward.jwks_url = "http://ward:8080/.well-known/jwks.json"
-ward.jwks = { allow_http = true }
+ward.jwks_url = "https://ward:8080/.well-known/jwks.json"
+ward.jwks_tls = { ca_file = "/run/certs/ca.pem", cert_file = "/run/certs/cert.pem", key_file = "/run/certs/key.pem" }
 
 [[clusters]]
 name = "ward-http"
 endpoints = [{ address = "ward:8080" }]
+server_name = "ward"
+upstream_tls = { ca_file = "/run/certs/ca.pem", cert_file = "/run/certs/cert.pem", key_file = "/run/certs/key.pem" }
 
 [[clusters]]
 name = "ward-grpc"
-protocol = "h2c"
+protocol = "h2"
 discovery = { discoverer = "consul", service = "ward" }
+server_name = "ward"
+upstream_tls = { ca_file = "/run/certs/ca.pem", cert_file = "/run/certs/cert.pem", key_file = "/run/certs/key.pem" }
 
 [[clusters]]
 name = "lark-http"
@@ -62,11 +71,15 @@ discovery = { discoverer = "consul", service = "lark" }
 [[clusters]]
 name = "till-http"
 endpoints = [{ address = "till:8080" }]
+server_name = "till"
+upstream_tls = { ca_file = "/run/certs/ca.pem", cert_file = "/run/certs/cert.pem", key_file = "/run/certs/key.pem" }
 
 [[clusters]]
 name = "till-grpc"
-protocol = "h2c"
+protocol = "h2"
 discovery = { discoverer = "consul", service = "till" }
+server_name = "till"
+upstream_tls = { ca_file = "/run/certs/ca.pem", cert_file = "/run/certs/cert.pem", key_file = "/run/certs/key.pem" }
 
 [[clusters]]
 name = "pier-ws"
@@ -79,6 +92,8 @@ endpoints = [{ address = "pier:7000" }]
 [[clusters]]
 name = "weir"
 discovery = { discoverer = "consul", service = "weir" }
+server_name = "weir"
+upstream_tls = { ca_file = "/run/certs/ca.pem", cert_file = "/run/certs/cert.pem", key_file = "/run/certs/key.pem" }
 
 [[routes]]
 name = "ward"
@@ -109,8 +124,15 @@ cluster = "lark-grpc"
 stream_timeout = "1h"
 plugins.auth.providers = ["ward"]
 
-# Stripe's events reach till inside the network, from the fake or from
-# stripe listen, so /stripe/webhook has no route.
+# Stripe's events, from the fake or from stripe listen inside the network;
+# till checks their signatures. quay answers to pay.localhost there too.
+[[routes]]
+name = "till-webhook"
+match = { hosts = ["pay.localhost"], path = "/stripe/webhook" }
+cluster = "till-http"
+timeout = "30s"
+plugins.auth.public = true
+
 [[routes]]
 name = "till"
 match = { hosts = ["pay.localhost"], prefix = "/v1" }

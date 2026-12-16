@@ -1,6 +1,8 @@
 # The Luminyra platform on one machine: quay in front of ward, lark, pier,
-# bell, weir and till, each registered in Consul while it is ready, with
-# traces in Jaeger. till pays through a fake Stripe, or Stripe's test mode
+# bell, weir and till, with coffer and atoll beside ward, each registered in
+# Consul while it is ready, with traces in Jaeger. ward, bell, weir, till,
+# coffer, atoll and quay call each other with mutual TLS, with certificates
+# that up.sh issues from an authority of its own. till pays through a fake Stripe, or Stripe's test mode
 # with STRIPE_SECRET_KEY. up.sh writes the configurations under local/ and starts it; see
 # README.md. The images build from the Luminyra workspace root, so that they
 # use the libraries that go.work lists.
@@ -79,8 +81,11 @@ services:
     command: ["-config", "/etc/ward/ward.toml"]
     volumes:
       - ./local/ward.toml:/etc/ward/ward.toml:ro
+      - ./local/certs/ca.pem:/run/certs/ca.pem:ro
+      - ./local/certs/ward.pem:/run/certs/cert.pem:ro
+      - ./local/certs/ward.key:/run/certs/key.pem:ro
     ports:
-      - "127.0.0.1:18080:8080" # the admin API, for up.sh
+      - "127.0.0.1:18080:8080" # the admin API, for up.sh, with mutual TLS
     depends_on: &infra
       consul: { condition: service_healthy }
       postgres: { condition: service_healthy }
@@ -91,6 +96,9 @@ services:
     build: { <<: *build, dockerfile: bell/Dockerfile }
     volumes:
       - ./local/bell.toml:/etc/bell/bell.toml:ro
+      - ./local/certs/ca.pem:/run/certs/ca.pem:ro
+      - ./local/certs/bell.pem:/run/certs/cert.pem:ro
+      - ./local/certs/bell.key:/run/certs/key.pem:ro
       - ./config/templates:/etc/bell/templates:ro
     ports:
       - "127.0.0.1:18081:8080" # the backend API, for check.sh
@@ -112,21 +120,49 @@ services:
     build: { <<: *build, dockerfile: weir/Dockerfile }
     volumes:
       - ./local/weir.toml:/etc/weir/weir.toml:ro
+      - ./local/certs/ca.pem:/run/certs/ca.pem:ro
+      - ./local/certs/weir.pem:/run/certs/cert.pem:ro
+      - ./local/certs/weir.key:/run/certs/key.pem:ro
     depends_on: *infra
 
   till:
     build: { <<: *build, dockerfile: till/Dockerfile, target: till }
     volumes:
       - ./local/till.toml:/etc/till/till.toml:ro
+      - ./local/certs/ca.pem:/run/certs/ca.pem:ro
+      - ./local/certs/till.pem:/run/certs/cert.pem:ro
+      - ./local/certs/till.key:/run/certs/key.pem:ro
     ports:
       - "127.0.0.1:18082:8080" # the backend API, for check.sh
     depends_on:
       <<: *infra
       stripe: { condition: service_started }
 
+  # The credential vault of delegations, which ward and atoll check with.
+  coffer:
+    build: { <<: *build, dockerfile: coffer/Dockerfile }
+    volumes:
+      - ./local/coffer.toml:/etc/coffer/coffer.toml:ro
+      - ./local/certs/ca.pem:/run/certs/ca.pem:ro
+      - ./local/certs/coffer.pem:/run/certs/cert.pem:ro
+      - ./local/certs/coffer.key:/run/certs/key.pem:ro
+    ports:
+      - "127.0.0.1:18083:8080" # the credential API, for check.sh, with mutual TLS
+    depends_on: *infra
+
+  # Leases sandboxes to delegated agents; no sandbox provider runs here.
+  atoll:
+    build: { <<: *build, dockerfile: atoll/Dockerfile }
+    volumes:
+      - ./local/atoll.toml:/etc/atoll/atoll.toml:ro
+      - ./local/certs/ca.pem:/run/certs/ca.pem:ro
+      - ./local/certs/atoll.pem:/run/certs/cert.pem:ro
+      - ./local/certs/atoll.key:/run/certs/key.pem:ro
+    depends_on: *infra
+
   # A fake of Stripe for till, never for production: its pages, such as the
   # Checkout URLs till hands out, are at http://127.0.0.1:12111. It posts
-  # Stripe's events to till's /stripe/webhook. up.sh points till at Stripe's
+  # Stripe's events to till's /stripe/webhook through quay. up.sh points till at Stripe's
   # test mode instead when STRIPE_SECRET_KEY is set; this one then idles.
   stripe:
     build: { <<: *build, dockerfile: till/Dockerfile, target: stripe-fake }
@@ -135,30 +171,39 @@ services:
       - "127.0.0.1:12111:12111"
 
   # Stripe's test mode only, with STRIPE_SECRET_KEY: forwards the account's
-  # events to till inside the network, so that till needs no public URL.
+  # events to till through quay inside the network, so that till needs no
+  # public URL.
   stripe-cli:
     image: stripe/stripe-cli:v1.56.4@sha256:b00156813544c55b305ce8d9abb071ecfac936262910fcb80d6208d312b387a0
     profiles: [stripe]
     command:
       - listen
       - --forward-to
-      - till:8080/stripe/webhook
+      - http://pay.localhost:8080/stripe/webhook
       - --events
       - payment_intent.succeeded,payment_intent.payment_failed,payment_intent.canceled,payment_intent.requires_action,payment_intent.processing,checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,charge.refunded,charge.dispute.created,charge.dispute.closed,refund.created,refund.updated,refund.failed,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,invoice.paid,invoice.payment_failed,invoice.finalized,invoice.updated,invoice_payment.paid
     env_file:
       - path: ./local/stripe-cli.env # STRIPE_API_KEY
         required: false
-    depends_on: [till]
+    depends_on: [till, quay]
 
   quay:
     build: { <<: *build, dockerfile: quay/Dockerfile }
     volumes:
       - ./local/quay.toml:/etc/quay/quay.toml:ro
       - ./local/identity:/run/secrets/quay-identity:ro
+      - ./local/certs/ca.pem:/run/certs/ca.pem:ro
+      - ./local/certs/quay.pem:/run/certs/cert.pem:ro
+      - ./local/certs/quay.key:/run/certs/key.pem:ro
     ports:
       - "127.0.0.1:8080:8080" # the public entry
       - "127.0.0.1:7000:7000" # pier's raw TCP
       - "127.0.0.1:9901:9901" # quay's status and metrics
+    # The public names, inside the network too: lark and pier reach ward
+    # through quay, and Stripe's events reach till through it.
+    networks:
+      default:
+        aliases: [auth.localhost, pay.localhost]
     depends_on: *infra
 
 secrets:

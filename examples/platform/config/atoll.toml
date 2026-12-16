@@ -1,0 +1,43 @@
+# atoll, which leases sandboxes to delegated agents. up.sh fills the @...@
+# values. No sandbox provider runs here: atoll registers, checks its
+# callers with ward and serves its API, and its leases fail to start.
+addr = ":8080"
+ward_origin = "disc:///ward-http"
+backend_id = "local"
+provider = "opensandbox"
+origin = "https://opensandbox.invalid"
+provider_key = "unused"
+template = "default"
+image = "debian:trixie-slim"
+
+[database]
+url = "postgres://luminyra@postgres:5432/atoll?sslmode=disable"
+password = "@POSTGRES_PASSWORD@"
+
+[internal]
+addr = ":9100"
+
+[telemetry]
+otlp_endpoint = "otel-collector:4317"
+otlp_insecure = true
+
+[discovery]
+enabled = true
+address = "atoll:8080"
+consul = { addr = "http://consul:8500" }
+
+[identity]
+enabled = true
+cert_file = "/run/certs/cert.pem"
+key_file = "/run/certs/key.pem"
+ca_file = "/run/certs/ca.pem"
+
+[identity.tokens]
+# The issuer of the local platform is an http URL; its keys come over
+# https all the same.
+issuer = "http://auth.localhost:8080"
+allow_http = true
+token_url = "https://ward:8080/oauth2/token"
+jwks_url = "https://ward:8080/.well-known/jwks.json"
+service = "ward"
+client_secret = "@ATOLL_SERVICE_SECRET@"

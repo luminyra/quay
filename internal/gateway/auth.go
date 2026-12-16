@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"reflect"
 	"slices"
@@ -90,21 +91,31 @@ func (g *Gateway) buildProvider(p config.Provider, old, s *state) (*provider, er
 	} else {
 		nonces = nil
 	}
+	var keysClient *http.Client
+	var err error
+	if p.Ward != nil && p.Ward.JWKSTLS != nil {
+		if keysClient, err = g.keysClient(*p.Ward, old, s); err != nil {
+			return nil, err
+		}
+	}
 	if prev := old.providers[p.Name]; prev != nil && reflect.DeepEqual(prev.cfg, p) && !readsFiles(p) {
 		return prev, nil
 	}
 	built := &provider{cfg: p, header: "Authorization"}
-	var err error
 	switch p.Kind() {
 	case "jwt":
 		built.bearer = true
 		built.auth, err = buildJWT(*p.JWT)
 	case "ward":
 		w := p.Ward
+		jwks := w.JWKS
+		if keysClient != nil {
+			jwks.Client = keysClient
+		}
 		built.bearer = true
 		built.auth, err = seal.NewVerifier(seal.VerifierConfig{
 			Issuer: w.Issuer, Audience: w.Apps, Algorithms: w.Algorithms, Leeway: w.Leeway,
-			Types: []string{seal.AccessTokenType}, Keys: seal.JWKS(w.KeysURL(), w.JWKS),
+			Types: []string{seal.AccessTokenType}, Keys: seal.JWKS(w.KeysURL(), jwks),
 		})
 	case "api_key":
 		a := p.APIKey
@@ -144,6 +155,31 @@ func (g *Gateway) buildProvider(p config.Provider, old, s *state) (*provider, er
 		return nil, err
 	}
 	return built, nil
+}
+
+// keysClient returns the client that fetches a ward provider's keys with
+// its jwks_tls, whose certificates the gateway runs and reloads like those
+// of its clusters.
+func (g *Gateway) keysClient(w config.Ward, old, s *state) (*http.Client, error) {
+	u, err := url.Parse(w.KeysURL())
+	if err != nil {
+		return nil, err
+	}
+	t := *w.JWKSTLS
+	name := "jwks@" + fingerprint(t, u.Hostname())
+	built := s.upstream[name]
+	if built == nil {
+		built = old.upstream[name]
+	}
+	if built == nil {
+		if built, err = g.buildUpstreamTLS(t, u.Hostname()); err != nil {
+			return nil, fmt.Errorf("jwks_tls: %w", err)
+		}
+	}
+	s.upstream[name] = built
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = built.config
+	return &http.Client{Transport: transport}, nil
 }
 
 func readsFiles(p config.Provider) bool {

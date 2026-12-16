@@ -15,10 +15,8 @@ key = "@WEIR_KEY@"
 [ward]
 issuer = "http://auth.localhost:8080"
 apps = ["@APP_ID@"]
-jwks_url = "http://ward:8080/.well-known/jwks.json"
-jwks = { allow_http = true }
+jwks_url = "https://ward:8080/.well-known/jwks.json"
 address = "disc:///ward"
-insecure = true
 secret_keys = { "@APP_ID@" = "@SECRET_KEY@" }
 
 [telemetry]
@@ -29,3 +27,11 @@ otlp_insecure = true
 enabled = true
 address = "weir:8080"
 consul = { addr = "http://consul:8500" }
+
+# weir's certificate, spiffe://luminyra.internal/weir: mutual TLS with
+# the other services of the platform.
+[identity]
+enabled = true
+cert_file = "/run/certs/cert.pem"
+key_file = "/run/certs/key.pem"
+ca_file = "/run/certs/ca.pem"

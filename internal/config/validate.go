@@ -340,6 +340,17 @@ func validateWard(p *problems, f string, w *Ward) {
 	validateAlgorithms(p, f, w.Algorithms)
 	p.nonNegative(f+".leeway", w.Leeway)
 	p.check(f+".jwks", w.JWKS.Validate())
+	if t := w.JWKSTLS; t != nil {
+		if u, err := url.Parse(w.KeysURL()); err == nil && u.Scheme != "https" {
+			p.add(f+".jwks_tls", "needs an https key set URL")
+		}
+		if (t.CertFile == "") != (t.KeyFile == "") {
+			p.add(f+".jwks_tls", "needs cert_file and key_file together")
+		}
+		if t.CAFile == "" && t.CertFile == "" {
+			p.add(f+".jwks_tls", "needs ca_file or cert_file")
+		}
+	}
 }
 
 func validateAlgorithms(p *problems, f string, algorithms []string) {

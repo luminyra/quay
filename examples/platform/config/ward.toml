@@ -1,6 +1,8 @@
 # ward, the identity service. up.sh fills the @...@ values.
 issuer = "http://auth.localhost:8080"
 admin_token = "@ADMIN_TOKEN@"
+# coffer's instances, found in Consul: the delegation API, /v1/authz/, is on.
+coffer_origin = "disc:///coffer"
 
 [database]
 url = "postgres://luminyra@postgres:5432/ward?sslmode=disable"
@@ -10,6 +12,8 @@ password = "@POSTGRES_PASSWORD@"
 addr = ":8080"
 # quay, whose X-Forwarded-For ward believes.
 trusted_proxies = ["172.16.0.0/12", "192.168.0.0/16", "10.0.0.0/8"]
+# Registered as ward-http, which coffer and atoll dial as disc:///ward-http.
+announce = "ward:8080"
 
 [grpc]
 addr = ":9090"
@@ -39,3 +43,34 @@ otlp_insecure = true
 enabled = true
 address = "ward:9090"
 consul = { addr = "http://consul:8500" }
+
+# ward's certificate, spiffe://luminyra.internal/ward, which up.sh issued
+# from the platform's own authority. Both listeners serve mutual TLS: every
+# caller presents a certificate of the same authority, and only coffer and
+# atoll may call /v1/authz/. Service tokens, which ward verifies with its
+# own keys, name the calling service too.
+[identity]
+enabled = true
+cert_file = "/run/certs/cert.pem"
+key_file = "/run/certs/key.pem"
+ca_file = "/run/certs/ca.pem"
+
+[identity.tokens]
+# The issuer of the local platform is an http URL; its keys come over
+# https all the same.
+issuer = "http://auth.localhost:8080"
+allow_http = true
+jwks_url = "https://127.0.0.1:8080/.well-known/jwks.json"
+service = "ward"
+
+# The services that trade their name and secret for service tokens at
+# /oauth2/token; ward keeps the secrets' SHA-256 only.
+[[services.accounts]]
+name = "coffer"
+secret_hash = "@COFFER_SECRET_HASH@"
+audiences = ["ward"]
+
+[[services.accounts]]
+name = "atoll"
+secret_hash = "@ATOLL_SECRET_HASH@"
+audiences = ["ward"]

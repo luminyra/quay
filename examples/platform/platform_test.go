@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/luminyra/mint"
 	"github.com/luminyra/quay/internal/app"
 	"github.com/luminyra/quay/internal/config"
 	"github.com/luminyra/quay/internal/gateway"
@@ -25,10 +27,11 @@ func TestConfig(t *testing.T) {
 }
 
 // TestLocal loads the configuration that up.sh writes for compose.yaml,
-// whose gRPC clusters follow Consul.
+// whose gRPC clusters follow Consul and which calls the services with
+// mutual TLS.
 func TestLocal(t *testing.T) {
 	cfg := load(t, "config/quay.toml")
-	if len(cfg.Routes) != 8 || cfg.Discovery["consul"].Consul == nil {
+	if len(cfg.Routes) != 9 || cfg.Discovery["consul"].Consul == nil || cfg.Auth.Providers[0].Ward.JWKSTLS == nil {
 		t.Errorf("unexpected configuration: %+v", cfg)
 	}
 }
@@ -49,6 +52,9 @@ func load(t *testing.T, name string) config.Config {
 	if !strings.Contains(string(data), path) {
 		t.Fatalf("quay.toml does not read %s", path)
 	}
+	if strings.Contains(string(data), "/run/certs/") {
+		data = []byte(strings.ReplaceAll(string(data), "/run/certs/", certificates(t)+"/"))
+	}
 	file := filepath.Join(dir, "quay.toml")
 	if err := os.WriteFile(file, []byte(strings.ReplaceAll(string(data), path, secret)), 0o600); err != nil {
 		t.Fatal(err)
@@ -62,4 +68,25 @@ func load(t *testing.T, name string) config.Config {
 		t.Fatal(err)
 	}
 	return cfg
+}
+
+// certificates writes what up.sh issues to quay, ca.pem, cert.pem and
+// key.pem, and returns their directory.
+func certificates(t *testing.T) string {
+	t.Helper()
+	ca, err := mint.NewCA("platform")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair, err := ca.Issue(mint.Leaf{Hosts: []string{"quay", "spiffe://luminyra.internal/quay"}, TTL: 90 * 24 * time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for name, data := range map[string][]byte{"ca.pem": ca.PEM(), "cert.pem": pair.Cert, "key.pem": pair.Key} {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
 }

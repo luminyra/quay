@@ -6,7 +6,8 @@ ws = ":7001"
 [auth]
 issuer = "http://auth.localhost:8080"
 apps = ["@APP_ID@"]
-jwks_url = "http://ward:8080/.well-known/jwks.json"
+# pier has no [identity] here, as it would ask the clients of its listeners
+# for certificates too: it fetches the keys through quay, at the issuer.
 jwks = { allow_http = true }
 identity = { secret = "@IDENTITY@" }
 

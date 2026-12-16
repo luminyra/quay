@@ -22,8 +22,7 @@ stripe_price = "@PRICE_TEAM@"
 
 [auth]
 issuer = "http://auth.localhost:8080"
-jwks_url = "http://ward:8080/.well-known/jwks.json"
-jwks = { allow_http = true }
+jwks_url = "https://ward:8080/.well-known/jwks.json"
 gateway_secrets = ["@IDENTITY@"]
 
 [stripe]
@@ -63,3 +62,12 @@ otlp_insecure = true
 enabled = true
 address = "till:9090"
 consul = { addr = "http://consul:8500" }
+
+# till's certificate, spiffe://luminyra.internal/till: mutual TLS with
+# the other services of the platform. Stripe's events come through quay,
+# which presents its certificate.
+[identity]
+enabled = true
+cert_file = "/run/certs/cert.pem"
+key_file = "/run/certs/key.pem"
+ca_file = "/run/certs/ca.pem"
