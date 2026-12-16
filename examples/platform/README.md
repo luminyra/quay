@@ -1,6 +1,6 @@
 # quay in front of ward, lark and pier
 
-[`quay.yaml`](quay.yaml) is a reference configuration for one public entry to the Luminyra platform services:
+[`quay.toml`](quay.toml) is a reference configuration for one public entry to the Luminyra platform services:
 
 | Host | Service | Who checks the caller |
 | --- | --- | --- |
@@ -11,7 +11,38 @@
 
 `platform_test.go` loads the file as `quay check` does, so it stays valid as quay changes. Run `go test ./examples/platform` in the quay repository.
 
-## Running it
+## The whole platform on one machine
+
+[`compose.yaml`](compose.yaml) runs quay in front of ward, lark, pier, bell and weir, with Consul, PostgreSQL, NATS, Mailpit, an OpenTelemetry Collector and Jaeger. Each service registers its address in Consul while it is ready, through the `[discovery]` section of its configuration and [disc/consul](https://github.com/luminyra/disc); bell, lark and weir call ward at `disc:///ward`, and quay's gRPC, WebSocket and weir clusters follow Consul. Every call carries its trace to Jaeger. The images build from the Luminyra workspace root, so they run the local code of every library.
+
+```sh
+./up.sh      # secrets, a ward app named Demo, the configurations under local/, then everything
+./check.sh   # discovery, routing, one trace across bell and ward, withdrawal on stop
+```
+
+| Address | What |
+| --- | --- |
+| `http://auth.localhost:8080` | ward, through quay |
+| `http://api.localhost:8080` | lark, for the users of the Demo app |
+| `ws://ws.localhost:8080`, `localhost:7000` | pier, WebSocket and raw TCP |
+| `http://models.localhost:8080` | weir |
+| `http://127.0.0.1:8500` | Consul: the services and their checks |
+| `http://127.0.0.1:16686` | Jaeger: the traces |
+| `http://127.0.0.1:8889/metrics` | the metrics of every service, through the OpenTelemetry Collector |
+| `http://127.0.0.1:8025` | Mailpit: the mail |
+| `127.0.0.1:9901` | quay's `/status` and `/metrics` |
+
+[`config/`](config) holds the configurations, with `@NAME@` where `up.sh` puts the secrets it made (`local/secrets.env`) and the app it created (`local/app.env`). `docker compose down -v && rm -rf local` starts over.
+
+`check.sh` shows:
+
+1. ward, bell, lark, pier and weir each pass their Consul check;
+2. quay routes `auth.localhost` to ward and `api.localhost` to lark, and its `ward-grpc` cluster holds the `ward:9090` that Consul reports;
+3. a notification sent to bell is planned with a call to ward, and Jaeger has one trace with the spans of both;
+4. `docker compose stop bell` takes bell out of Consul before it stops, and `start` brings it back;
+5. while ward is stopped, bell's breaker for ward opens and its plans fail fast, and once ward is back in Consul bell plans notifications again; `resil_breaker_transitions_total` at `:8889` counts the changes.
+
+## Running it in your own network
 
 The names `ward`, `lark` and `pier` are those of the services in one Compose project or one Kubernetes namespace. Start each service from its own repository's deployment (`deploy/compose.yaml` in ward and lark, the README in pier), on a network that quay joins, then:
 
@@ -26,10 +57,10 @@ The names `ward`, `lark` and `pier` are those of the services in one Compose pro
 3. Check and run:
 
    ```sh
-   quay check -config quay.yaml
+   quay check -config quay.toml
    make image   # in the quay repository, inside the Luminyra workspace: quay:dev
    docker run --network <network> -p 8080:8080 -p 7000:7000 \
-     -v ./quay.yaml:/etc/quay/quay.yaml:ro -v ./quay-identity:/run/secrets/quay-identity:ro \
+     -v ./quay.toml:/etc/quay/quay.toml:ro -v ./quay-identity:/run/secrets/quay-identity:ro \
      quay:dev
    ```
 

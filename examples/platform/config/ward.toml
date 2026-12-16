@@ -1,0 +1,41 @@
+# ward, the identity service. up.sh fills the @...@ values.
+issuer = "http://auth.localhost:8080"
+admin_token = "@ADMIN_TOKEN@"
+
+[database]
+url = "postgres://luminyra@postgres:5432/ward?sslmode=disable"
+password = "@POSTGRES_PASSWORD@"
+
+[http]
+addr = ":8080"
+# quay, whose X-Forwarded-For ward believes.
+trusted_proxies = ["172.16.0.0/12", "192.168.0.0/16", "10.0.0.0/8"]
+
+[grpc]
+addr = ":9090"
+
+[tokens]
+signing_keys = '''
+@SIGNING_KEY@'''
+
+[factors]
+encryption_keys = "@ENCRYPTION_KEY@"
+
+[smtp]
+addr = "mailpit:1025"
+security = "none"
+from = "Ward <no-reply@example.test>"
+
+[nats]
+url = "nats://nats:4222"
+
+[telemetry]
+otlp_endpoint = "otel-collector:4317"
+otlp_insecure = true
+
+# Registered as ward at ward:9090 while ready; bell, lark and weir dial
+# disc:///ward, and quay's ward-grpc cluster follows it.
+[discovery]
+enabled = true
+address = "ward:9090"
+consul = { addr = "http://consul:8500" }

@@ -1,0 +1,32 @@
+# pier, the long-connection gateway. up.sh fills the @...@ values.
+[listen]
+tcp = ":7000"
+ws = ":7001"
+
+[auth]
+issuer = "http://auth.localhost:8080"
+apps = ["@APP_ID@"]
+jwks_url = "http://ward:8080/.well-known/jwks.json"
+jwks = { allow_http = true }
+identity = { secret = "@IDENTITY@" }
+
+[nats]
+url = "nats://nats:4222"
+
+# lark answers the chat commands, as its nats.subject says.
+[[services]]
+id = 1
+name = "chat"
+
+[admin]
+address = ":9901"
+
+[telemetry]
+otlp_endpoint = "otel-collector:4317"
+otlp_insecure = true
+
+# Registers the WebSocket listener; quay's pier-ws cluster follows it.
+[discovery]
+enabled = true
+address = "pier:7001"
+consul = { addr = "http://consul:8500" }

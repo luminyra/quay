@@ -1,0 +1,42 @@
+# bell, the notification service. up.sh fills the @...@ values.
+[[apps]]
+id = "@APP_ID@"
+keys = ["@BELL_KEY@"]
+secret_key = "@SECRET_KEY@"
+email = { addr = "mailpit:1025", security = "none", from = "Demo <noreply@example.test>" }
+
+[auth]
+issuer = "http://auth.localhost:8080"
+jwks_url = "http://ward:8080/.well-known/jwks.json"
+jwks = { allow_http = true }
+gateway_secrets = ["@IDENTITY@"]
+
+[ward]
+address = "disc:///ward"
+insecure = true
+
+[templates]
+dir = "/etc/bell/templates"
+default_locale = "en"
+categories = [{ name = "orders" }]
+
+[[templates.list]]
+name = "order.shipped"
+category = "orders"
+channels = ["inbox"]
+
+[database]
+url = "postgres://luminyra@postgres:5432/bell?sslmode=disable"
+password = "@POSTGRES_PASSWORD@"
+
+[nats]
+url = "nats://nats:4222"
+
+[telemetry]
+otlp_endpoint = "otel-collector:4317"
+otlp_insecure = true
+
+[discovery]
+enabled = true
+address = "bell:9090"
+consul = { addr = "http://consul:8500" }

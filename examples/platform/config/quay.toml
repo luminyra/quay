@@ -1,0 +1,115 @@
+# quay, the public entry of the local platform. up.sh fills the @...@
+# values. The gRPC services, pier's WebSocket and weir come from Consul,
+# where each registers itself while it is ready; the HTTP/JSON listeners of
+# ward and lark, which Consul does not know, by their Compose names.
+#
+#   auth.localhost:8080    ward
+#   api.localhost:8080     lark
+#   ws.localhost:8080      pier, WebSocket
+#   models.localhost:8080  weir
+#   localhost:7000         pier, raw TCP
+
+[[listeners]]
+name = "public"
+address = ":8080"
+
+[[listeners]]
+name = "pier-tcp"
+address = ":7000"
+tcp = { cluster = "pier-tcp", idle_timeout = "10m" }
+
+# Published on the host's loopback only; compose.yaml maps it.
+[admin]
+address = ":9901"
+allow_remote = true
+
+[telemetry]
+otlp_endpoint = "otel-collector:4317"
+otlp_insecure = true
+
+[discovery.consul]
+consul = { addr = "http://consul:8500" }
+
+[auth.identity]
+secret_file = "/run/secrets/quay-identity"
+
+[[auth.providers]]
+name = "ward"
+ward.issuer = "http://auth.localhost:8080"
+ward.apps = ["@APP_ID@"]
+ward.jwks_url = "http://ward:8080/.well-known/jwks.json"
+ward.jwks = { allow_http = true }
+
+[[clusters]]
+name = "ward-http"
+endpoints = [{ address = "ward:8080" }]
+
+[[clusters]]
+name = "ward-grpc"
+protocol = "h2c"
+discovery = { discoverer = "consul", service = "ward" }
+
+[[clusters]]
+name = "lark-http"
+endpoints = [{ address = "lark:8080" }]
+
+[[clusters]]
+name = "lark-grpc"
+protocol = "h2c"
+discovery = { discoverer = "consul", service = "lark" }
+
+[[clusters]]
+name = "pier-ws"
+discovery = { discoverer = "consul", service = "pier" }
+
+[[clusters]]
+name = "pier-tcp"
+endpoints = [{ address = "pier:7000" }]
+
+[[clusters]]
+name = "weir"
+discovery = { discoverer = "consul", service = "weir" }
+
+[[routes]]
+name = "ward"
+match.hosts = ["auth.localhost"]
+cluster = "ward-http"
+timeout = "15s"
+plugins.auth.public = true
+
+[[routes]]
+name = "ward-grpc"
+priority = 1
+match.hosts = ["auth.localhost"]
+match.headers = [{ name = "Content-Type", prefix = "application/grpc" }]
+cluster = "ward-grpc"
+plugins.auth.public = true
+
+[[routes]]
+name = "lark"
+match = { hosts = ["api.localhost"], prefix = "/v1" }
+cluster = "lark-http"
+timeout = "15s"
+plugins.auth.providers = ["ward"]
+
+[[routes]]
+name = "lark-grpc"
+match = { hosts = ["api.localhost"], prefix = "/lark.chat.v1.ChatService" }
+cluster = "lark-grpc"
+stream_timeout = "1h"
+plugins.auth.providers = ["ward"]
+
+[[routes]]
+name = "pier"
+match.hosts = ["ws.localhost"]
+cluster = "pier-ws"
+stream_timeout = "24h"
+plugins.auth.public = true
+
+# weir checks its own keys and ward tokens.
+[[routes]]
+name = "weir"
+match.hosts = ["models.localhost"]
+cluster = "weir"
+stream_timeout = "10m"
+plugins.auth.public = true

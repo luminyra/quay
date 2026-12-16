@@ -1,0 +1,31 @@
+# weir, the model gateway, with ward as its identity source. up.sh fills
+# the @...@ values.
+listen = ":8080"
+
+[internal]
+address = ":9902"
+
+[database]
+url = "postgres://luminyra@postgres:5432/weir?sslmode=disable"
+password = "@POSTGRES_PASSWORD@"
+
+[secrets]
+key = "@WEIR_KEY@"
+
+[ward]
+issuer = "http://auth.localhost:8080"
+apps = ["@APP_ID@"]
+jwks_url = "http://ward:8080/.well-known/jwks.json"
+jwks = { allow_http = true }
+address = "disc:///ward"
+insecure = true
+secret_keys = { "@APP_ID@" = "@SECRET_KEY@" }
+
+[telemetry]
+otlp_endpoint = "otel-collector:4317"
+otlp_insecure = true
+
+[discovery]
+enabled = true
+address = "weir:8080"
+consul = { addr = "http://consul:8500" }

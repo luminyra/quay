@@ -1,0 +1,133 @@
+# The Luminyra platform on one machine: quay in front of ward, lark, pier,
+# bell and weir, each registered in Consul while it is ready, with traces in
+# Jaeger. up.sh writes the configurations under local/ and starts it; see
+# README.md. The images build from the Luminyra workspace root, so that they
+# use the libraries that go.work lists.
+name: luminyra
+
+x-build: &build
+  context: ../../..
+  args:
+    GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+
+services:
+  consul:
+    image: hashicorp/consul:1.22.7@sha256:a230dcea0bb107bd7958a912d1429fb7f9d399637de7ffb814b34412b9e8c543
+    command: ["agent", "-dev", "-client", "0.0.0.0", "-log-level", "warn"]
+    ports:
+      - "127.0.0.1:8500:8500" # the UI and the catalog
+    healthcheck:
+      test: ["CMD", "consul", "members"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  postgres:
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    environment:
+      POSTGRES_USER: luminyra
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - postgres:/var/lib/postgresql
+      # One database per service.
+      - ./config/databases.sql:/docker-entrypoint-initdb.d/databases.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "luminyra", "-d", "weir"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  nats:
+    image: nats:2.12.15-alpine@sha256:b270f5e2428354c0335612694d7dd2fb588148e567a5757fdff325ef9c9332e6
+    command: ["--jetstream", "--store_dir", "/data", "--http_port", "8222"]
+    volumes:
+      - nats:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8222/healthz?js-enabled-only=true"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # The mail of ward and bell, shown at http://127.0.0.1:8025.
+  mailpit:
+    image: axllent/mailpit:v1.29@sha256:757f22b56c1da03570afdb3d259effe5091018008a81bbedc8158cee7e16fdbc
+    ports:
+      - "127.0.0.1:8025:8025"
+
+  # Receives the telemetry of every service; its metrics are at
+  # http://127.0.0.1:8889/metrics.
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
+    command: ["--config", "/etc/otelcol/config.yaml"]
+    volumes:
+      - ./config/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      - "127.0.0.1:8889:8889"
+    depends_on: [jaeger]
+
+  # Traces of every service, at http://127.0.0.1:16686.
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e
+    ports:
+      - "127.0.0.1:16686:16686"
+
+  ward:
+    build: { <<: *build, dockerfile: ward/Dockerfile }
+    command: ["-config", "/etc/ward/ward.toml"]
+    volumes:
+      - ./local/ward.toml:/etc/ward/ward.toml:ro
+    ports:
+      - "127.0.0.1:18080:8080" # the admin API, for up.sh
+    depends_on: &infra
+      consul: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      nats: { condition: service_healthy }
+      otel-collector: { condition: service_started }
+
+  bell:
+    build: { <<: *build, dockerfile: bell/Dockerfile }
+    volumes:
+      - ./local/bell.toml:/etc/bell/bell.toml:ro
+      - ./config/templates:/etc/bell/templates:ro
+    ports:
+      - "127.0.0.1:18081:8080" # the backend API, for check.sh
+    depends_on: *infra
+
+  lark:
+    build: { <<: *build, dockerfile: lark/Dockerfile }
+    volumes:
+      - ./local/lark.toml:/etc/lark/lark.toml:ro
+    depends_on: *infra
+
+  pier:
+    build: { <<: *build, dockerfile: pier/Dockerfile }
+    volumes:
+      - ./local/pier.toml:/etc/pier/pier.toml:ro
+    depends_on: *infra
+
+  weir:
+    build: { <<: *build, dockerfile: weir/Dockerfile }
+    volumes:
+      - ./local/weir.toml:/etc/weir/weir.toml:ro
+    depends_on: *infra
+
+  quay:
+    build: { <<: *build, dockerfile: quay/Dockerfile }
+    volumes:
+      - ./local/quay.toml:/etc/quay/quay.toml:ro
+      - ./local/identity:/run/secrets/quay-identity:ro
+    ports:
+      - "127.0.0.1:8080:8080" # the public entry
+      - "127.0.0.1:7000:7000" # pier's raw TCP
+      - "127.0.0.1:9901:9901" # quay's status and metrics
+    depends_on: *infra
+
+secrets:
+  postgres_password:
+    file: ./local/postgres-password
+
+volumes:
+  postgres:
+  nats:

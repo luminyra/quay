@@ -17,10 +17,29 @@ import (
 // TestConfig loads quay.toml as quay check does, with the identity secret in
 // a file of the test's own.
 func TestConfig(t *testing.T) {
-	data, err := os.ReadFile("quay.toml")
+	cfg := load(t, "quay.toml")
+	ward := cfg.Auth.Providers[0]
+	if ward.Kind() != "ward" || len(cfg.Routes) != 5 || len(cfg.Listeners) != 2 {
+		t.Errorf("unexpected configuration: %+v", cfg)
+	}
+}
+
+// TestLocal loads the configuration that up.sh writes for compose.yaml,
+// whose gRPC clusters follow Consul.
+func TestLocal(t *testing.T) {
+	cfg := load(t, "config/quay.toml")
+	if len(cfg.Routes) != 6 || cfg.Discovery["consul"].Consul == nil {
+		t.Errorf("unexpected configuration: %+v", cfg)
+	}
+}
+
+func load(t *testing.T, name string) config.Config {
+	t.Helper()
+	data, err := os.ReadFile(name)
 	if err != nil {
 		t.Fatal(err)
 	}
+	data = []byte(strings.ReplaceAll(string(data), "@APP_ID@", "01J9ZQ4M3V6B7N8P9R0S1T2U3W"))
 	dir := t.TempDir()
 	secret := filepath.Join(dir, "identity")
 	if err := os.WriteFile(secret, []byte(base64.StdEncoding.EncodeToString([]byte(strings.Repeat("s", 32)))+"\n"), 0o600); err != nil {
@@ -42,8 +61,5 @@ func TestConfig(t *testing.T) {
 	if err := gateway.Check(&cfg); err != nil {
 		t.Fatal(err)
 	}
-	ward := cfg.Auth.Providers[0]
-	if ward.Kind() != "ward" || len(cfg.Routes) != 5 || len(cfg.Listeners) != 2 {
-		t.Errorf("unexpected configuration: %+v", cfg)
-	}
+	return cfg
 }

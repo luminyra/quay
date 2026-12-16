@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `examples/platform` runs quay in front of ward, lark, pier, bell and weir on one machine with Docker Compose: each service registers in Consul, quay's gRPC clusters follow it, and `check.sh` checks discovery, routing, one trace across bell and ward, withdrawal on stop and bell's breaker for ward.
+
 ## [0.9.0] - 2026-12-16
 
 Released as `v0.9.0`.
