@@ -7,7 +7,8 @@
 #   3. bell reaches ward through disc:///ward, in one trace across both;
 #   4. till takes a top-up, on a payment page and on a Checkout page of the
 #      fake Stripe, credits it, and bills a subscription; with Stripe's test
-#      mode, it takes a top-up paid with a test card;
+#      mode, it takes a top-up paid with a test card; bell turns till's
+#      events into receipts in the customer's inbox;
 #   5. a stopping service leaves Consul before it goes, and comes back;
 #   6. while ward is down, bell's breaker for it opens, and closes after.
 set -eu
@@ -95,7 +96,12 @@ till() {
 }
 # field prints the string field $1 of the JSON on stdin, the first one.
 field() { sed -n 's/.*"'"$1"'":"\([^"]*\)".*/\1/p' | head -n 1; }
-customer="check-$(date +%s)-$$"
+# The customer is a user of ward's with a verified address, so that bell
+# finds where to send till's receipts.
+email="check-$(date +%s)-$$@example.test"
+customer=$(curl -sf -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+    -d '{"email":"'"$email"'","emailVerified":true}' "http://127.0.0.1:18080/v1/apps/$APP_ID/users" | field userId)
+[ -n "$customer" ] || fail "ward did not create the customer"
 topup() {
     till /v1/payments '{"customerId":"'"$customer"'","purpose":"PURPOSE_TOP_UP","amount":'"$1"',"currency":"USD","idempotencyKey":"'"$customer-$2"'"'"$3"'}'
 }
@@ -116,8 +122,17 @@ else
         -d payment_method=pm_card_visa -d return_url=http://localhost/ || fail "Stripe did not confirm $intent"
 fi
 eventually paid "$id" || fail "till's top-up $id did not succeed"
+# bell turns till's payment.succeeded into a receipt in the customer's inbox.
+# bell turns till's payment.succeeded into a receipt: in the customer's
+# inbox, and mailed to their address in Mailpit.
+receipt() {
+    curl -sf http://127.0.0.1:18081/v1/inbox -H "Authorization: Bearer $BELL_KEY" -H "Bell-User-Id: $customer" | grep -q '20\.00'
+}
+mailed() { curl -sf "http://127.0.0.1:8025/api/v1/search?query=to:$email" | grep -q '"messages_count":[1-9]'; }
+eventually receipt || fail "bell did not put till's receipt for $id in the customer's inbox"
+eventually mailed || fail "bell did not mail till's receipt for $id to $email"
 eventually credited 2000 || fail "the top-up did not credit 2000 cents"
-echo "   a top-up of 20.00 USD, paid with a test Visa, succeeded and credited the customer"
+echo "   a top-up of 20.00 USD, paid with a test Visa, succeeded and credited the customer; bell put its receipt in the inbox and mailed it"
 
 if [ "$STRIPE_MODE" = fake ]; then
     payment=$(topup 1000 2 ',"flow":"FLOW_CHECKOUT","successUrl":"http://localhost/paid"') || fail "till did not take a Checkout top-up"

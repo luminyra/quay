@@ -32,6 +32,11 @@ password = "@POSTGRES_PASSWORD@"
 [nats]
 url = "nats://nats:4222"
 
+# Billing notices from till's events on the same NATS: receipts, refunds,
+# failed invoices, ending trials and cancellations.
+[till]
+enabled = true
+
 [telemetry]
 otlp_endpoint = "otel-collector:4317"
 otlp_insecure = true

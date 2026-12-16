@@ -18,7 +18,7 @@
 
 ```sh
 ./up.sh      # secrets, a ward app named Demo, the configurations under local/, then everything
-./check.sh   # discovery, routing, one trace across bell and ward, payments, withdrawal on stop
+./check.sh   # discovery, routing, one trace across bell and ward, payments and their receipts, withdrawal on stop
 ```
 
 | Address | What |
@@ -69,7 +69,7 @@ STRIPE_SECRET_KEY=sk_test_... ./up.sh
 1. ward, bell, lark, pier, weir and till each pass their Consul check;
 2. quay routes `auth.localhost` to ward, `api.localhost` to lark and `pay.localhost` to till, and its `ward-grpc` and `till-grpc` clusters hold the `ward:9090` and `till:9090` that Consul reports;
 3. a notification sent to bell is planned with a call to ward, and Jaeger has one trace with the spans of both;
-4. a top-up made with till's backend key is paid on the fake's payment page, succeeds through Stripe's webhook and credits the customer; another is paid on its Checkout page, which sends the customer on to `success_url`; a Pro subscription becomes active once its first invoice is paid, and its renewal is billed and paid. With Stripe's test mode, one top-up is paid with a test card;
+4. a top-up made with till's backend key for a ward user is paid on the fake's payment page, succeeds through Stripe's webhook and credits the customer, and bell, which reads till's events with its `[till]` section, puts the receipt in the customer's inbox and mails it to Mailpit; another is paid on its Checkout page, which sends the customer on to `success_url`; a Pro subscription becomes active once its first invoice is paid, and its renewal is billed and paid. With Stripe's test mode, one top-up is paid with a test card;
 5. `docker compose stop bell` takes bell out of Consul before it stops, and `start` brings it back;
 6. while ward is stopped, bell's breaker for ward opens and its plans fail fast, and once ward is back in Consul bell plans notifications again; `resil_breaker_transitions_total` at `:8889` counts the changes.
 
