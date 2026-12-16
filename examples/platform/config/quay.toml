@@ -1,10 +1,11 @@
 # quay, the public entry of the local platform. up.sh fills the @...@
 # values. The gRPC services, pier's WebSocket and weir come from Consul,
 # where each registers itself while it is ready; the HTTP/JSON listeners of
-# ward and lark, which Consul does not know, by their Compose names.
+# ward, lark and till, which Consul does not know, by their Compose names.
 #
 #   auth.localhost:8080    ward
 #   api.localhost:8080     lark
+#   pay.localhost:8080     till
 #   ws.localhost:8080      pier, WebSocket
 #   models.localhost:8080  weir
 #   localhost:7000         pier, raw TCP
@@ -59,6 +60,15 @@ protocol = "h2c"
 discovery = { discoverer = "consul", service = "lark" }
 
 [[clusters]]
+name = "till-http"
+endpoints = [{ address = "till:8080" }]
+
+[[clusters]]
+name = "till-grpc"
+protocol = "h2c"
+discovery = { discoverer = "consul", service = "till" }
+
+[[clusters]]
 name = "pier-ws"
 discovery = { discoverer = "consul", service = "pier" }
 
@@ -97,6 +107,22 @@ name = "lark-grpc"
 match = { hosts = ["api.localhost"], prefix = "/lark.chat.v1.ChatService" }
 cluster = "lark-grpc"
 stream_timeout = "1h"
+plugins.auth.providers = ["ward"]
+
+# Stripe's events reach till inside the network, from the fake or from
+# stripe listen, so /stripe/webhook has no route.
+[[routes]]
+name = "till"
+match = { hosts = ["pay.localhost"], prefix = "/v1" }
+cluster = "till-http"
+timeout = "30s"
+plugins.auth.providers = ["ward"]
+
+[[routes]]
+name = "till-grpc"
+match = { hosts = ["pay.localhost"], prefix = "/till.payment.v1." }
+cluster = "till-grpc"
+timeout = "30s"
 plugins.auth.providers = ["ward"]
 
 [[routes]]

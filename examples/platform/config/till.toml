@@ -1,0 +1,65 @@
+# till, the payment service. up.sh fills the @...@ values: by default
+# stripe.base_url is the fake Stripe of compose.yaml (stripe-fake), with its
+# made-up key and signing secret; with STRIPE_SECRET_KEY set, Stripe's own
+# test mode, with the secret of stripe listen and the prices up.sh found or
+# made there.
+[[apps]]
+id = "@APP_ID@"
+keys = ["@TILL_KEY@"]
+top_up = { currencies = ["usd"], min = 500, max = 50000 }
+
+[[apps.plans]]
+id = "pro-monthly"
+name = "Pro"
+stripe_price = "@PRICE_PRO@"
+trial_days = 14
+user_selectable = true
+
+[[apps.plans]]
+id = "team-monthly"
+name = "Team"
+stripe_price = "@PRICE_TEAM@"
+
+[auth]
+issuer = "http://auth.localhost:8080"
+jwks_url = "http://ward:8080/.well-known/jwks.json"
+jwks = { allow_http = true }
+gateway_secrets = ["@IDENTITY@"]
+
+[stripe]
+base_url = "@STRIPE_BASE_URL@"
+secret_key = "@STRIPE_KEY@"
+webhook_secrets = ["@STRIPE_WEBHOOK_SECRET@"]
+api_version = "2026-11-17.clover"
+
+# Short, so that the demo settles what no webhook told within seconds.
+[payments]
+currencies = ["usd"]
+poll_interval = "5s"
+poll_after = "15s"
+
+[database]
+url = "postgres://luminyra@postgres:5432/till?sslmode=disable"
+password = "@POSTGRES_PASSWORD@"
+
+[events]
+enabled = true
+nats = { url = "nats://nats:4222" }
+
+# Pushes to the customers' devices through pier: its NATS, routes bucket and
+# nats.push_prefix, the defaults that pier.toml keeps.
+[push]
+enabled = true
+service = 16
+routes_bucket = "moor_routes"
+prefix = "im.push"
+nats = { url = "nats://nats:4222" }
+
+[telemetry]
+otlp_endpoint = "otel-collector:4317"
+otlp_insecure = true
+
+[discovery]
+enabled = true
+address = "till:9090"
+consul = { addr = "http://consul:8500" }

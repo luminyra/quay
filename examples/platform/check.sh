@@ -2,16 +2,21 @@
 # Checks that the services of up.sh work together:
 #
 #   1. each registers in Consul and passes its check;
-#   2. quay routes to ward and lark, and follows Consul for the gRPC ones;
+#   2. quay routes to ward, lark and till, and follows Consul for the gRPC
+#      ones;
 #   3. bell reaches ward through disc:///ward, in one trace across both;
-#   4. a stopping service leaves Consul before it goes, and comes back;
-#   5. while ward is down, bell's breaker for it opens, and closes after.
+#   4. till takes a top-up, on a payment page and on a Checkout page of the
+#      fake Stripe, credits it, and bills a subscription; with Stripe's test
+#      mode, it takes a top-up paid with a test card;
+#   5. a stopping service leaves Consul before it goes, and comes back;
+#   6. while ward is down, bell's breaker for it opens, and closes after.
 set -eu
 
 cd "$(dirname "$0")"
 set -a
 . ./local/secrets.env
 . ./local/app.env
+. ./local/stripe.env
 set +a
 
 fail() {
@@ -39,7 +44,7 @@ registered() { [ "$(passing "$1")" -ge 1 ]; }
 withdrawn() { [ "$(passing "$1")" -eq 0 ]; }
 
 echo "1. Consul"
-for s in ward bell lark pier weir; do
+for s in ward bell lark pier weir till; do
     eventually registered "$s" || fail "$s is not registered in Consul"
     echo "   $s: $(passing "$s") instance(s) passing"
 done
@@ -51,12 +56,16 @@ echo "   auth.localhost -> ward"
 code=$(curl -s -o /dev/null -w '%{http_code}' http://api.localhost:8080/v1/conversations)
 [ "$code" = 401 ] || fail "lark's route answered $code without a token, not 401"
 echo "   api.localhost -> lark, which wants a token (401)"
+code=$(curl -s -o /dev/null -w '%{http_code}' http://pay.localhost:8080/v1/payments)
+[ "$code" = 401 ] || fail "till's route answered $code without a token, not 401"
+echo "   pay.localhost -> till, which wants a token (401)"
 status=$(curl -sf http://127.0.0.1:9901/status)
-for c in ward-grpc lark-grpc pier-ws weir; do
+for c in ward-grpc lark-grpc till-grpc pier-ws weir; do
     echo "$status" | grep -q "\"$c\"" || fail "quay has no cluster $c"
 done
 echo "$status" | grep -q 'ward:9090' || fail "quay's ward-grpc has not found ward:9090 in Consul"
-echo "   ward-grpc, lark-grpc, pier-ws and weir follow Consul"
+echo "$status" | grep -q 'till:9090' || fail "quay's till-grpc has not found till:9090 in Consul"
+echo "   ward-grpc, lark-grpc, till-grpc, pier-ws and weir follow Consul"
 
 echo "3. bell -> ward"
 user="check-$(date +%s)"
@@ -74,8 +83,71 @@ traced() {
 eventually traced || fail "no trace of bell's has a span of ward's"
 echo "   a trace of bell's continues in ward, found over disc:///ward"
 
+echo "4. till -> Stripe ($STRIPE_MODE)"
+# till calls till's backend API with the Demo app's till key; $2 is a JSON
+# body to post.
+till() {
+    if [ $# -gt 1 ]; then
+        curl -sf "http://127.0.0.1:18082$1" -H "Authorization: Bearer $TILL_KEY" -H 'Content-Type: application/json' -d "$2"
+    else
+        curl -sf "http://127.0.0.1:18082$1" -H "Authorization: Bearer $TILL_KEY"
+    fi
+}
+# field prints the string field $1 of the JSON on stdin, the first one.
+field() { sed -n 's/.*"'"$1"'":"\([^"]*\)".*/\1/p' | head -n 1; }
+customer="check-$(date +%s)-$$"
+topup() {
+    till /v1/payments '{"customerId":"'"$customer"'","purpose":"PURPOSE_TOP_UP","amount":'"$1"',"currency":"USD","idempotencyKey":"'"$customer-$2"'"'"$3"'}'
+}
+paid() { till "/v1/payments/$1" | grep -q '"status":"PAYMENT_STATUS_SUCCEEDED"'; }
+credited() { till "/v1/customers/$customer/balances/USD" | grep -q '"balance":"'"$1"'"'; }
 
-echo "4. withdrawal"
+payment=$(topup 2000 1 '') || fail "till did not take a top-up"
+id=$(echo "$payment" | sed -n 's/^{"id":"\([^"]*\)".*/\1/p')
+intent=$(echo "$payment" | field stripePaymentIntentId)
+[ -n "$id" ] && [ -n "$intent" ] || fail "till's top-up has no PaymentIntent: $payment"
+if [ "$STRIPE_MODE" = fake ]; then
+    # What Stripe.js does with the client secret, on the fake's payment page.
+    curl -sf -o /dev/null -X POST "http://127.0.0.1:12111/pay/$(echo "$payment" | field clientSecret)" -d payment_method=pm_card_visa ||
+        fail "the fake Stripe did not take the payment"
+else
+    . ./local/stripe-cli.env
+    curl -sf -o /dev/null -u "$STRIPE_API_KEY:" "https://api.stripe.com/v1/payment_intents/$intent/confirm" \
+        -d payment_method=pm_card_visa -d return_url=http://localhost/ || fail "Stripe did not confirm $intent"
+fi
+eventually paid "$id" || fail "till's top-up $id did not succeed"
+eventually credited 2000 || fail "the top-up did not credit 2000 cents"
+echo "   a top-up of 20.00 USD, paid with a test Visa, succeeded and credited the customer"
+
+if [ "$STRIPE_MODE" = fake ]; then
+    payment=$(topup 1000 2 ',"flow":"FLOW_CHECKOUT","successUrl":"http://localhost/paid"') || fail "till did not take a Checkout top-up"
+    id=$(echo "$payment" | sed -n 's/^{"id":"\([^"]*\)".*/\1/p')
+    url=$(echo "$payment" | field checkoutUrl)
+    curl -sf "$url" | grep -q '10.00 USD' || fail "the Checkout page $url does not answer"
+    location=$(curl -s -o /dev/null -w '%{redirect_url}' -X POST "$url" -d payment_method=pm_card_visa)
+    [ "$location" = http://localhost/paid ] || fail "the Checkout page sent the customer to '$location'"
+    eventually paid "$id" || fail "till's Checkout top-up $id did not succeed"
+    eventually credited 3000 || fail "the Checkout top-up did not credit 1000 cents"
+    echo "   a top-up on the Checkout page at $url succeeded too: 30.00 USD credited"
+
+    sub=$(till /v1/subscriptions '{"customerId":"'"$customer"'","planId":"pro-monthly","trialDays":-1,"idempotencyKey":"'"$customer-sub"'"}') ||
+        fail "till did not take a subscription"
+    sid=$(echo "$sub" | sed -n 's/^{"id":"\([^"]*\)".*/\1/p')
+    curl -sf -o /dev/null -X POST "http://127.0.0.1:12111/fake/payment_intents/$(echo "$sub" | field clientSecret)/confirm" ||
+        fail "the fake Stripe did not take the first invoice"
+    active() { till "/v1/subscriptions/$sid" | grep -q '"status":"SUBSCRIPTION_STATUS_ACTIVE"'; }
+    eventually active || fail "the subscription $sid did not become active"
+    stripe_sub=$(till "/v1/subscriptions/$sid" | field stripeSubscriptionId)
+    curl -sf -o /dev/null -X POST "http://127.0.0.1:12111/fake/subscriptions/$stripe_sub/renew" || fail "the fake Stripe did not renew $stripe_sub"
+    invoices() { [ "$(till "/v1/subscriptions/$sid/invoices" | grep -o '"status":"INVOICE_STATUS_PAID"' | wc -l | tr -d ' ')" -ge 2 ]; }
+    eventually invoices || fail "the renewal of $sid was not paid"
+    echo "   a Pro subscription is active, and its second period was billed and paid"
+fi
+tilltraced() { curl -sf http://127.0.0.1:16686/api/v3/services | grep -q '"till"'; }
+eventually tilltraced || fail "Jaeger has no traces of till's"
+echo "   till's traces are in Jaeger"
+
+echo "5. withdrawal"
 docker compose stop bell > /dev/null 2>&1
 withdrawn bell || fail "bell is still registered after it stopped"
 echo "   bell left Consul before it stopped"
@@ -83,7 +155,7 @@ docker compose start bell > /dev/null 2>&1
 eventually registered bell || fail "bell did not come back"
 echo "   bell registered again"
 
-echo "5. ward down"
+echo "6. ward down"
 # send posts a notification to bell and prints its ID. bell plans it with a
 # call to ward.
 send() {

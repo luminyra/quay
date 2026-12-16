@@ -1,4 +1,4 @@
-# quay in front of ward, lark and pier
+# quay in front of ward, lark, pier and till
 
 [`quay.toml`](quay.toml) is a reference configuration for one public entry to the Luminyra platform services:
 
@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | `auth.example.com` | [ward](https://github.com/luminyra/ward): HTTP/JSON on `:8080`, gRPC on `:9090` | ward (public route) |
 | `api.example.com` | [lark](https://github.com/luminyra/lark): HTTP/JSON under `/v1` on `:8080`, gRPC `lark.chat.v1.ChatService` on `:9090` | quay, with the `ward` provider |
+| `pay.example.com` | [till](https://github.com/luminyra/till): HTTP/JSON under `/v1` on `:8080`, gRPC `till.payment.v1.*` on `:9090` | quay, with the `ward` provider |
 | `ws.example.com` | [pier](https://github.com/luminyra/pier): WebSocket on `:7001` | pier (public route) |
 | `:7000` | pier: raw TCP on `:7000`, forwarded as it is | pier |
 
@@ -13,11 +14,11 @@
 
 ## The whole platform on one machine
 
-[`compose.yaml`](compose.yaml) runs quay in front of ward, lark, pier, bell and weir, with Consul, PostgreSQL, NATS, Mailpit, an OpenTelemetry Collector and Jaeger. Each service registers its address in Consul while it is ready, through the `[discovery]` section of its configuration and [disc/consul](https://github.com/luminyra/disc); bell, lark and weir call ward at `disc:///ward`, and quay's gRPC, WebSocket and weir clusters follow Consul. Every call carries its trace to Jaeger. The images build from the Luminyra workspace root, so they run the local code of every library.
+[`compose.yaml`](compose.yaml) runs quay in front of ward, lark, pier, bell, weir and till, with Consul, PostgreSQL, NATS, Mailpit, an OpenTelemetry Collector and Jaeger, and a fake Stripe for till. Each service registers its address in Consul while it is ready, through the `[discovery]` section of its configuration and [disc/consul](https://github.com/luminyra/disc); bell, lark and weir call ward at `disc:///ward`, and quay's gRPC, WebSocket and weir clusters follow Consul. Every call carries its trace to Jaeger. The images build from the Luminyra workspace root, so they run the local code of every library.
 
 ```sh
 ./up.sh      # secrets, a ward app named Demo, the configurations under local/, then everything
-./check.sh   # discovery, routing, one trace across bell and ward, withdrawal on stop
+./check.sh   # discovery, routing, one trace across bell and ward, payments, withdrawal on stop
 ```
 
 | Address | What |
@@ -26,27 +27,57 @@
 | `http://api.localhost:8080` | lark, for the users of the Demo app |
 | `ws://ws.localhost:8080`, `localhost:7000` | pier, WebSocket and raw TCP |
 | `http://models.localhost:8080` | weir |
+| `http://pay.localhost:8080` | till, for the users of the Demo app |
+| `http://127.0.0.1:18082` | till's API for backends, with `Authorization: Bearer $TILL_KEY` from `local/secrets.env` |
+| `http://127.0.0.1:12111` | the fake Stripe: its payment and Checkout pages and its control API |
 | `http://127.0.0.1:8500` | Consul: the services and their checks |
 | `http://127.0.0.1:16686` | Jaeger: the traces |
 | `http://127.0.0.1:8889/metrics` | the metrics of every service, through the OpenTelemetry Collector |
 | `http://127.0.0.1:8025` | Mailpit: the mail |
 | `127.0.0.1:9901` | quay's `/status` and `/metrics` |
 
-[`config/`](config) holds the configurations, with `@NAME@` where `up.sh` puts the secrets it made (`local/secrets.env`) and the app it created (`local/app.env`). `docker compose down -v && rm -rf local` starts over.
+[`config/`](config) holds the configurations, with `@NAME@` where `up.sh` puts the secrets it made (`local/secrets.env`) and the app it created (`local/app.env`). Running `up.sh` again after pulling a newer `compose.yaml` adds the secrets and databases of new services to what `local/` and the volumes already hold. `docker compose --profile stripe down -v && rm -rf local` starts over.
+
+### Payments: a fake Stripe, or Stripe's test mode
+
+till takes the Demo app's top-ups (USD, 5.00 to 500.00) and subscriptions to two plans, Pro (15.00 a month, 14 days' trial, users may choose it) and Team (49.00 a month). By default it pays through `stripe`, till's [`stripe-fake`](https://github.com/luminyra/till#a-fake-stripe-for-local-platforms): a fake of Stripe's API, **never for production**, that keeps everything in memory and posts Stripe's signed events to till inside the network. Its pages make the flows clickable:
+
+- a PaymentIntent's client secret opens at `http://127.0.0.1:12111/pay/<client secret>`, where Stripe.js would be: pay with a test Visa, decline, or go through 3-D Secure;
+- the `checkout_url` of a Checkout payment or subscription is `http://127.0.0.1:12111/checkout/<session>`: pay or decline, then on to `success_url`;
+- `POST /fake/payment_intents/<id>/confirm`, `/fake/checkout/sessions/<id>/complete` or `/expire` and `/fake/subscriptions/<id>/renew` do the same from scripts, and renew a subscription for its next period.
+
+```sh
+set -a; . local/secrets.env; set +a
+curl -s http://127.0.0.1:18082/v1/payments -H "Authorization: Bearer $TILL_KEY" \
+  -d '{"customerId":"user-1","purpose":"PURPOSE_TOP_UP","amount":2000,"currency":"USD","idempotencyKey":"t-1","flow":"FLOW_CHECKOUT","successUrl":"http://localhost/paid"}'
+# open its checkoutUrl, pay, then:
+curl -s http://127.0.0.1:18082/v1/customers/user-1/balances/USD -H "Authorization: Bearer $TILL_KEY"
+```
+
+The fake forgets everything when its container restarts; till's poller then finds the old Stripe objects missing. Disputes, payouts and refunds that settle later are not simulated. till polls Stripe every 5 seconds here, for what no event settled after 15.
+
+**Stripe's test mode.** With a key of your account's test mode, till pays through Stripe itself:
+
+```sh
+STRIPE_SECRET_KEY=sk_test_... ./up.sh
+```
+
+`up.sh` refuses live keys. It finds the active prices with the lookup keys `luminyra_demo_pro` and `luminyra_demo_team`, or makes them, with their products; starts `stripe-cli` (Compose profile `stripe`), whose `stripe listen` forwards the account's events to `till:8080/stripe/webhook`, so that till needs no public address and its webhook no route on quay; and gives till the signing secret of `stripe listen --print-secret`. The key goes to `local/stripe-cli.env`, which `stripe-cli` reads. Pay with Stripe's test cards, from Stripe.js with the client secrets or on the Checkout pages, which are Stripe's own. `check.sh` then pays one top-up with `pm_card_visa` through Stripe's API. Run `up.sh` without the variable to go back to the fake. This mode has not been run against a real account yet.
 
 `check.sh` shows:
 
-1. ward, bell, lark, pier and weir each pass their Consul check;
-2. quay routes `auth.localhost` to ward and `api.localhost` to lark, and its `ward-grpc` cluster holds the `ward:9090` that Consul reports;
+1. ward, bell, lark, pier, weir and till each pass their Consul check;
+2. quay routes `auth.localhost` to ward, `api.localhost` to lark and `pay.localhost` to till, and its `ward-grpc` and `till-grpc` clusters hold the `ward:9090` and `till:9090` that Consul reports;
 3. a notification sent to bell is planned with a call to ward, and Jaeger has one trace with the spans of both;
-4. `docker compose stop bell` takes bell out of Consul before it stops, and `start` brings it back;
-5. while ward is stopped, bell's breaker for ward opens and its plans fail fast, and once ward is back in Consul bell plans notifications again; `resil_breaker_transitions_total` at `:8889` counts the changes.
+4. a top-up made with till's backend key is paid on the fake's payment page, succeeds through Stripe's webhook and credits the customer; another is paid on its Checkout page, which sends the customer on to `success_url`; a Pro subscription becomes active once its first invoice is paid, and its renewal is billed and paid. With Stripe's test mode, one top-up is paid with a test card;
+5. `docker compose stop bell` takes bell out of Consul before it stops, and `start` brings it back;
+6. while ward is stopped, bell's breaker for ward opens and its plans fail fast, and once ward is back in Consul bell plans notifications again; `resil_breaker_transitions_total` at `:8889` counts the changes.
 
 ## Running it in your own network
 
 The names `ward`, `lark` and `pier` are those of the services in one Compose project or one Kubernetes namespace. Start each service from its own repository's deployment (`deploy/compose.yaml` in ward and lark, the README in pier), on a network that quay joins, then:
 
-1. Make a signing secret, base64 of 32 bytes or more, and give it to quay as `/run/secrets/quay-identity`, and the same string to the services that read the identity headers (lark's `auth.gateway_secrets`, the `gateway_secrets` of ward's SDK in your services) and to pier's `auth.identity.secret`:
+1. Make a signing secret, base64 of 32 bytes or more, and give it to quay as `/run/secrets/quay-identity`, and the same string to the services that read the identity headers (the `auth.gateway_secrets` of lark and till, the `gateway_secrets` of ward's SDK in your services) and to pier's `auth.identity.secret`:
 
    ```sh
    openssl rand -base64 48 > quay-identity
@@ -73,8 +104,9 @@ Terminate TLS on the `public` listener (`tls:` with certificate files or `acme:`
 - **Client addresses.** List quay's addresses in ward's `http.trusted_proxies`, so ward's rate limits count clients, not quay.
 - **The keys.** The `ward` provider fetches `/.well-known/jwks.json`, which holds the keys of access tokens alone, and accepts only tokens of type `at+jwt` whose audience is one of `apps`. `jwks_url` fetches them at ward's internal address.
 
-## lark and pier behind quay
+## lark, pier and till behind quay
 
 - lark receives the bearer token (a `ward` provider forwards it) and the signed `Identity-*` headers: subject, app, session, device, platform, roles, organization and client address. A service that trusts quay checks them with [ward's SDK](https://github.com/luminyra/ward/tree/main/sdk) (`gateway_secrets`, the same base64 string) or with [`seal/pass`](https://github.com/luminyra/seal/tree/main/pass) and the decoded bytes, instead of verifying the token again.
+- till's routes take users' requests alone, with the token and the signed identity, as lark's do (till's `auth.gateway_secrets`). Backends call till inside the network with their `till_sk_` keys. Stripe's webhook, `/stripe/webhook`, reaches till directly (here from the fake or `stripe listen`); in production, either expose that path on a public route of its own, as till checks Stripe's signature, or give Stripe till's address another way.
 - pier's WebSocket route is public because pier verifies the token itself, from the `Authorization` header or, for browsers, the `access_token` query parameter, which quay's access log masks. `stream_timeout` bounds how long one connection lives; pier's clients reconnect.
 - pier's raw TCP connections go through a TCP listener, which forwards bytes without looking at them. pier's webhook listener and lark's `/hooks/ward` are for ward alone and stay off the public routes.

@@ -2,14 +2,28 @@
 # Starts the local Luminyra platform of compose.yaml. The first run makes
 # the secrets, starts ward, creates a ward app named Demo with a secret key,
 # and writes every service's configuration under local/ from config/; later
-# runs keep them. Needs Docker, curl and openssl.
+# runs keep them, and add what a newer compose.yaml needs. Needs Docker,
+# curl and openssl.
+#
+# till pays through the fake Stripe of compose.yaml, unless STRIPE_SECRET_KEY
+# holds a key of Stripe's test mode: then through Stripe itself, with
+# stripe listen forwarding the account's events to till, and the demo
+# plans' prices found, or made, by their lookup keys.
 #
 #   ./up.sh                  build and start everything
-#   ./check.sh               check discovery, routing, tracing and withdrawal
-#   docker compose down -v && rm -rf local     start over
+#   STRIPE_SECRET_KEY=sk_test_... ./up.sh      the same, with Stripe's test mode
+#   ./check.sh               check discovery, routing, payments, tracing and withdrawal
+#   docker compose --profile stripe down -v && rm -rf local     start over
 set -eu
 
 cd "$(dirname "$0")"
+case "${STRIPE_SECRET_KEY:-sk_test_}" in
+sk_test_* | rk_test_*) ;;
+*)
+    echo "STRIPE_SECRET_KEY must be a key of Stripe's test mode, sk_test_ or rk_test_; the local platform takes no live key" >&2
+    exit 1
+    ;;
+esac
 mkdir -p local
 
 if [ ! -e local/secrets.env ]; then
@@ -25,6 +39,13 @@ if [ ! -e local/secrets.env ]; then
         echo "WEIR_KEY=$(openssl rand -base64 32)"
     } > local/secrets.env
     echo "wrote local/secrets.env"
+fi
+# Secrets of services added since local/secrets.env was written.
+if ! grep -q '^TILL_KEY=' local/secrets.env; then
+    echo "TILL_KEY=till_sk_$(openssl rand -hex 24)" >> local/secrets.env
+fi
+if ! grep -q '^STRIPE_FAKE_WEBHOOK_SECRET=' local/secrets.env; then
+    echo "STRIPE_FAKE_WEBHOOK_SECRET=whsec_$(openssl rand -hex 24)" >> local/secrets.env
 fi
 set -a
 . ./local/secrets.env
@@ -78,10 +99,68 @@ if [ ! -e local/app.env ]; then
     echo "created the ward app $APP_ID"
 fi
 
-for f in bell.toml lark.toml pier.toml weir.toml quay.toml; do
+# A volume made before a service was added has no database for it.
+for db in ward bell lark weir till; do
+    if ! docker compose exec -T postgres psql -U luminyra -d postgres -tAc \
+        "SELECT 1 FROM pg_database WHERE datname = '$db'" | grep -q 1; then
+        docker compose exec -T postgres psql -U luminyra -d postgres -qc "CREATE DATABASE $db"
+        echo "created the database $db"
+    fi
+done
+
+# stripe_price prints the ID of the active Stripe price with lookup key $1,
+# made first, monthly in USD, for $2 cents, of a product named $3, when there
+# is none.
+stripe_price() {
+    found=$(curl -sf -u "$STRIPE_SECRET_KEY:" -G https://api.stripe.com/v1/prices \
+        -d active=true --data-urlencode "lookup_keys[]=$1")
+    id=$(echo "$found" | grep -o '"id": *"price_[^"]*"' | head -n 1 | sed 's/.*"\(price_[^"]*\)"/\1/')
+    if [ -z "$id" ]; then
+        made=$(curl -sf -u "$STRIPE_SECRET_KEY:" https://api.stripe.com/v1/prices \
+            -H "Idempotency-Key: luminyra-platform-$1" \
+            -d unit_amount="$2" -d currency=usd -d 'recurring[interval]=month' \
+            --data-urlencode "product_data[name]=$3" -d lookup_key="$1")
+        id=$(echo "$made" | grep -o '"id": *"price_[^"]*"' | head -n 1 | sed 's/.*"\(price_[^"]*\)"/\1/')
+    fi
+    echo "$id"
+}
+
+# Stripe: the fake, or Stripe's test mode with STRIPE_SECRET_KEY.
+profiles=""
+if [ -n "${STRIPE_SECRET_KEY:-}" ]; then
+    (umask 077 && printf 'STRIPE_API_KEY=%s\n' "$STRIPE_SECRET_KEY" > local/stripe-cli.env)
+    STRIPE_MODE="test"
+    STRIPE_BASE_URL=https://api.stripe.com
+    STRIPE_KEY=$STRIPE_SECRET_KEY
+    # The signing secret of stripe listen, which stays the same for the key.
+    STRIPE_WEBHOOK_SECRET=$(docker compose run --rm --no-deps stripe-cli listen --print-secret 2>/dev/null |
+        grep -o 'whsec_[A-Za-z0-9]*' | head -n 1)
+    PRICE_PRO=$(stripe_price luminyra_demo_pro 1500 "Luminyra Demo Pro")
+    PRICE_TEAM=$(stripe_price luminyra_demo_team 4900 "Luminyra Demo Team")
+    if [ -z "$STRIPE_WEBHOOK_SECRET" ] || [ -z "$PRICE_PRO" ] || [ -z "$PRICE_TEAM" ]; then
+        echo "could not reach Stripe's test mode with STRIPE_SECRET_KEY: no webhook secret from stripe listen, or no demo prices" >&2
+        exit 1
+    fi
+    profiles="--profile stripe"
+    echo "till pays through Stripe's test mode (prices $PRICE_PRO, $PRICE_TEAM)"
+else
+    rm -f local/stripe-cli.env
+    docker compose rm -sf stripe-cli > /dev/null 2>&1 || true
+    STRIPE_MODE=fake
+    STRIPE_BASE_URL=http://stripe:12111
+    STRIPE_KEY=sk_test_fake
+    STRIPE_WEBHOOK_SECRET=$STRIPE_FAKE_WEBHOOK_SECRET
+    PRICE_PRO=price_demo_pro
+    PRICE_TEAM=price_demo_team
+fi
+export STRIPE_BASE_URL STRIPE_KEY STRIPE_WEBHOOK_SECRET PRICE_PRO PRICE_TEAM
+printf 'STRIPE_MODE=%s\nPRICE_PRO=%s\nPRICE_TEAM=%s\n' "$STRIPE_MODE" "$PRICE_PRO" "$PRICE_TEAM" > local/stripe.env
+
+for f in bell.toml lark.toml pier.toml weir.toml till.toml stripe-fake.env quay.toml; do
     render "$f"
 done
-docker compose up -d --build
+# shellcheck disable=SC2086 # profiles is empty or one flag and its value
+docker compose $profiles up -d --build
 wait_for http://127.0.0.1:9901/readyz
 
 cat <<EOF
@@ -91,6 +170,8 @@ The platform is up:
   http://api.localhost:8080     lark, for ward's users
   ws://ws.localhost:8080        pier
   http://models.localhost:8080  weir
+  http://pay.localhost:8080     till, for ward's users (Stripe: $STRIPE_MODE)
+  http://127.0.0.1:12111        the fake Stripe's pages, such as till's Checkout URLs
   http://127.0.0.1:8500         Consul, where the services register
   http://127.0.0.1:16686        Jaeger, the traces
   http://127.0.0.1:8889/metrics the metrics of every service

@@ -2,10 +2,11 @@
 #
 #   auth.example.com  ward, HTTP/JSON and gRPC (ward checks its own callers)
 #   api.example.com   lark, HTTP/JSON and gRPC, for users signed in with ward
+#   pay.example.com   till, HTTP/JSON and gRPC, for users signed in with ward
 #   ws.example.com    pier, WebSocket (pier checks tokens itself)
 #   :7000             pier, raw TCP, forwarded as it is
 #
-# Service names (ward, lark, pier) are those of a Compose project or of
+# Service names (ward, lark, pier, till) are those of a Compose project or of
 # Kubernetes Services in the same namespace. README.md explains each part;
 # `quay check -config quay.toml` validates the file.
 
@@ -26,8 +27,8 @@ address = "127.0.0.1:9901"
 
 # Signs the Identity-* headers that lark and your other services check
 # with ward's SDK or seal/pass. The file holds base64 of at least 32 bytes
-# (openssl rand -base64 32); give the same string to lark's
-# auth.gateway_secrets and to pier's auth.identity.secret.
+# (openssl rand -base64 32); give the same string to the
+# auth.gateway_secrets of lark and till and to pier's auth.identity.secret.
 [auth.identity]
 secret_file = "/run/secrets/quay-identity"
 
@@ -58,6 +59,15 @@ endpoints = [{ address = "lark:8080" }]
 name = "lark-grpc"
 protocol = "h2c"
 endpoints = [{ address = "lark:9090" }]
+
+[[clusters]]
+name = "till-http"
+endpoints = [{ address = "till:8080" }]
+
+[[clusters]]
+name = "till-grpc"
+protocol = "h2c"
+endpoints = [{ address = "till:9090" }]
 
 [[clusters]]
 name = "pier-ws"
@@ -103,6 +113,28 @@ name = "lark-grpc"
 match = { hosts = ["api.example.com"], prefix = "/lark.chat.v1.ChatService" }
 cluster = "lark-grpc"
 stream_timeout = "1h"
+plugins.auth.providers = ["ward"]
+
+# till's HTTP/JSON API, for users: their top-ups, payments, credit and
+# subscriptions. Backends call till inside the network with their till
+# keys, and Stripe's webhook, /stripe/webhook, reaches till directly or
+# through a route of its own that is public, as till checks its signature.
+[[routes]]
+name = "till"
+match = { hosts = ["pay.example.com"], prefix = "/v1" }
+cluster = "till-http"
+timeout = "30s"
+plugins.auth.providers = ["ward"]
+plugins.rate_limit.per_subject = { rate = 10, burst = 20 }
+plugins.cors.allowed_origins = ["https://app.example.com"]
+plugins.cors.allowed_methods = ["GET", "POST", "OPTIONS"]
+plugins.cors.allowed_headers = ["Authorization", "Content-Type"]
+
+[[routes]]
+name = "till-grpc"
+match = { hosts = ["pay.example.com"], prefix = "/till.payment.v1." }
+cluster = "till-grpc"
+timeout = "30s"
 plugins.auth.providers = ["ward"]
 
 # pier's WebSocket. Browsers cannot set headers on a WebSocket, so the

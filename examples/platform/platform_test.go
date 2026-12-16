@@ -19,7 +19,7 @@ import (
 func TestConfig(t *testing.T) {
 	cfg := load(t, "quay.toml")
 	ward := cfg.Auth.Providers[0]
-	if ward.Kind() != "ward" || len(cfg.Routes) != 5 || len(cfg.Listeners) != 2 {
+	if ward.Kind() != "ward" || len(cfg.Routes) != 7 || len(cfg.Listeners) != 2 {
 		t.Errorf("unexpected configuration: %+v", cfg)
 	}
 }
@@ -28,7 +28,7 @@ func TestConfig(t *testing.T) {
 // whose gRPC clusters follow Consul.
 func TestLocal(t *testing.T) {
 	cfg := load(t, "config/quay.toml")
-	if len(cfg.Routes) != 6 || cfg.Discovery["consul"].Consul == nil {
+	if len(cfg.Routes) != 8 || cfg.Discovery["consul"].Consul == nil {
 		t.Errorf("unexpected configuration: %+v", cfg)
 	}
 }

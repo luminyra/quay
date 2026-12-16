@@ -1,6 +1,7 @@
 # The Luminyra platform on one machine: quay in front of ward, lark, pier,
-# bell and weir, each registered in Consul while it is ready, with traces in
-# Jaeger. up.sh writes the configurations under local/ and starts it; see
+# bell, weir and till, each registered in Consul while it is ready, with
+# traces in Jaeger. till pays through a fake Stripe, or Stripe's test mode
+# with STRIPE_SECRET_KEY. up.sh writes the configurations under local/ and starts it; see
 # README.md. The images build from the Luminyra workspace root, so that they
 # use the libraries that go.work lists.
 name: luminyra
@@ -112,6 +113,42 @@ services:
     volumes:
       - ./local/weir.toml:/etc/weir/weir.toml:ro
     depends_on: *infra
+
+  till:
+    build: { <<: *build, dockerfile: till/Dockerfile, target: till }
+    volumes:
+      - ./local/till.toml:/etc/till/till.toml:ro
+    ports:
+      - "127.0.0.1:18082:8080" # the backend API, for check.sh
+    depends_on:
+      <<: *infra
+      stripe: { condition: service_started }
+
+  # A fake of Stripe for till, never for production: its pages, such as the
+  # Checkout URLs till hands out, are at http://127.0.0.1:12111. It posts
+  # Stripe's events to till's /stripe/webhook. up.sh points till at Stripe's
+  # test mode instead when STRIPE_SECRET_KEY is set; this one then idles.
+  stripe:
+    build: { <<: *build, dockerfile: till/Dockerfile, target: stripe-fake }
+    env_file: ./local/stripe-fake.env
+    ports:
+      - "127.0.0.1:12111:12111"
+
+  # Stripe's test mode only, with STRIPE_SECRET_KEY: forwards the account's
+  # events to till inside the network, so that till needs no public URL.
+  stripe-cli:
+    image: stripe/stripe-cli:v1.56.4@sha256:b00156813544c55b305ce8d9abb071ecfac936262910fcb80d6208d312b387a0
+    profiles: [stripe]
+    command:
+      - listen
+      - --forward-to
+      - till:8080/stripe/webhook
+      - --events
+      - payment_intent.succeeded,payment_intent.payment_failed,payment_intent.canceled,payment_intent.requires_action,payment_intent.processing,checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,charge.refunded,charge.dispute.created,charge.dispute.closed,refund.created,refund.updated,refund.failed,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,invoice.paid,invoice.payment_failed,invoice.finalized,invoice.updated,invoice_payment.paid
+    env_file:
+      - path: ./local/stripe-cli.env # STRIPE_API_KEY
+        required: false
+    depends_on: [till]
 
   quay:
     build: { <<: *build, dockerfile: quay/Dockerfile }
