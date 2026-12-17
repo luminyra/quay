@@ -1,6 +1,6 @@
 module github.com/luminyra/quay
 
-go 1.27
+go 1.27.0
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0
@@ -8,7 +8,7 @@ require (
 	github.com/luminyra/codec v0.5.0
 	github.com/luminyra/conf v0.5.0
 	github.com/luminyra/conf/consul v0.5.0
-	github.com/luminyra/disc v0.4.0
+	github.com/luminyra/disc v0.5.0
 	github.com/luminyra/disc/consul v0.5.0
 	github.com/luminyra/disc/k8s v0.2.0
 	github.com/luminyra/glot v0.1.0
@@ -21,12 +21,12 @@ require (
 	github.com/luminyra/obs/telemetry v0.7.0
 	github.com/luminyra/resil v0.6.1
 	github.com/luminyra/resil/nats v0.1.0
-	github.com/luminyra/seal v0.7.0
+	github.com/luminyra/seal v0.8.0
 	github.com/luminyra/sl v0.7.0
 	github.com/luminyra/srv v0.7.0
 	github.com/luminyra/trans v0.6.0
-	github.com/luminyra/trans/rest v0.4.0
-	github.com/luminyra/trans/rpc v0.5.1
+	github.com/luminyra/trans/rest v0.5.0
+	github.com/luminyra/trans/rpc v0.6.0
 	github.com/luminyra/trans/sse v0.3.0
 	github.com/luminyra/trans/ws v0.5.0
 	github.com/luminyra/veto v0.3.1
@@ -36,9 +36,9 @@ require (
 	go.opentelemetry.io/otel/sdk v1.48.0
 	go.opentelemetry.io/otel/sdk/metric v1.48.0
 	go.opentelemetry.io/otel/trace v1.48.0
-	golang.org/x/crypto v0.60.0
-	google.golang.org/genproto/googleapis/api v0.0.0-20261202194610-22e8acf14972
-	google.golang.org/genproto/googleapis/rpc v0.0.0-20261202194610-22e8acf14972
+	golang.org/x/crypto v0.61.0
+	google.golang.org/genproto/googleapis/api v0.0.0-20261214173527-5f09e1c32006
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
 )
@@ -54,13 +54,13 @@ require (
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/puddle/v2 v2.2.3 // indirect
-	github.com/klauspost/compress v1.20.0 // indirect
+	github.com/klauspost/compress v1.21.0 // indirect
 	github.com/luminyra/coll v0.1.2 // indirect
 	github.com/luminyra/conc v0.4.0 // indirect
 	github.com/luminyra/errs v0.2.0 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
 	github.com/luminyra/obs v0.1.3 // indirect
-	github.com/nats-io/nkeys v0.4.16 // indirect
+	github.com/nats-io/nkeys v0.5.1 // indirect
 	github.com/nats-io/nuid v1.0.1 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0 // indirect
@@ -74,6 +74,6 @@ require (
 	go.opentelemetry.io/proto/otlp v1.11.0 // indirect
 	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 )
