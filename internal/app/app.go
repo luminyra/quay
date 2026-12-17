@@ -48,23 +48,49 @@ type Options struct {
 
 const defaultReadHeaderTimeout, defaultIdleTimeout = 10 * time.Second, 2 * time.Minute
 
-// Program returns how quay loads its configuration: from a Consul key when
-// QUAY_CONSUL_KEY is set, then the file that -config names, then the
-// environment.
-func Program(lookup func(string) (string, bool)) (conf.Program, []conf.Trigger) {
+// Sources are where quay's configuration comes from.
+type Sources struct {
+	Program  conf.Program
+	Triggers []conf.Trigger
+	control  *controlClient
+}
+
+// Load returns how quay loads its configuration for the command-line
+// arguments args: from a control plane when the file's control section or
+// QUAY_CONTROL_URL names one, or from a Consul key when QUAY_CONSUL_KEY is
+// set; then from the file that -config names, then the environment. Offline,
+// a control plane is not asked, and its revision comes from the cache, if
+// any, as quay check needs.
+func Load(args []string, lookup func(string) (string, bool), version string, offline bool) (Sources, error) {
 	if lookup == nil {
 		lookup = os.LookupEnv
 	}
 	program := conf.Program{Name: "quay", Decode: config.Decode, Keys: "toml", Env: true, Lookup: lookup}
-	key, ok := lookup("QUAY_CONSUL_KEY")
-	if !ok || key == "" {
-		return program, nil
+	ctl, err := bootstrap(args, lookup)
+	if err != nil {
+		return Sources{}, err
 	}
-	kv := consul.KVConfig{Key: key}
-	kv.Addr, _ = lookup("QUAY_CONSUL_ADDR")
-	kv.Token, _ = lookup("QUAY_CONSUL_TOKEN")
-	program.Sources = []conf.Source{consul.KV(kv, config.Decode)}
-	return program, []conf.Trigger{consul.Changes(kv)}
+	key, _ := lookup("QUAY_CONSUL_KEY")
+	switch {
+	case ctl.Enabled() && key != "":
+		return Sources{}, errors.New("control.url and QUAY_CONSUL_KEY both supply the routes; choose one")
+	case ctl.Enabled():
+		client, err := newControlClient(ctl, version, lookup)
+		if err != nil {
+			return Sources{}, err
+		}
+		client.offline = offline
+		program.Decode = withoutManaged(config.Decode)
+		program.Sources = []conf.Source{client.source}
+		return Sources{Program: program, Triggers: []conf.Trigger{client.follow}, control: client}, nil
+	case key != "":
+		kv := consul.KVConfig{Key: key}
+		kv.Addr, _ = lookup("QUAY_CONSUL_ADDR")
+		kv.Token, _ = lookup("QUAY_CONSUL_TOKEN")
+		program.Sources = []conf.Source{consul.KV(kv, config.Decode)}
+		return Sources{Program: program, Triggers: []conf.Trigger{consul.Changes(kv)}}, nil
+	}
+	return Sources{Program: program}, nil
 }
 
 // app holds what the admin address and reloads share.
@@ -74,6 +100,7 @@ type app struct {
 	logger *slog.Logger
 
 	path       string // of the configuration file, if any
+	control    *controlClient
 	writeToken string
 	writing    sync.Mutex // serializes PUT /config
 
@@ -94,9 +121,13 @@ func Run(ctx context.Context, args []string, o Options) (err error) {
 	if out == nil {
 		out = os.Stderr
 	}
-	program, triggers := Program(o.Lookup)
+	sources, err := Load(args, o.Lookup, o.Version, false)
+	if err != nil {
+		return srv.UsageError(err)
+	}
+	program := sources.Program
 	program.Output = out
-	live, err := program.Watch[config.Config](args, triggers...)
+	live, err := program.Watch[config.Config](args, sources.Triggers...)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return err
@@ -105,10 +136,13 @@ func Run(ctx context.Context, args []string, o Options) (err error) {
 	}
 	logger := sl.New(out, live.Get().Log, telemetry.LogMiddleware())
 	slog.SetDefault(logger)
+	if sources.control != nil {
+		sources.control.setLogger(logger)
+	}
 
 	c := ioc.New()
 	register(c, wiring{
-		options: o, live: live, base: logger, path: configPath(args, o.Lookup), hup: hup,
+		options: o, live: live, base: logger, path: configPath(args, o.Lookup), hup: hup, control: sources.control,
 	})
 	defer func() {
 		// What fails to close is reported, as before quay ran on a
@@ -212,9 +246,15 @@ func (a *app) apply() error {
 	if err := a.gw.Apply(cfg); err != nil {
 		a.lastError = err.Error()
 		a.logger.Error("configuration rejected; the previous one stays", slog.Any("error", err))
+		if a.control != nil {
+			a.control.rejectedRevision(err)
+		}
 		return err
 	}
 	a.applied, a.lastError = cfg, ""
+	if a.control != nil {
+		a.control.appliedRevision(cfg.ControlRevision)
+	}
 	a.logger.Info("configuration applied", slog.Int("routes", len(cfg.Routes)), slog.Int("clusters", len(cfg.Clusters)))
 	return nil
 }
@@ -236,6 +276,9 @@ func (a *app) failed(err error) {
 	a.lastError = err.Error()
 	a.mu.Unlock()
 	a.logger.Error("configuration not reloaded; the previous one stays", slog.Any("error", err))
+	if a.control != nil {
+		a.control.rejectedRevision(err)
+	}
 }
 
 type adminStatus struct {

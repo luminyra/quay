@@ -31,6 +31,9 @@ routes = [{name = "a", cluster = "a", plugins = {auth = {public = true}}}]
 		{[]string{"apikey", "-prefix", "quay"}, "key (shown once): quay_", true},
 		{[]string{"apikey", "-prefix", "!"}, "", false},
 		{[]string{"apikey", "-nope"}, "", false},
+		{[]string{"apikey", "-role", "publisher", "-name", "ci"}, "role = \"publisher\"", true},
+		{[]string{"apikey", "-role", "root"}, "", false},
+		{[]string{"apikey", "-role", "node", "-prefix", "quay"}, "", false},
 		{[]string{"version"}, "", true},
 		{[]string{"-config", dir + "/none"}, "", false},
 	} {

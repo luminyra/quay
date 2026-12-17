@@ -1,0 +1,18 @@
+# A gateway that takes its providers, clusters and routes from the control
+# plane in control.toml: go run ./cmd/quay -config examples/control/quay.toml
+# The file keeps what belongs to this machine; [control] supplies the rest.
+
+[[listeners]]
+name = "public"
+address = "127.0.0.1:8080"
+
+[admin]
+address = "127.0.0.1:9901"
+
+[control]
+url = "http://127.0.0.1:9902"
+node = "gateway-1"
+# The demo node key from control.toml, public knowledge.
+key = "qcp_eEyiAtar2DBW_t96IsmhpNQWsWgGDtUeyWIAmihNK0FzJ4PAEsx"
+# The last revision applied, to start on when the control plane is down.
+cache = "/tmp/quay-control-revision.toml"

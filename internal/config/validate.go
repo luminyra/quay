@@ -44,6 +44,8 @@ func Reserved(name string) bool {
 
 const reservedNames = "Identity-* and X-Quay-*"
 
+var nodeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+
 var namePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$`)
 
 type problems struct{ list []veto.Violation }
@@ -159,6 +161,20 @@ func (c *Config) validateServer(p *problems) {
 	if !c.Admin.Disabled {
 		if _, _, err := net.SplitHostPort(c.Admin.Address); err != nil {
 			p.add("admin.address", "must be host:port")
+		}
+	}
+	if ct := c.Control; ct.Enabled() {
+		if u, err := url.Parse(ct.URL); err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
+			p.add("control.url", "must be an http or https URL")
+		}
+		if (ct.Key == "") == (ct.KeyFile == "") {
+			p.add("control.key", "needs exactly one of key and key_file")
+		}
+		if ct.Node != "" && !nodeName.MatchString(ct.Node) {
+			p.add("control.node", "must be letters, digits, '.', '_', ':' and '-', at most 128")
+		}
+		if ct.TLS != nil && (ct.TLS.CertFile == "") != (ct.TLS.KeyFile == "") {
+			p.add("control.tls", "needs both cert_file and key_file, or neither")
 		}
 	}
 	if t := c.Admin.WriteToken; t != "" && len(t) < 16 {
@@ -536,7 +552,8 @@ func (c *Config) Lane() lane.Config {
 
 func (c *Config) validateRoutes(p *problems, providers map[string]string, clusters map[string]Cluster) {
 	http := len(c.Listeners) == 0 || slices.ContainsFunc(c.Listeners, func(l Listener) bool { return l.TCP == nil })
-	if len(c.Routes) == 0 && http {
+	// A control plane supplies the routes, and has checked that they exist.
+	if len(c.Routes) == 0 && http && !c.Control.Enabled() {
 		p.add("routes", "at least one route is required")
 	}
 	if err := c.Lane().Validate(); err != nil {

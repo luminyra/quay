@@ -1,0 +1,39 @@
+# quay's control plane: go run ./cmd/quay control -config examples/control/control.toml
+# Every key is described in the README's "Control plane" section.
+
+[http]
+address = "127.0.0.1:9902"
+# The web console in web/, served from its own origin.
+cors_origins = ["http://localhost:5173"]
+
+[database]
+url = "postgres://postgres:quay@127.0.0.1:5432/quay?sslmode=disable"
+
+# People sign in to the console at ward; their roles in this ward app,
+# viewer, editor or publisher, say what they may do.
+# [ward]
+# issuer = "https://auth.example.com"
+# app = "01J9ZQ4M3V6B7N8P9R0S1T2U3W"
+
+# Keys for the command line, automation and the gateways, made with
+# quay apikey -role ROLE -name NAME. These two are public knowledge:
+#   publisher: qcp_Z7vyENCvUsMY_OKPUIL0W1O8gpz2rWy5ZoveiGkOr0isY4Yehqr
+#   node:      qcp_eEyiAtar2DBW_t96IsmhpNQWsWgGDtUeyWIAmihNK0FzJ4PAEsx
+# Replace them before real use.
+[[keys]]
+id = "Z7vyENCvUsMY"
+sha256 = "7e0f6edc1fe6a3c46602557f15a0391807b63963c4facdc38ebb6acddb958745"
+name = "demo-admin"
+role = "publisher"
+
+[[keys]]
+id = "eEyiAtar2DBW"
+sha256 = "2d98b8696259ed72b9dbfe577d55f1a43ffb1901bbad00c3fcbcb5e8dcdd29c0"
+name = "gateways"
+role = "node"
+
+# What the gateways' own files provide, so that the control plane checks a
+# revision as they will.
+[validation]
+discovery = []
+shared_store = false

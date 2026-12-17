@@ -1,0 +1,33 @@
+# The demo's providers, clusters and routes, for the control plane:
+#   quay ctl import examples/control/routes.toml
+#   quay ctl publish -m "Route the demo backend"
+
+[[auth.providers]]
+name = "keys"
+api_key.prefix = "demo"
+api_key.keys = [
+  # demo_tZ6Du78cemnD_DXKyr62HTqTygOvyIcmHpUPGXOQduv1y1SW7Zl, public knowledge.
+  { id = "tZ6Du78cemnD", sha256 = "14dce2c37cfecbc5200357c373acef5ad02df05d431f40f3f7f935f46be7fd8a", subject = "demo-client", scopes = ["echo.read"] },
+]
+
+[[clusters]]
+name = "echo"
+protocol = "h2c"
+endpoints = [{ address = "127.0.0.1:50051" }]
+health_check = { type = "grpc", interval = "2s" }
+
+[[routes]]
+name = "echo-rest"
+match.prefix = "/v1"
+cluster = "echo"
+timeout = "5s"
+transcode.services = ["test.v1.Echo"]
+plugins.auth.public = true
+plugins.rate_limit.per_ip = { rate = 5, burst = 10 }
+
+[[routes]]
+name = "echo-grpc"
+match.prefix = "/test.v1.Echo"
+cluster = "echo"
+plugins.auth.providers = ["keys"]
+plugins.auth.scopes = ["echo.read"]

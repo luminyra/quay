@@ -59,8 +59,12 @@ func load(t *testing.T, name string) config.Config {
 	if err := os.WriteFile(file, []byte(strings.ReplaceAll(string(data), path, secret)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	program, _ := app.Program(func(string) (string, bool) { return "", false })
-	cfg, err := program.Load[config.Config]([]string{"-config", file})
+	args := []string{"-config", file}
+	sources, err := app.Load(args, func(string) (string, bool) { return "", false }, "test", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := sources.Program.Load[config.Config](args)
 	if err != nil {
 		t.Fatal(err)
 	}

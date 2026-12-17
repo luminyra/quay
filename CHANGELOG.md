@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-17
+
+Released as `v0.11.0`.
+
+### Added
+
+- A control plane, `quay control`: it keeps the providers, clusters and routes of a fleet of gateways in PostgreSQL as a draft, checks the draft as a gateway would, and publishes it as numbered revisions that never change. Editors change resources with optimistic locking; publishers publish exactly the draft they reviewed, roll back to any revision, and see which revision each gateway runs, or which one it rejected and why. Every change is in an audit log. People sign in with ward and their roles in the console's ward app (viewer, editor, publisher); the command line, automation and gateways use keys made with `quay apikey -role`. With `consul`, the active revision is also kept in a Consul KV entry for gateways that read their routes there. See the README's "Control plane".
+- A gateway's `control` section (or `QUAY_CONTROL_URL` and its siblings) takes `auth.providers`, `clusters` and `routes` from a control plane: it long-polls for new revisions and applies them like a reload, reports what it runs, keeps the last revision in `control.cache`, and starts on that file when the control plane cannot be reached. `${NAME}` in a revision is filled from the gateway's environment; the control plane refuses secrets written out.
+- `quay ctl` drives a control plane: `status`, `list`, `import`, `export`, `diff`, `publish`, `revisions`, `rollback` and `nodes`, with `QUAY_CTL_URL` and `QUAY_CTL_KEY`.
+- The web console in `web/`, a static site deployed apart from the control plane: it signs in with ward (or a key), edits resources in forms or as TOML, reviews the draft's diff, publishes, rolls back, and shows the gateways and the audit log, in English and Chinese.
+- Conflicts in the control plane's API carry a `code` (`stale`, `dirty`, …) beside `error`.
+- `examples/control` runs a control plane and a gateway that follows it.
+
+### Changed
+
+- `quay apikey` prints the record as TOML; `-role` and `-name` make a control plane key.
+- `quay check` with a `control` section checks the cached revision, without asking the control plane.
+- Requires cask v0.5.0, disc/consul v0.5.0 and pgx v5.13.0.
+
 ## [0.10.0] - 2026-12-16
 
 Released as `v0.10.0`.

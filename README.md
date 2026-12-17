@@ -13,7 +13,8 @@ A gRPC-first API gateway assembled from the [Luminyra](https://github.com/luminy
 - TCP forwarding for what is not HTTP;
 - its own errors in the client's language, for HTTP and gRPC, by `Accept-Language`;
 - discovery by DNS, Consul or Kubernetes EndpointSlices;
-- hot reload, graceful shutdown, zero-downtime binary upgrade, metrics and tracing.
+- hot reload, graceful shutdown, zero-downtime binary upgrade, metrics and tracing;
+- a control plane, `quay control`, that keeps the providers, clusters and routes of a fleet of gateways in PostgreSQL, lets people edit them in a web console, over its API or with `quay ctl`, and publishes them as numbered revisions that every gateway follows, reports on and can be rolled back from ([Control plane](#control-plane)).
 
 <p align="center"><img src="https://images.luminyra.dev/luminyra/github/quay/cover-v4.webp" alt="A lighthouse guides a paper boat." width="640"></p>
 
@@ -67,6 +68,9 @@ curl localhost:9901/metrics
 | `quay -config quay.toml` | serves |
 | `quay check -config quay.toml` | validates the file and loads the certificates, keys and descriptor sets it names, without serving or contacting anything; exit status 2 on error |
 | `quay apikey -prefix name` | prints a new API key, shown once, and its record for the configuration |
+| `quay apikey -role publisher -name ci` | prints a new [control plane](#control-plane) key and its record |
+| `quay control -config control.toml` | serves the [control plane](#control-plane) |
+| `quay ctl <command>` | drives a control plane from the command line, see [quay ctl](#quay-ctl) |
 | `quay version` | prints the version |
 
 ## Configuration
@@ -95,6 +99,7 @@ The file is [TOML](https://toml.io). Durations are strings such as `"500ms"`, `"
 | `auth.identity` | yes | `secret` or `secret_file` (base64 of 32 bytes or more, the file read again on each reload): signs the [identity headers](#identity-headers) |
 | `clusters` | yes | backends |
 | `routes` | yes | which requests go where, under which policies |
+| `control` | restart | take `auth.providers`, `clusters` and `routes` from a [control plane](#control-plane) instead |
 
 A change to a `restart` section is logged and ignored until the next start or binary upgrade.
 
@@ -634,9 +639,146 @@ The keys of quay's messages are `quay/<NAME>` and, for upstream and routing erro
 
 What a backend answers is never rewritten on a passed-through request. quay forwards `Accept-Language` to backends, also on transcoded calls, so that services localize their own errors; an error that a [trans](https://github.com/luminyra/trans) server has translated stays as it is. On a transcode route, quay translates the generic messages that replace a backend's private errors, and a backend's business reason when the files have its key.
 
+## Control plane
+
+A gateway's file is enough for one machine. For a fleet, `quay control` keeps the providers, clusters and routes in PostgreSQL, and every gateway takes them from it. People change them in the [web console](web), over the API or with `quay ctl`. A change goes into a **draft** first. Publishing the draft makes it a numbered **revision**, which never changes afterwards, and the gateways apply it within a second. Each gateway reports the revision it runs, or the one it rejected and why, and any earlier revision can be published again.
+
+```sh
+docker run -d --name quay-pg -e POSTGRES_PASSWORD=quay -e POSTGRES_DB=quay -p 127.0.0.1:5432:5432 postgres:18
+go run ./examples/backend                                         # the demo backend
+go run ./cmd/quay control -config examples/control/control.toml   # the control plane on 127.0.0.1:9902
+
+export QUAY_CTL_URL=http://127.0.0.1:9902
+export QUAY_CTL_KEY=qcp_Z7vyENCvUsMY_OKPUIL0W1O8gpz2rWy5ZoveiGkOr0isY4Yehqr   # the demo publisher key
+go run ./cmd/quay ctl import examples/control/routes.toml
+go run ./cmd/quay ctl publish -m "Route the demo backend"
+
+go run ./cmd/quay -config examples/control/quay.toml                # a gateway that follows it
+curl localhost:8080/v1/echo/hello
+go run ./cmd/quay ctl nodes                                       # gateway-1 runs revision 1
+```
+
+The keys in `examples/control` are public knowledge. Make your own with `quay apikey -role`.
+
+### What stays in the gateway's file
+
+The control plane holds `auth.providers`, `clusters` and `routes`. Everything else belongs to each machine and stays in its file: listeners and their certificates, the admin address, `discovery`, `shared_store`, `auth.identity`, telemetry and `trusted_proxies`. A gateway with a `control` section refuses a file that also has `routes`, `clusters` or `auth.providers`.
+
+```toml
+[control]
+url = "https://quay-control.internal:9902"
+key_file = "/run/secrets/quay-control-key"   # or key, or QUAY_CONTROL_KEY
+cache = "/var/lib/quay/revision.toml"
+# node = "gateway-1"                         # the default is the host name
+# tls = {ca_file, cert_file, key_file}       # private authorities and a client certificate; the files reload
+```
+
+`QUAY_CONTROL_URL`, `QUAY_CONTROL_NODE`, `QUAY_CONTROL_KEY` (or `QUAY_CONTROL_KEY_FILE`) and `QUAY_CONTROL_CACHE` set the same without a file section. `control` and `QUAY_CONSUL_KEY` cannot both supply the routes.
+
+A gateway asks for the active revision when it starts and then waits for the next one with a long poll, so a publication reaches it at once. It applies a revision like a [reload](#operating): requests in flight finish on the old one, and a revision it cannot apply, such as one that names a file it lacks, is reported and the previous one stays. It writes each revision it applies to `cache`. If the control plane cannot be reached when the gateway starts, it starts on that file, and it keeps serving the last revision for as long as the control plane is away. `quay check` reads the cache instead of asking.
+
+Secrets are not stored in the control plane. HMAC key secrets and `api_key.store.token` must be `${NAME}` references, which each gateway fills from its own environment, or the `_file` settings; the control plane rejects a secret written out. `${NAME}` works in any other value too, such as an address that differs by region.
+
+### Running the control plane
+
+```toml
+[http]
+address = ":9902"
+cors_origins = ["https://quay-console.example.com"]   # the web console's origin
+# tls = {cert_file, key_file, client_ca_file}         # HTTPS, and certificates from the gateways
+
+[database]
+url = "postgres://quay@db:5432/quay"
+password = "${QUAY_CONTROL_DATABASE_PASSWORD}"
+
+[ward]
+issuer = "https://auth.example.com"
+app = "01J9ZQ4M3V6B7N8P9R0S1T2U3W"   # the console's ward app
+
+[[keys]]                              # quay apikey -role node -name gateways
+id = "eEyiAtar2DBW"
+sha256 = "2d98b8696259ed72b9dbfe577d55f1a43ffb1901bbad00c3fcbcb5e8dcdd29c0"
+name = "gateways"
+role = "node"
+
+[validation]
+discovery = ["consul"]   # the discovery entries that the gateways' files have
+shared_store = true      # the gateways have a shared_store
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `http.address` | `:9902` | serves the API, `/livez`, `/readyz` and `/metrics` |
+| `http.tls` | none | like a [listener's](#listeners) `tls`: HTTPS, and with `client_ca_file` the gateways' certificates |
+| `http.cors_origins` | none | origins of the web console |
+| `http.long_poll` | `30s` | how long a gateway's request for a new revision is held |
+| `database` | required | PostgreSQL, as [cask](https://github.com/luminyra/cask)'s `PoolConfig`: `url`, `password`, pool sizes. The schema is created at start |
+| `ward` | none | `{issuer, app, jwks_url, jwks}`: sign people in at [ward](https://github.com/luminyra/ward) |
+| `keys` | | `[{id, sha256, name, role, expires_at}]`: keys for the command line, automation and the gateways. Without `ward`, at least one |
+| `validation` | | `{discovery, shared_store, shared_max_window}`: what the gateways' files provide, which a revision may use |
+| `consul` | none | `{addr, key, token, interval}`: also write the active revision to a Consul KV entry |
+| `discovery` | | register in Consul as `quay-control`, like the platform's other services |
+| `log`, `telemetry`, `lifecycle` | | as for the gateway |
+
+`QUAY_CONTROL_` variables override the file, such as `QUAY_CONTROL_DATABASE_URL`. Several control planes can share one database; each learns of the others' publications within two seconds.
+
+**Roles.** A caller is a **viewer**, who reads everything; an **editor**, who also changes the draft; or a **publisher**, who also publishes, rolls back and removes gateways from the list. A key carries its role. People sign in at ward's login page from the console, and their roles in the console's ward app say which they are; someone with none of the three is refused. A **node** key lets a gateway fetch revisions and report, and nothing else. The audit log names each change's author.
+
+**Validation.** The control plane checks every revision as a gateway checks its file, with the discovery entries and shared store that `validation` declares. It cannot read the files that a revision names, such as certificates and descriptor sets; a gateway that lacks one rejects the revision and reports it.
+
+**Consul.** With `consul`, the control plane also keeps a Consul KV entry equal to the active revision's document, checking it every `interval` (`30s`) and after each publication, and rewriting it when it differs. Gateways that read their routes from Consul with `QUAY_CONSUL_KEY` then follow the control plane too, though they do not report what they run.
+
+### quay ctl
+
+`quay ctl` drives a control plane named by `QUAY_CTL_URL` with the key in `QUAY_CTL_KEY`, or `-url` and `-key`:
+
+| Command | Does |
+| --- | --- |
+| `status` | the active revision, the draft's changes and the gateways' states |
+| `list [provider\|cluster\|route]` | the draft's resources, each with its version and change |
+| `import FILE` | makes the providers, clusters and routes of `FILE` (or `-`, standard input) the draft, and shows the diff |
+| `export [-revision N]` | prints the draft, or revision `N`, as TOML |
+| `diff` | what the draft changes from the active revision, and the problems that block publishing |
+| `publish -m MESSAGE` | shows the diff and publishes exactly that draft |
+| `revisions` | the revisions, newest first, the active one marked |
+| `rollback N [-m MESSAGE] [-force]` | publishes revision `N`'s content as a new revision and makes it the draft; `-force` discards unpublished changes to the draft |
+| `nodes` | each gateway, its state, revision, version and error |
+
+To keep the routes in Git, run `quay ctl import routes.toml && quay ctl publish -m "$COMMIT_MESSAGE"` from CI with a publisher key.
+
+### API
+
+JSON over HTTP under `/v1/`, with `Authorization: Bearer` and a ward access token or a key. Errors are `{"error"}`, and conflicts add a `code`: `not_found`, `exists`, `stale`, `no_changes`, `draft_changed` or `dirty` (a rollback over unpublished draft changes); a rejected configuration is 422 with `problems: [{kind, name, field, message}]`.
+
+| Endpoint | Role | Does |
+| --- | --- | --- |
+| `GET /v1/login` | none | `{"ward": {"issuer", "client_id"}}` for the console's sign-in, or `{"ward": null}` |
+| `GET /v1/me` | viewer | the caller: `{subject, name, role, via}` |
+| `GET /v1/overview` | viewer | the active revision, the draft's changes, resource counts, gateways by state and the Consul copy |
+| `GET /v1/resources?kind=` | viewer | the draft's resources with `version` and `change` (`added`, `modified`, or `removed` with the published spec) |
+| `GET /v1/resources/{kind}/{name}` | viewer | one resource: `{kind, name, spec, version, updated_by, updated_at}` |
+| `PUT /v1/resources/{kind}/{name}` | editor | `{spec, version}`: creates it with version 0, or replaces the version read; 409 when it changed meanwhile |
+| `DELETE /v1/resources/{kind}/{name}?version=` | editor | removes it from the draft |
+| `GET /v1/draft` | viewer | `{base, sha256, changes, diff, problems}` against the active revision |
+| `POST /v1/draft/import` | editor | a TOML document becomes the draft |
+| `POST /v1/draft/discard` | editor | the draft becomes the active revision again |
+| `GET /v1/export?revision=` | viewer | the draft, or a revision, as TOML |
+| `POST /v1/revisions` | publisher | `{message, draft_sha256}`: publishes the draft, if it is still the one whose digest the publisher reviewed |
+| `GET /v1/revisions?before=&limit=` | viewer | revisions, newest first, with `active` and `next` |
+| `GET /v1/revisions/{n}` | viewer | a revision with its document and resources |
+| `GET /v1/revisions/{n}/diff?against=` | viewer | its changes against `against`, the previous revision by default |
+| `POST /v1/revisions/{n}/rollback` | publisher | `{message, force}`: publishes revision `n`'s content again |
+| `GET /v1/nodes` | viewer | the gateways: `current`, `behind`, `failing` (rejected the active revision) or `offline` (not heard from for twice the long poll and 30 seconds) |
+| `DELETE /v1/nodes/{name}` | publisher | forgets a gateway, which reappears when it next asks |
+| `GET /v1/audit?before=&limit=` | viewer | who changed what, newest first |
+| `GET /v1/node/config?node=&revision=&wait=` | node | the active revision as TOML with `Quay-Revision`, once it is not `revision`; 304 after the wait |
+| `POST /v1/node/report` | node | `{node, quay_version, revision, rejected_revision, error, started_at}` |
+
+A resource's `spec` has the keys of the configuration file, as in its `[[routes]]`, `[[clusters]]` or `[[auth.providers]]` table, with durations as strings such as `"5s"`.
+
 ## Operating
 
-**Reload.** quay reloads when the `-config` file (or the Consul key) changes, on `SIGHUP` and on `POST /reload`. Requests in flight finish on the configuration they started with. An invalid configuration is logged, shown in `/status`, and the previous one stays. Rate limiter buckets survive for rules that did not change, as do JWKS caches, HMAC nonces and upstream connection pools. Changes to certificates are picked up on their own; other files that the configuration names (keys, secrets) are read again on `SIGHUP`.
+**Reload.** quay reloads when the `-config` file (or the Consul key, or the control plane's active revision) changes, on `SIGHUP` and on `POST /reload`. Requests in flight finish on the configuration they started with. An invalid configuration is logged, shown in `/status`, and the previous one stays. Rate limiter buckets survive for rules that did not change, as do JWKS caches, HMAC nonces and upstream connection pools. Changes to certificates are picked up on their own; other files that the configuration names (keys, secrets) are read again on `SIGHUP`.
 
 **Shutdown.** On `SIGTERM` or `SIGINT` readiness fails, quay waits `lifecycle.drain_delay`, stops accepting and lets requests finish within `lifecycle.shutdown_timeout` (30s). See [srv](https://github.com/luminyra/srv) for the other `lifecycle` keys.
 

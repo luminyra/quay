@@ -1,0 +1,61 @@
+-- The schema of quay's control plane. Until 1.0 this migration changes in
+-- place instead of gaining new ones.
+
+-- The draft: every provider, cluster and route as editors left it, published
+-- or not. version rises with each change, so that two editors cannot
+-- overwrite each other unawares.
+CREATE TABLE quay_resources (
+	kind TEXT NOT NULL CHECK (kind IN ('provider', 'cluster', 'route')),
+	name TEXT NOT NULL,
+	spec JSONB NOT NULL,
+	version BIGINT NOT NULL CHECK (version > 0),
+	updated_by TEXT NOT NULL,
+	updated_at TIMESTAMPTZ NOT NULL,
+	PRIMARY KEY (kind, name)
+);
+
+-- Published revisions, which never change. document is what gateways get.
+CREATE TABLE quay_revisions (
+	number BIGINT PRIMARY KEY CHECK (number > 0),
+	document TEXT NOT NULL,
+	resources JSONB NOT NULL,
+	sha256 TEXT NOT NULL,
+	message TEXT NOT NULL,
+	author TEXT NOT NULL,
+	restored_from BIGINT REFERENCES quay_revisions (number),
+	created_at TIMESTAMPTZ NOT NULL
+);
+
+-- One row: the revision that gateways run, and how far the Consul copy got.
+CREATE TABLE quay_state (
+	singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+	active BIGINT REFERENCES quay_revisions (number),
+	consul_revision BIGINT NOT NULL DEFAULT 0,
+	consul_error TEXT NOT NULL DEFAULT '',
+	consul_at TIMESTAMPTZ
+);
+INSERT INTO quay_state DEFAULT VALUES;
+
+-- The gateways, as they last reported.
+CREATE TABLE quay_nodes (
+	name TEXT PRIMARY KEY,
+	address TEXT NOT NULL DEFAULT '',
+	quay_version TEXT NOT NULL DEFAULT '',
+	revision BIGINT NOT NULL DEFAULT 0,
+	rejected_revision BIGINT NOT NULL DEFAULT 0,
+	error TEXT NOT NULL DEFAULT '',
+	started_at TIMESTAMPTZ,
+	seen_at TIMESTAMPTZ NOT NULL
+);
+
+-- Who changed what, newest last.
+CREATE TABLE quay_audit (
+	id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+	at TIMESTAMPTZ NOT NULL,
+	actor TEXT NOT NULL,
+	action TEXT NOT NULL,
+	kind TEXT NOT NULL DEFAULT '',
+	name TEXT NOT NULL DEFAULT '',
+	revision BIGINT NOT NULL DEFAULT 0,
+	detail JSONB NOT NULL DEFAULT '{}'
+);

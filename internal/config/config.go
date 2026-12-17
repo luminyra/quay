@@ -39,7 +39,39 @@ type Config struct {
 	Auth           Auth                  `toml:"auth"`
 	Clusters       []Cluster             `toml:"clusters"`
 	Routes         []Route               `toml:"routes"`
+	// Control takes auth.providers, clusters and routes from a control
+	// plane instead of this file.
+	Control Control `toml:"control" env:"CONTROL" reload:"restart"`
+
+	// ControlRevision is the control plane's revision that auth.providers,
+	// clusters and routes came from, 0 when they came from elsewhere.
+	ControlRevision int64 `toml:"-"`
 }
+
+// Control is a control plane that a gateway takes its providers, clusters
+// and routes from, as revisions that it applies when they are published. It
+// keeps the last revision it applied in Cache, and starts on it when the
+// control plane cannot be reached.
+type Control struct {
+	// URL is the control plane's address, such as https://quay-control:9902.
+	// Empty, the default, keeps the routes in this file.
+	URL string `toml:"url" env:"URL"`
+	// Node names this gateway to the control plane; the default is the
+	// host name.
+	Node string `toml:"node" env:"NODE"`
+	// Key or KeyFile is a control plane key with the node role, made with
+	// quay apikey -role node. QUAY_CONTROL_KEY_FILE fills Key from a file.
+	Key     string `toml:"key" env:"KEY"`
+	KeyFile string `toml:"key_file"`
+	// Cache is the file that keeps the last revision applied.
+	Cache string `toml:"cache" env:"CACHE"`
+	// TLS reaches the control plane with private authorities or a client
+	// certificate; the files reload.
+	TLS *UpstreamTLS `toml:"tls"`
+}
+
+// Enabled reports whether the routes come from a control plane.
+func (c Control) Enabled() bool { return c.URL != "" }
 
 // I18n chooses the language of the errors that quay answers with, by each
 // request's Accept-Language header. It reloads, and so do the files.

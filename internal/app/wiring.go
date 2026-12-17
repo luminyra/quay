@@ -28,9 +28,10 @@ type wiring struct {
 	live    *conf.Live[config.Config]
 	// base is the logger before telemetry wraps it: the telemetry reports
 	// failed exports to it, so that they are not exported in turn.
-	base *slog.Logger
-	path string // of the configuration file, if any
-	hup  <-chan os.Signal
+	base    *slog.Logger
+	path    string // of the configuration file, if any
+	hup     <-chan os.Signal
+	control *controlClient
 }
 
 // startup is the configuration quay started with. The sections tagged
@@ -131,7 +132,7 @@ func register(c *ioc.Container, w wiring) {
 		w, live := c.Need[wiring](), c.Need[*conf.Live[config.Config]]()
 		a := &app{
 			live: live, gw: c.Need[ownedGateway]().gateway, logger: c.Need[*slog.Logger](),
-			writeToken: c.Need[startup]().Admin.WriteToken, path: w.path,
+			writeToken: c.Need[startup]().Admin.WriteToken, path: w.path, control: w.control,
 		}
 		if err := a.apply(); err != nil {
 			return nil, srv.UsageError(err)
@@ -223,6 +224,12 @@ func newService(c *ioc.Container) (*Service, error) {
 	// The transcoded streams end while the listeners drain.
 	public = append(public, srv.Drain("streams", a.gw))
 	service.Add(srv.Together(public...))
+	if ctl := w.control; ctl != nil {
+		workers = append(workers, srv.Worker("control-report", ctl.reporter))
+		for i, fn := range ctl.runs {
+			workers = append(workers, srv.Worker(fmt.Sprintf("control-certificates-%d", i), fn))
+		}
+	}
 	service.Add(workers...)
 	service.Add(
 		srv.Worker("config", a.live.Run),
