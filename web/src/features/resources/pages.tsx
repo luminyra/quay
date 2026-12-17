@@ -1,0 +1,294 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { Braces, FileDiff, ListChecks, RefreshCw, Save, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { type FieldValues, type Path, useForm } from "react-hook-form";
+import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
+
+import { ChangeBadge } from "@/components/badges";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { ErrorAlert } from "@/components/error-alert";
+import { PageHeader } from "@/components/page-header";
+import { Problems } from "@/components/problems";
+import { When } from "@/components/when";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+import { useSession } from "@/context/session";
+import { api, ApiError, enc, type Item, type Kind, type Problem } from "@/lib/api";
+import { kindKey, kindPath, newName } from "@/lib/kinds";
+import { draftQuery, resourcesQuery } from "@/lib/queries";
+import { applyPatch, type Obj } from "@/lib/spec";
+import { specToTOML, tomlToSpec } from "@/lib/toml";
+
+import { clusterForm } from "./cluster-form";
+import { fieldOf, type FormDef } from "./form-def";
+import { providerForm } from "./provider-form";
+import { routeForm } from "./route-form";
+
+type Tab = "form" | "toml";
+
+// ResourceEditor is a resource's page: a form for its common settings and
+// the whole resource as TOML, which the form leaves alone where it has no
+// field. Saving puts the resource in the draft, with the version it was
+// read at, so that a change made meanwhile is not overwritten; nothing
+// reaches a gateway until the draft is published.
+function ResourceEditor<V extends FieldValues>({ kind, def }: { kind: Kind; def: FormDef<V> }) {
+  const { t } = useTranslation();
+  const { can } = useSession();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { name } = useParams({ strict: false }) as { name: string };
+  const creating = name === newName;
+  const editable = can("editor");
+  const path = `/v1/resources/${kind}/${enc(name)}`;
+  const item = useQuery({ queryKey: ["resource", kind, name], queryFn: () => api.get<Item>(path), enabled: !creating, staleTime: Infinity, refetchOnWindowFocus: false, retry: (n, e) => !(e instanceof ApiError && e.status === 404) && n < 1 });
+  const others = useQuery(resourcesQuery());
+  const draft = useQuery(draftQuery);
+  const listed = others.data?.find((r) => r.kind === kind && r.name === name);
+  const schema = useMemo(() => def.schema(t), [def, t]);
+  const form = useForm<V>({ resolver: zodResolver(schema as never) as never, disabled: !editable });
+  const [tab, setTab] = useState<Tab>("form");
+  const [toml, setTOML] = useState("");
+  const [tomlError, setTOMLError] = useState("");
+  // base is the spec the form patches: as read, or as last typed as TOML.
+  const [base, setBase] = useState<Obj>({});
+  const loaded = useRef<number | null>(null);
+
+  const load = (spec: Obj) => {
+    setBase(spec);
+    form.reset(def.values(spec));
+    setTOML(specToTOML(spec));
+    setTOMLError("");
+  };
+  useEffect(() => {
+    if (creating) {
+      if (loaded.current !== 0) {
+        loaded.current = 0;
+        load({ name: "" });
+      }
+    } else if (item.data && loaded.current !== item.data.version) {
+      loaded.current = item.data.version;
+      load(item.data.spec);
+    }
+    // load is the same function every render; only a new version reloads.
+  }, [creating, item.data]);
+
+  // current is the spec as the open tab has it, or why it cannot be read.
+  const fromForm = (v: V): Obj => applyPatch(base, def.patch(v, base));
+  const switchTab = (next: Tab) => {
+    if (next === tab) return;
+    if (next === "toml") {
+      setTOML(specToTOML(fromForm(form.getValues())));
+      setTOMLError("");
+    } else {
+      try {
+        const spec = tomlToSpec(toml);
+        setBase(spec);
+        form.reset(def.values(spec));
+      } catch (e) {
+        setTOMLError((e as Error).message);
+        return;
+      }
+    }
+    setTab(next);
+  };
+
+  const save = useMutation({
+    meta: { inline: true },
+    mutationFn: async (spec: Obj) => {
+      const target = creating ? String(spec.name ?? "") : name;
+      if (!creating) spec = { ...spec, name };
+      return { target, saved: await api.put<Item>(`/v1/resources/${kind}/${enc(target)}`, { spec, version: creating ? 0 : (item.data?.version ?? 0) }) };
+    },
+    onSuccess: ({ target, saved }) => {
+      toast.success(t("resources.saved", { name: target }));
+      queryClient.setQueryData(["resource", kind, target], saved);
+      if (creating) void navigate({ to: `${kindPath[kind]}/$name`, params: { name: target }, replace: true });
+    },
+    onError: (e) => {
+      if (!(e instanceof ApiError)) return;
+      for (const p of e.problems) {
+        const field = fieldOf(def.fields, p.field);
+        if (field && tab === "form") form.setError(field as Path<V>, { type: "server", message: p.message });
+      }
+    },
+  });
+  const submit = () => {
+    save.reset();
+    if (tab === "form") {
+      void form.handleSubmit((v) => save.mutate(fromForm(v)))();
+      return;
+    }
+    try {
+      save.mutate(tomlToSpec(toml));
+    } catch (e) {
+      setTOMLError((e as Error).message);
+    }
+  };
+  const reload = async () => {
+    save.reset();
+    loaded.current = null;
+    await item.refetch();
+  };
+
+  const conflict = save.error instanceof ApiError && save.error.status === 409;
+  const serverProblems: Problem[] = save.error instanceof ApiError ? save.error.problems : [];
+  const draftProblems = (draft.data?.problems ?? []).filter((p) => p.kind === kind && p.name === name);
+  const key = kindKey[kind];
+  const notFound = item.error instanceof ApiError && item.error.status === 404;
+
+  return (
+    <>
+      <PageHeader
+        title={creating ? t(`${key}.new`) : name}
+        description={
+          creating ? (
+            t(`${key}.newNote`)
+          ) : item.data ? (
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <ChangeBadge change={listed?.change} />
+              <span>{t("resources.version", { version: item.data.version })}</span>
+              <span>
+                {t("resources.updatedBy", { who: item.data.updated_by })} <When value={item.data.updated_at} ago />
+              </span>
+            </span>
+          ) : undefined
+        }
+        actions={
+          editable &&
+          !notFound && (
+            <>
+              {!creating && item.data && (
+                <ConfirmDialog
+                  trigger={
+                    <Button variant="outline" className="text-destructive">
+                      <Trash2 data-icon="inline-start" />
+                      {t("common.delete")}
+                    </Button>
+                  }
+                  description={t("resources.deleteConfirm", { name })}
+                  onConfirm={() => api.del(path, { version: item.data!.version })}
+                  onDone={() => void navigate({ to: kindPath[kind] })}
+                />
+              )}
+              <Button onClick={submit} disabled={save.isPending || (!creating && !item.data)}>
+                {save.isPending ? <Spinner data-icon="inline-start" /> : <Save data-icon="inline-start" />}
+                {t("resources.saveDraft")}
+              </Button>
+            </>
+          )
+        }
+      />
+      {notFound ? (
+        <Alert className="max-w-2xl">
+          <AlertTitle>{t("resources.notFound")}</AlertTitle>
+          <AlertDescription>{listed?.change === "removed" ? t("resources.removedNote") : t("resources.notFoundNote")}</AlertDescription>
+          <AlertAction>
+            <Button size="sm" variant="outline" nativeButton={false} render={<Link to={kindPath[kind]} />}>
+              {t(`nav.pages.${key}`)}
+            </Button>
+          </AlertAction>
+        </Alert>
+      ) : (
+        <div className="flex flex-col gap-6">
+          <ErrorAlert error={item.error} />
+          {conflict && (
+            <Alert variant="destructive">
+              <AlertTitle>{creating ? t("resources.exists") : t("resources.stale")}</AlertTitle>
+              <AlertDescription>{creating ? save.error?.message : t("resources.staleNote")}</AlertDescription>
+              {!creating && (
+                <AlertAction>
+                  <Button size="sm" variant="outline" onClick={() => void reload()}>
+                    <RefreshCw data-icon="inline-start" />
+                    {t("resources.reload")}
+                  </Button>
+                </AlertAction>
+              )}
+            </Alert>
+          )}
+          {save.error && !conflict && serverProblems.length === 0 && <ErrorAlert error={save.error} />}
+          <Problems problems={serverProblems} title={t("resources.rejected")} own />
+          {draftProblems.length > 0 && serverProblems.length === 0 && <Problems problems={draftProblems} title={t("resources.draftProblems")} own />}
+          {!editable && <p className="text-sm text-muted-foreground">{t("resources.readOnly")}</p>}
+
+          <Tabs value={tab} onValueChange={(v) => switchTab(v as Tab)}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <TabsList>
+                <TabsTrigger value="form">
+                  <ListChecks />
+                  {t("resources.form")}
+                </TabsTrigger>
+                <TabsTrigger value="toml">
+                  <Braces />
+                  {t("resources.advanced")}
+                </TabsTrigger>
+              </TabsList>
+              {listed?.change && (
+                <Button size="sm" variant="ghost" nativeButton={false} render={<Link to="/draft" />}>
+                  <FileDiff data-icon="inline-start" />
+                  {t("resources.inDraft")}
+                </Button>
+              )}
+            </div>
+          </Tabs>
+          {tomlError && <ErrorAlert error={t("resources.tomlError", { reason: tomlError })} />}
+
+          {!creating && item.isPending ? (
+            <Skeleton className="h-96 w-full" />
+          ) : tab === "form" ? (
+            <form
+              noValidate
+              onSubmit={(e) => {
+                e.preventDefault();
+                submit();
+              }}
+              className="max-w-3xl"
+            >
+              <def.Fields form={form} control={form.control} others={others.data ?? []} creating={creating} spec={base} />
+            </form>
+          ) : (
+            <Card className="gap-3 px-4 py-4">
+              <p className="text-xs text-muted-foreground">{t(`${key}.tomlNote`)}</p>
+              <Textarea
+                aria-label={t("resources.advanced")}
+                value={toml}
+                readOnly={!editable}
+                onChange={(e) => {
+                  setTOML(e.target.value);
+                  setTOMLError("");
+                }}
+                spellCheck={false}
+                className="min-h-[28rem] font-mono text-[13px] leading-5"
+              />
+            </Card>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+// Each resource's page is its own editor, started afresh for another.
+function Page<V extends FieldValues>({ kind, def }: { kind: Kind; def: FormDef<V> }) {
+  const { name } = useParams({ strict: false }) as { name: string };
+  return <ResourceEditor key={name} kind={kind} def={def} />;
+}
+
+export function RoutePage() {
+  return <Page kind="route" def={routeForm} />;
+}
+
+export function ClusterPage() {
+  return <Page kind="cluster" def={clusterForm} />;
+}
+
+export function ProviderPage() {
+  return <Page kind="provider" def={providerForm} />;
+}

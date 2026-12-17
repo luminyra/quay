@@ -1,0 +1,192 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@luminyra/theme";
+@import "@fontsource-variable/ibm-plex-sans/wdth.css";
+
+@source "./";
+
+/* Type: IBM Plex Sans, self-hosted (the width axis gives the condensed
+   figures of the overview), with Noto Sans SC or the system's CJK face
+   for Chinese. Monospace is kept for configuration: TOML, diffs, names and digests. */
+@theme {
+  --font-sans: "IBM Plex Sans Variable", "Noto Sans SC Variable", "Noto Sans SC", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+
+  /* A scale of about 1.25: figures, page titles, section titles, body
+     and small print. */
+  --text-figure: 2.5rem;
+  --text-figure--line-height: 1;
+  --text-figure--letter-spacing: -0.02em;
+  --text-figure--font-weight: 500;
+  --text-title: 1.75rem;
+  --text-title--line-height: 2.125rem;
+  --text-title--letter-spacing: -0.015em;
+  --text-title--font-weight: 600;
+  --text-section: 1rem;
+  --text-section--line-height: 1.5rem;
+  --text-section--letter-spacing: -0.005em;
+  --text-section--font-weight: 600;
+}
+
+/* The console's palette comes from quay's cover: a lighthouse over a
+   harbor at dusk. Its paper, the navy of the lantern and the sea, slate
+   stones, the lamp's amber for what waits, and the coral of the stripe,
+   kept for what is broken or removed. Luminyra's rose stays the brand's:
+   the primary button and the mark. Each color is a light-dark() pair,
+   declared on every scope the theme declares its own on.
+
+     light                         dark
+     paper   #f7f5f0               paper   #12141d
+     surface #ffffff               surface #191c28
+     ink     #1c2136               ink     #e5e6ee
+     slate   #5b6174               slate   #9ca1b4
+     harbor  #2f4b8f               harbor  #8fa9ee
+     lamp    #9a5f06               lamp    #e6a84e
+     coral   #c43c2c               coral   #f07763
+
+   shadcn's accent and muted are surfaces; Luminyra's names for those
+   mean its rose and its secondary text, so the console uses shadcn's. */
+@layer theme {
+  :root,
+  .light,
+  .dark {
+    --quay-paper: light-dark(#f7f5f0, #12141d);
+    --quay-surface: light-dark(#ffffff, #191c28);
+    --quay-raised: light-dark(#efece4, #212433);
+    --quay-ink: light-dark(#1c2136, #e5e6ee);
+    --quay-slate: light-dark(#5b6174, #9ca1b4);
+    --quay-stone: light-dark(#e3dfd5, #2b2e3f);
+    --quay-stone-strong: light-dark(#c4bfb2, #41455a);
+    --quay-harbor: light-dark(#2f4b8f, #8fa9ee);
+    --quay-harbor-wash: light-dark(#e7ebf5, #1f2740);
+    --quay-lamp: light-dark(#9a5f06, #e6a84e);
+    --quay-lamp-wash: light-dark(#f8eedb, #33291a);
+    --quay-coral: light-dark(#c43c2c, #f07763);
+    --quay-coral-wash: light-dark(#fbe9e5, #3a2220);
+    --quay-sea: light-dark(#21795a, #6cc79f);
+    --quay-sea-wash: light-dark(#e3f1ea, #1a3329);
+
+    --radius: var(--lm-radius);
+    --background: var(--quay-paper);
+    --foreground: var(--quay-ink);
+    --card: var(--quay-surface);
+    --card-foreground: var(--quay-ink);
+    --popover: var(--quay-surface);
+    --popover-foreground: var(--quay-ink);
+    --primary: var(--lm-accent);
+    --primary-foreground: var(--lm-on-accent);
+    --secondary: var(--quay-raised);
+    --secondary-foreground: var(--quay-ink);
+    --muted: var(--quay-raised);
+    --muted-foreground: var(--quay-slate);
+    --accent: var(--quay-raised);
+    --accent-foreground: var(--quay-ink);
+    --destructive: var(--quay-coral);
+    --success: var(--quay-sea);
+    --warning: var(--quay-lamp);
+    --link: var(--quay-harbor);
+    --flow: var(--quay-harbor);
+    --border: var(--quay-stone);
+    --input: var(--quay-stone-strong);
+    --ring: var(--quay-harbor);
+    --sidebar: var(--quay-paper);
+    --sidebar-foreground: var(--quay-ink);
+    --sidebar-primary: var(--quay-harbor);
+    --sidebar-primary-foreground: var(--quay-surface);
+    --sidebar-accent: var(--quay-raised);
+    --sidebar-accent-foreground: var(--quay-ink);
+    --sidebar-border: var(--quay-stone);
+    --sidebar-ring: var(--quay-harbor);
+
+    /* The diff view: lines added wash in the sea's green, lines removed
+       in coral, and hunk headers in the harbor's navy. */
+    --diff-add: var(--quay-sea-wash);
+    --diff-add-ink: var(--quay-sea);
+    --diff-del: var(--quay-coral-wash);
+    --diff-del-ink: var(--quay-coral);
+    --diff-hunk: var(--quay-harbor-wash);
+    --lamp-wash: var(--quay-lamp-wash);
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-link: var(--link);
+  --color-flow: var(--flow);
+  --color-diff-add: var(--diff-add);
+  --color-diff-add-ink: var(--diff-add-ink);
+  --color-diff-del: var(--diff-del);
+  --color-diff-del-ink: var(--diff-del-ink);
+  --color-diff-hunk: var(--diff-hunk);
+  --color-lamp-wash: var(--lamp-wash);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+    font-optical-sizing: auto;
+  }
+  /* Figures line up in columns everywhere the console shows numbers. */
+  table,
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* Base UI runs under a CSP without inline <style> (CSPProvider
+   disableStyleElements), so the one rule it would inject lives here. */
+.base-ui-disable-scrollbar {
+  scrollbar-width: none;
+}
+.base-ui-disable-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

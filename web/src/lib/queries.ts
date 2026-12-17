@@ -1,0 +1,33 @@
+import { queryOptions } from "@tanstack/react-query";
+
+import { api, type Draft, type GatewayNode, type Item, type Kind, type Overview } from "@/lib/api";
+
+// The reads several pages share, cached under one key each. Every
+// successful change invalidates the cache (see main.tsx), so they are
+// fresh after any edit.
+
+export const overviewQuery = queryOptions({
+  queryKey: ["overview"],
+  queryFn: () => api.get<Overview>("/v1/overview"),
+  refetchInterval: 15_000,
+});
+
+// resourcesQuery lists the draft's resources of a kind, with how each
+// differs from the active revision; the removed ones come last in their
+// kind's order, with the published spec.
+export const resourcesQuery = (kind?: Kind) =>
+  queryOptions({
+    queryKey: ["resources", kind ?? "all"],
+    queryFn: () => api.get<{ items: Item[] }>("/v1/resources", { kind }).then((r) => r.items ?? []),
+  });
+
+export const draftQuery = queryOptions({
+  queryKey: ["draft"],
+  queryFn: () => api.get<Draft>("/v1/draft"),
+});
+
+export const nodesQuery = queryOptions({
+  queryKey: ["nodes"],
+  queryFn: () => api.get<{ items: GatewayNode[]; active: number }>("/v1/nodes"),
+  refetchInterval: 10_000,
+});

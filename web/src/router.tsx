@@ -1,0 +1,118 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { createHashHistory, createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent, redirect } from "@tanstack/react-router";
+
+import { AuthenticatedLayout } from "@/components/layout/authenticated-layout";
+import type { Session } from "@/context/session";
+import { NotFound } from "@/features/errors/not-found";
+import { newName } from "@/lib/kinds";
+
+interface RouterContext {
+  session: Session;
+  queryClient: QueryClient;
+}
+
+// Routes live in the URL's hash, so any static host serves one file for
+// every page, and ward's redirect back to the console's address keeps its
+// query to itself. Each page is its own chunk, loaded when first opened.
+
+const rootRoute = createRootRouteWithContext<RouterContext>()({
+  component: AuthenticatedLayout,
+  notFoundComponent: NotFound,
+});
+
+const overviewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/",
+  component: lazyRouteComponent(() => import("@/features/overview"), "Overview"),
+});
+
+// Each kind of resource has a list and a page per resource, its editor;
+// only editors open the editor of a new one.
+const editorsOnly = ({ context, params }: { context: RouterContext; params: { name: string } }) => {
+  if (params.name === newName && !context.session.can("editor")) throw redirect({ to: "/", replace: true });
+};
+
+const routesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/routes",
+  component: lazyRouteComponent(() => import("@/features/resources/lists"), "RoutesList"),
+});
+
+const routeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/routes/$name",
+  beforeLoad: editorsOnly,
+  component: lazyRouteComponent(() => import("@/features/resources/pages"), "RoutePage"),
+});
+
+const clustersRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/clusters",
+  component: lazyRouteComponent(() => import("@/features/resources/lists"), "ClustersList"),
+});
+
+const clusterRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/clusters/$name",
+  beforeLoad: editorsOnly,
+  component: lazyRouteComponent(() => import("@/features/resources/pages"), "ClusterPage"),
+});
+
+const providersRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/providers",
+  component: lazyRouteComponent(() => import("@/features/resources/lists"), "ProvidersList"),
+});
+
+const providerRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/providers/$name",
+  beforeLoad: editorsOnly,
+  component: lazyRouteComponent(() => import("@/features/resources/pages"), "ProviderPage"),
+});
+
+const draftRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/draft",
+  component: lazyRouteComponent(() => import("@/features/draft"), "DraftPage"),
+});
+
+const revisionsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/revisions",
+  component: lazyRouteComponent(() => import("@/features/revisions"), "Revisions"),
+});
+
+const revisionRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/revisions/$number",
+  component: lazyRouteComponent(() => import("@/features/revisions/revision-detail"), "RevisionDetail"),
+});
+
+const gatewaysRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/gateways",
+  component: lazyRouteComponent(() => import("@/features/gateways"), "Gateways"),
+});
+
+const auditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/audit",
+  component: lazyRouteComponent(() => import("@/features/audit"), "Audit"),
+});
+
+const routeTree = rootRoute.addChildren([overviewRoute, routesRoute, routeRoute, clustersRoute, clusterRoute, providersRoute, providerRoute, draftRoute, revisionsRoute, revisionRoute, gatewaysRoute, auditRoute]);
+
+export const router = createRouter({
+  routeTree,
+  history: createHashHistory(),
+  context: { session: undefined!, queryClient: undefined! },
+  defaultPreload: "intent",
+  scrollRestoration: true,
+});
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: typeof router;
+  }
+}
