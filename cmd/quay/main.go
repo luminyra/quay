@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"runtime/debug"
 	"slices"
 
 	"github.com/luminyra/quay/internal/app"
@@ -42,18 +41,18 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	case "apikey":
 		return apikey(args[1:], stdout)
 	case "control":
-		return control.Run(ctx, args[1:], control.Options{Version: version()})
+		return control.Run(ctx, args[1:], control.Options{Version: srv.Version()})
 	case "ctl":
 		return control.CLI{Stdout: stdout, Stderr: os.Stderr, Stdin: os.Stdin}.Run(ctx, args[1:])
 	case "version":
-		_, err := fmt.Fprintln(stdout, version())
+		_, err := fmt.Fprintln(stdout, srv.Version())
 		return err
 	}
-	return app.Run(ctx, args, app.Options{Version: version()})
+	return app.Run(ctx, args, app.Options{Version: srv.Version()})
 }
 
 func check(args []string, stdout io.Writer) error {
-	sources, err := app.Load(args, nil, version(), true)
+	sources, err := app.Load(args, nil, srv.Version(), true)
 	if err != nil {
 		return srv.UsageError(err)
 	}
@@ -112,11 +111,4 @@ func apikey(args []string, stdout io.Writer) error {
 	_, err = fmt.Fprintf(stdout, "key (shown once): %s\nrecord, for the control plane's file:\n[[keys]]\nid = %q\nsha256 = %q\nname = %q\nrole = %q\n",
 		key, record.ID, sum, *name, *role)
 	return err
-}
-
-func version() string {
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
-		return info.Main.Version
-	}
-	return "devel"
 }

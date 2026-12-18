@@ -90,7 +90,10 @@ func Run(ctx context.Context, args []string, o Options) error {
 	if announcer != nil && life.WithdrawTimeout == 0 {
 		life.WithdrawTimeout = cmp.Or(cfg.Discovery.Announce.Timeout, 5*time.Second)
 	}
-	lifecycle := srv.New(life)
+	lifecycle, err := srv.New(life)
+	if err != nil {
+		return srv.UsageError(err)
+	}
 	lifecycle.Check("postgres", db.Ping)
 
 	mux := http.NewServeMux()

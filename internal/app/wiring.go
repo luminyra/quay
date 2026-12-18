@@ -159,7 +159,10 @@ func newService(c *ioc.Container) (*Service, error) {
 	a := c.Need[*app]()
 	life := cfg.Lifecycle
 	life.Logger = logger
-	service := srv.New(life)
+	service, err := srv.New(life)
+	if err != nil {
+		return nil, srv.UsageError(err)
+	}
 
 	var binder srv.Binder = srv.ListenConfig{}
 	if u := cfg.Upgrade; u.Enabled {
