@@ -5,21 +5,21 @@ go 1.27.0
 require (
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/luminyra/cask v0.5.0
-	github.com/luminyra/codec v0.5.0
+	github.com/luminyra/codec v0.5.1
 	github.com/luminyra/conf v0.5.0
 	github.com/luminyra/conf/consul v0.5.0
 	github.com/luminyra/disc v0.5.0
 	github.com/luminyra/disc/consul v0.5.0
 	github.com/luminyra/disc/k8s v0.2.0
-	github.com/luminyra/glot v0.1.0
+	github.com/luminyra/glot v0.1.1
 	github.com/luminyra/ioc v0.2.0
-	github.com/luminyra/lane v0.6.0
-	github.com/luminyra/memo v0.7.0
+	github.com/luminyra/lane v0.6.1
+	github.com/luminyra/memo v0.8.0
 	github.com/luminyra/mint v0.2.0
 	github.com/luminyra/obs/otelmemo v0.4.0
-	github.com/luminyra/obs/otelresil v0.2.0
-	github.com/luminyra/obs/telemetry v0.7.0
-	github.com/luminyra/resil v0.6.1
+	github.com/luminyra/obs/otelresil v0.3.0
+	github.com/luminyra/obs/telemetry v0.8.0
+	github.com/luminyra/resil v0.6.2
 	github.com/luminyra/resil/nats v0.1.0
 	github.com/luminyra/seal v0.8.0
 	github.com/luminyra/sl v0.7.0
@@ -29,7 +29,7 @@ require (
 	github.com/luminyra/trans/rpc v0.6.0
 	github.com/luminyra/trans/sse v0.3.0
 	github.com/luminyra/trans/ws v0.5.0
-	github.com/luminyra/veto v0.3.1
+	github.com/luminyra/veto v0.3.2
 	github.com/nats-io/nats.go v1.56.0
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/metric v1.48.0
