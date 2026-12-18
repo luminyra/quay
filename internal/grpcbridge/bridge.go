@@ -68,7 +68,7 @@ func (c *Conn) Invoke(ctx context.Context, method string, args, reply any, opts 
 	}
 	// As with grpc, a call that the server ended early reports its status
 	// from RecvMsg.
-	if err := s.SendMsg(args); err != nil && err != io.EOF {
+	if err := s.SendMsg(args); err != nil && !errors.Is(err, io.EOF) {
 		return err
 	}
 	return s.RecvMsg(reply)
@@ -165,6 +165,8 @@ func (s *stream) start() {
 		defer stop()
 		defer func() {
 			if p := recover(); p != nil {
+				// As in net/http, only the sentinel itself, not an error wrapping
+				// it, aborts quietly.
 				if p != http.ErrAbortHandler {
 					s.conn.logger.Error("grpcbridge: handler panic", slog.Any("panic", p), slog.String("stack", string(debug.Stack())))
 				}
@@ -272,9 +274,9 @@ func (s *stream) RecvMsg(m any) error {
 		return s.end(err, nil)
 	}
 	data, err := s.readFrame()
-	if err == io.EOF {
+	if errors.Is(err, io.EOF) {
 		outcome := s.outcome()
-		if outcome == io.EOF && !s.desc.ServerStreams {
+		if errors.Is(outcome, io.EOF) && !s.desc.ServerStreams {
 			outcome = status.Error(codes.Internal, "grpcbridge: a unary call succeeded without a response")
 		}
 		return outcome
@@ -292,10 +294,10 @@ func (s *stream) RecvMsg(m any) error {
 	switch _, err := s.readFrame(); {
 	case err == nil:
 		return s.end(status.Error(codes.Internal, "grpcbridge: a second response to a unary call"), nil)
-	case err != io.EOF:
+	case !errors.Is(err, io.EOF):
 		return s.end(err, nil)
 	}
-	if outcome := s.outcome(); outcome != io.EOF {
+	if outcome := s.outcome(); !errors.Is(outcome, io.EOF) {
 		return outcome
 	}
 	return nil
@@ -317,7 +319,7 @@ func (s *stream) readFrame() ([]byte, error) {
 	}
 	data := make([]byte, n)
 	if _, err := io.ReadFull(s.res.body, data); err != nil {
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			err = io.ErrUnexpectedEOF
 		}
 		return nil, s.readError(err)
@@ -329,7 +331,7 @@ func (s *stream) readError(err error) error {
 	if ctxErr := s.ctx.Err(); ctxErr != nil {
 		return status.FromContextError(ctxErr).Err()
 	}
-	if err == io.EOF {
+	if errors.Is(err, io.EOF) {
 		return io.EOF
 	}
 	return status.Errorf(codes.Internal, "grpcbridge: response cut short: %v", err)

@@ -213,7 +213,7 @@ func forward(dst, src net.Conn, touch func()) (n int64) {
 				break
 			}
 		}
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			// The other direction may still have something to say.
 			if w, ok := dst.(interface{ CloseWrite() error }); ok && w.CloseWrite() == nil {
 				return n

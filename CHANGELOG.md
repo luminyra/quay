@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- The gRPC bridge and TCP forwarding recognize the end of a stream with `errors.Is`, so a wrapped `io.EOF` ends it cleanly.
+
 ## [0.11.0] - 2026-12-17
 
 Released as `v0.11.0`.

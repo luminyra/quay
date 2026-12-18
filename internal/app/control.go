@@ -213,6 +213,8 @@ func (c *controlClient) current() (int64, []byte, error) {
 		}
 		cached, cachedDoc, cacheErr := c.readCache()
 		if cacheErr != nil {
+			// The cache's error only explains; wrapping two errors would make
+			// conf report them as separate problems.
 			return 0, nil, fmt.Errorf("control plane at %s: %w; and no cache: %v", c.cfg.URL, err, cacheErr)
 		}
 		warn := func(l *slog.Logger) {
@@ -258,6 +260,7 @@ func (c *controlClient) follow(ctx context.Context, notify func()) error {
 		n, doc, err := c.fetch(ctx, have, controlWait)
 		if err != nil {
 			if ctx.Err() != nil {
+				// Canceled: the gateway is stopping, which is not a failure.
 				break
 			}
 			if !errors.Is(err, errNothingPublished) {
@@ -331,18 +334,14 @@ func (c *controlClient) signal() {
 func (c *controlClient) reporter(ctx context.Context) error {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
-	pending := true
 	for {
-		if pending {
-			pending = c.send(ctx) != nil
-		}
+		// send logs a failure; the next change or tick tries again.
+		_ = c.send(ctx)
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-c.report:
-			pending = true
 		case <-t.C:
-			pending = true
 		}
 	}
 }
