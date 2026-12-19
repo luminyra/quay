@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-19
+
+Released as `v0.12.1`.
+
 ### Fixed
 
 - Transcode routes that name the same `descriptor_set` share one parsed registry, and a refresh of an unchanged file neither parses it again nor rebuilds the route's handlers. Before, each route parsed the file on its own every minute: with 24 routes on a 0.5 MB set, quay held about 125 MB of copies and allocated about 300 MB a minute while idle. A file rewritten within two seconds of its last read is read again even if its size and modification time look unchanged, for file systems with coarse timestamps, and a file no route names any more is dropped from the cache on the next reload.
