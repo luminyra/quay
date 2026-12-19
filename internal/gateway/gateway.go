@@ -67,8 +67,10 @@ type Gateway struct {
 	tracer  trace.Tracer
 	// authClient asks external authorization services.
 	authClient *http.Client
-	metrics    *metrics
-	resil      *otelresil.Metrics // nil without Telemetry
+	// descriptors caches the descriptor set files of transcode routes.
+	descriptors *descriptorSets
+	metrics     *metrics
+	resil       *otelresil.Metrics // nil without Telemetry
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -87,6 +89,7 @@ func New(opts Options) *Gateway {
 	g.ctx, g.cancel = context.WithCancel(context.Background())
 	g.trusted = trans.TrustProxies(opts.TrustedProxies...)
 	g.authClient = newAuthClient()
+	g.descriptors = newDescriptorSets()
 	if opts.Telemetry != nil {
 		g.metrics = newMetrics(opts.Telemetry)
 		g.observeLibraries()

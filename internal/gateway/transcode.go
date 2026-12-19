@@ -2,11 +2,9 @@ package gateway
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -20,10 +18,7 @@ import (
 	"github.com/luminyra/trans/rpc"
 	"github.com/luminyra/trans/sse"
 	"github.com/luminyra/trans/ws"
-	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoregistry"
-	"google.golang.org/protobuf/types/descriptorpb"
 )
 
 // Transcoding calls reach a cluster through lane itself: the gRPC connection
@@ -76,6 +71,8 @@ type transcoder struct {
 	first   chan struct{} // closed after the first attempt to load
 
 	loaded atomic.Bool
+
+	descriptors *descriptorSets
 
 	mu      sync.Mutex
 	files   *protoregistry.Files
@@ -131,7 +128,7 @@ func (g *Gateway) buildTranscoder(b *routeBuild) (*transcoder, error) {
 	var files *protoregistry.Files
 	if cfg.DescriptorSet != "" {
 		var err error
-		if files, err = readDescriptorSet(cfg.DescriptorSet); err != nil {
+		if files, err = g.descriptors.read(cfg.DescriptorSet); err != nil {
 			return nil, err
 		}
 	}
@@ -147,7 +144,7 @@ func (g *Gateway) buildTranscoder(b *routeBuild) (*transcoder, error) {
 	}
 
 	t := &transcoder{
-		route: name, key: key, cfg: cfg, conn: conn, logger: g.logger.With(slog.String("route", name)),
+		route: name, key: key, cfg: cfg, conn: conn, descriptors: g.descriptors, logger: g.logger.With(slog.String("route", name)),
 		services: map[string]bool{}, done: make(chan struct{}), kick: make(chan struct{}, 1), first: make(chan struct{}),
 	}
 	for _, service := range cfg.Services {
@@ -197,24 +194,15 @@ func (g *Gateway) buildTranscoder(b *routeBuild) (*transcoder, error) {
 	return t, nil
 }
 
-func readDescriptorSet(file string) (*protoregistry.Files, error) {
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return nil, err
-	}
-	var set descriptorpb.FileDescriptorSet
-	if err := proto.Unmarshal(data, &set); err != nil {
-		return nil, fmt.Errorf("%s: %w", file, err)
-	}
-	files, err := protodesc.NewFiles(&set)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", file, err)
-	}
-	return files, nil
-}
-
-// install replaces the routes with those of files.
+// install replaces the routes with those of files. A refresh that found the
+// registry already installed changes nothing.
 func (t *transcoder) install(files *protoregistry.Files) error {
+	t.mu.Lock()
+	same := t.files == files && t.lastErr == nil && t.loaded.Load()
+	t.mu.Unlock()
+	if same {
+		return nil
+	}
 	services, err := rest.DynamicServices(files, t.conn, t.cfg.Services...)
 	if err == nil {
 		err = t.rest.ReplaceAll(services...)
@@ -233,7 +221,7 @@ func (t *transcoder) load(ctx context.Context) error {
 	var files *protoregistry.Files
 	var err error
 	if t.cfg.DescriptorSet != "" {
-		files, err = readDescriptorSet(t.cfg.DescriptorSet)
+		files, err = t.descriptors.read(t.cfg.DescriptorSet)
 	} else {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()

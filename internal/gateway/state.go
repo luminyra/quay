@@ -205,6 +205,13 @@ func (g *Gateway) discard(s, keep *state) {
 // commit starts what is new in next and stops what only old used.
 func (g *Gateway) commit(next, old *state) {
 	g.current.Store(next)
+	used := map[string]bool{}
+	for _, t := range next.transcoders {
+		if t.cfg.DescriptorSet != "" {
+			used[t.cfg.DescriptorSet] = true
+		}
+	}
+	g.descriptors.retain(used)
 	for _, u := range next.upstream {
 		if u.started {
 			for _, reload := range u.reload {
