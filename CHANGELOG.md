@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-20
+
+Released as `v0.13.0`.
+
 ### Changed
 
 - The control plane's changes are commands of writ v0.3.0, each in a file of its own behind one chain: OpenTelemetry tracing and the `writ.call.duration` histogram (otelwrit), a log record per command with refusals at info level, a role check, input validation, and writsql's `CommitTo`, which writes the audit entries the command raised in its transaction. A draft resource is writ's versioned aggregate, so a lost update is both the API's `stale` and `writ.ErrConflict`; publications and rollbacks keep the lock on the state row. Gateways and the Consul mirror hear of a revision after its transaction commits. The API, `quay ctl` and the console are unchanged.
