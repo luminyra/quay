@@ -1,7 +1,6 @@
 package gateway_test
 
 import (
-	"context"
 	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
@@ -53,7 +52,7 @@ routes:
 	if err := g.Apply(cfg); err != nil {
 		b.Fatal(err)
 	}
-	ctx := g.Context(context.Background()) // as the servers' base context
+	ctx := g.Context(b.Context()) // as the servers' base context
 	for _, path := range []string{"public", "full"} {
 		b.Run(path, func(b *testing.B) {
 			b.ReportAllocs()

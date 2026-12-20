@@ -102,7 +102,7 @@ func TestDiscoverers(t *testing.T) {
 	if err != nil || len(got) != 4 {
 		t.Fatalf("Discoverers = %v, %v", got, err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	_ = got["dns"].Watch(ctx, "nothing", func([]disc.Instance) {})
 	if _, err := app.Discoverers(map[string]config.Discoverer{"k": {K8s: &k8s.Config{TokenFile: "/nonexistent", Host: "bad"}}}, slog.Default()); err == nil {
@@ -129,7 +129,7 @@ clusters = [{name = "a", endpoints = [{address = "127.0.0.1:1"}]}]
 routes = [{name = "a", cluster = "a", plugins = {auth = {public = true}}}]
 `)
 	for _, args := range [][]string{{"-config", dir + "/quay.toml"}, {"-config", dir + "/missing.toml"}, {"-config", dir + "/busy.toml"}, {"-h"}} {
-		if err := app.Run(context.Background(), args, app.Options{Log: &logBuffer{}, Lookup: env(nil)}); err == nil {
+		if err := app.Run(t.Context(), args, app.Options{Log: &logBuffer{}, Lookup: env(nil)}); err == nil {
 			t.Errorf("Run(%v) succeeded", args)
 		}
 	}

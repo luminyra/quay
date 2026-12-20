@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,7 +37,7 @@ routes = [{name = "a", cluster = "a", plugins = {auth = {public = true}}}]
 		{[]string{"-config", dir + "/none"}, "", false},
 	} {
 		var out bytes.Buffer
-		err := run(context.Background(), c.args, &out)
+		err := run(t.Context(), c.args, &out)
 		if (err == nil) != c.ok || !strings.Contains(out.String(), c.want) {
 			t.Errorf("run(%v) = %v, %q", c.args, err, out.String())
 		}
@@ -47,7 +46,7 @@ routes = [{name = "a", cluster = "a", plugins = {auth = {public = true}}}]
 	if err := os.WriteFile(config, []byte(strings.Replace(content, `address = ":0"`, `address = ":0", tls = {cert_file = "no", key_file = "no"}`, 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(context.Background(), []string{"check", "-config", config}, &bytes.Buffer{}); err == nil {
+	if err := run(t.Context(), []string{"check", "-config", config}, &bytes.Buffer{}); err == nil {
 		t.Error("a missing certificate passed the check")
 	}
 }

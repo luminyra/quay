@@ -1,7 +1,6 @@
 package gateway_test
 
 import (
-	"context"
 	"net/http/httptest"
 	"testing"
 
@@ -31,7 +30,7 @@ routes:
 	if err != nil {
 		b.Fatal(err)
 	}
-	ctx := g.Context(context.Background())
+	ctx := g.Context(b.Context())
 	for _, c := range []struct {
 		name     string
 		parallel int

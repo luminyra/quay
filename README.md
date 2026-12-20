@@ -157,7 +157,7 @@ name = "postgres"
 endpoints = [{ address = "10.0.0.5:5432" }, { address = "10.0.0.6:5432" }]
 ```
 
-Each connection is balanced over the cluster's endpoints, and another is tried when one refuses; `upstream_tls` or `tls = true` on the cluster encrypts it. A side that closes its sending direction is passed on, so the answer still arrives. **Route policies do not apply**: there is no authentication or rate limit, so expose such a listener only as far as the service behind it may be. A `health_check` of a cluster speaks HTTP or gRPC; use `outlier` for other protocols. Listeners change at the next start; their clusters reload.
+Each connection is balanced over the cluster's endpoints, and another is tried when one refuses; `upstream_tls` or `tls = true` on the cluster encrypts it. A side that closes its sending direction is passed on, so the answer still arrives. A connection past `max_connections` is closed at once, with a warning in the log at most every 10 seconds that counts the refused ones. **Route policies do not apply**: there is no authentication or rate limit, so expose such a listener only as far as the service behind it may be. A `health_check` of a cluster speaks HTTP or gRPC; use `outlier` for other protocols. Listeners change at the next start; their clusters reload.
 
 ### admin
 
@@ -722,7 +722,7 @@ shared_store = true      # the gateways have a shared_store
 
 `QUAY_CONTROL_` variables override the file, such as `QUAY_CONTROL_DATABASE_URL`. Several control planes can share one database; each learns of the others' publications within two seconds.
 
-**Roles.** A caller is a **viewer**, who reads everything; an **editor**, who also changes the draft; or a **publisher**, who also publishes, rolls back and removes gateways from the list. A key carries its role. People sign in at ward's login page from the console, and their roles in the console's ward app say which they are; someone with none of the three is refused. A **node** key lets a gateway fetch revisions and report, and nothing else. The audit log names each change's author.
+**Roles.** A caller is a **viewer**, who reads everything; an **editor**, who also changes the draft; or a **publisher**, who also publishes, rolls back and removes gateways from the list. A key carries its role. People sign in at ward's login page from the console, and their roles in the console's ward app say which they are; someone with none of the three is refused. A **node** key lets a gateway fetch revisions and report, and nothing else. The audit log names each change's author: a key as `key:` and its subject, a person by the `preferred_username`, `email` or `name` claim of their token, whichever comes first and does not start with `key:`, else by their subject.
 
 **Validation.** The control plane checks every revision as a gateway checks its file, with the discovery entries and shared store that `validation` declares. It cannot read the files that a revision names, such as certificates and descriptor sets; a gateway that lacks one rejects the revision and reports it.
 

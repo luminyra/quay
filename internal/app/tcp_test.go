@@ -112,6 +112,9 @@ clusters: [{name: db, endpoints: [{address: "`+echo(t)+`"}]}]
 	if _, err := connect("raw").Read(make([]byte, 1)); err == nil {
 		t.Error("a connection past max_connections was served")
 	}
+	if !strings.Contains(q.log.String(), "max_connections reached") {
+		t.Error("the refused connection was not logged")
+	}
 	// Ending one direction leaves the other open for what follows.
 	if err := first.(*net.TCPConn).CloseWrite(); err != nil {
 		t.Fatal(err)

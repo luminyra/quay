@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"log/slog"
 	"net"
 	"strings"
@@ -27,7 +26,7 @@ func TestCountersUnreachable(t *testing.T) {
 		}
 	}()
 	store := &config.SharedStore{NATS: &config.NATSStore{URL: "nats://" + l.Addr().String()}}
-	_, _, err = counters(context.Background(), store, slog.New(slog.DiscardHandler))
+	_, _, err = counters(t.Context(), store, slog.New(slog.DiscardHandler))
 	if err == nil || !strings.HasPrefix(err.Error(), "shared_store.nats: ") {
 		t.Errorf("error = %v", err)
 	}

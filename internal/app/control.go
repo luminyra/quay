@@ -308,12 +308,15 @@ func (c *controlClient) appliedRevision(n int64) {
 	}
 }
 
-// rejectedRevision records that the gateway could not apply the latest
-// revision.
-func (c *controlClient) rejectedRevision(err error) {
+// rejectedRevision records that the gateway could not apply revision n. Zero
+// stands for the latest revision fetched, for an error that came before the
+// configuration, and with it the revision, was known.
+func (c *controlClient) rejectedRevision(n int64, err error) {
 	c.mu.Lock()
-	n := c.revision
-	if n == c.applied {
+	if n == 0 {
+		n = c.revision
+	}
+	if n == 0 || n == c.applied {
 		c.mu.Unlock()
 		return
 	}

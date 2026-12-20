@@ -25,12 +25,14 @@ func newHub(store *Store, logger *slog.Logger) *hub {
 	return &hub{store: store, interval: 2 * time.Second, logger: logger, changed: make(chan struct{})}
 }
 
-// set records the active revision n.
+// set records the active revision n. Revision numbers only grow, rollbacks
+// included, so a smaller n is a stale read that lost a race with a
+// publication, and set ignores it.
 func (h *hub) set(n int64) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.loaded = true
-	if n == h.active {
+	if n <= h.active {
 		return
 	}
 	h.active = n

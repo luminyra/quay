@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.13.2] - 2026-12-20
+
+Released as `v0.13.2`.
+
+### Fixed
+
+- A gateway no longer falls back to the previous revision for a moment after a publication: the control plane's periodic read of the active revision, when it started before the publication committed, could overwrite the announced revision with the older one, and waiting gateways fetched it until the next read about 2 seconds later. Revision numbers only grow, so an older one is now ignored.
+- A reload no longer empties every route's response cache. The settings that key a route's cache, rate limiters and transcoder were fingerprinted with their `%#v` form, which prints the addresses of pointer fields, so each reload saw them as new; the fingerprint now follows pointers.
+- SIGHUP, `POST /reload` and `PUT /config` apply a changed configuration once instead of twice.
+- A gateway's report with an error cut at 4096 bytes inside a character, or with NUL, no longer fails with 500 because PostgreSQL rejects the text; the error is cut at a character boundary and NUL removed, and the reported version is limited to 128 bytes.
+- A gateway reports as rejected the revision whose configuration it failed to apply, instead of the latest one fetched, which it may not have tried yet.
+- An identity value with an ASCII control character, such as a line break, is refused like other values that are not printable ASCII (401 and a warning), instead of failing later as an invalid header.
+- A ward user whose `preferred_username`, `email` or `name` starts with `key:` can no longer pass for an API key in the audit log; such a name is skipped.
+- The control plane's API rejects a JSON body with more after the value with 400 instead of ignoring it.
+- The internal gRPC bridge releases a unary call's context when its request cannot be encoded, and a `grpc-status` beyond the range of int32 fails the call as Internal instead of turning into a negative code.
+- A TCP listener logs a warning, at most every 10 seconds and with the count, when it refuses connections past `max_connections`.
+- Tests wait for the condition instead of sleeping after SIGHUP and after freeing the health route's slot, and use `t.Context()`.
+
 ## [0.13.1] - 2026-12-20
 
 Released as `v0.13.1`.

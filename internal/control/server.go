@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/luminyra/obs/telemetry"
@@ -226,6 +227,9 @@ func decode(r *http.Request, v any) error {
 			return err
 		}
 		return badRequest("the body is not the JSON expected: %v", err)
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return badRequest("the body is not the JSON expected: more follows the value")
 	}
 	return nil
 }
@@ -776,6 +780,16 @@ func (s *Server) nodeConfig(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// clip prepares s for a text column: PostgreSQL rejects NUL, and cutting
+// it to at most n bytes must not split a character.
+func clip(s string, n int) string {
+	s = strings.ReplaceAll(s, "\x00", "")
+	if len(s) > n {
+		s = s[:n]
+	}
+	return strings.ToValidUTF8(s, "")
+}
+
 // NodeReport is what a gateway reports about itself.
 type NodeReport struct {
 	Node             string     `json:"node"`
@@ -795,9 +809,7 @@ func (s *Server) nodeReport(w http.ResponseWriter, r *http.Request) error {
 		return badRequest("node must name the gateway")
 	}
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
-	if len(in.Error) > 4096 {
-		in.Error = in.Error[:4096]
-	}
+	in.Error, in.Version = clip(in.Error, 4096), clip(in.Version, 128)
 	err := s.store.Report(r.Context(), Node{Name: in.Node, Address: host, Version: in.Version, Revision: in.Revision,
 		RejectedRevision: in.RejectedRevision, Error: in.Error, StartedAt: in.StartedAt})
 	if err != nil {

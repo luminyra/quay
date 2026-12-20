@@ -285,6 +285,10 @@ func TestBrokenHandlers(t *testing.T) {
 			w.Header().Set("Content-Type", "application/grpc")
 			_, _ = w.Write([]byte{0, 0, 0, 0, 9, 1})
 		}, codes.Internal},
+		"status beyond int32": {func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/grpc")
+			w.Header().Set("Grpc-Status", "4294967295")
+		}, codes.Internal},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := grpcbridge.New(c.handler, 0, discard).Invoke(t.Context(), "/t.T/X", &msg{}, &msg{})

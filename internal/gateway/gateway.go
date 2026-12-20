@@ -5,9 +5,7 @@ package gateway
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"crypto/tls"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -254,11 +252,6 @@ func (g *Gateway) Status() Status {
 func clusterName(s string) string {
 	name, _, _ := strings.Cut(s, "@")
 	return name
-}
-
-func fingerprint(v ...any) string {
-	sum := sha256.Sum256(fmt.Appendf(nil, "%#v", v))
-	return hex.EncodeToString(sum[:8])
 }
 
 func internalRoute(r lane.Route) lane.Route {

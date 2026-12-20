@@ -2,7 +2,6 @@ package app_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -48,7 +47,7 @@ func newWardIssuer(t *testing.T) *wardIssuer {
 
 func (w *wardIssuer) token(t *testing.T, signer *seal.Signer, subject, app string, extra map[string]any) string {
 	t.Helper()
-	raw, err := signer.Sign(context.Background(), seal.Token{Subject: subject, Audience: []string{app}, Extra: extra})
+	raw, err := signer.Sign(t.Context(), seal.Token{Subject: subject, Audience: []string{app}, Extra: extra})
 	if err != nil {
 		t.Fatal(err)
 	}

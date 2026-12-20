@@ -69,6 +69,7 @@ func (c *Conn) Invoke(ctx context.Context, method string, args, reply any, opts 
 	// As with grpc, a call that the server ended early reports its status
 	// from RecvMsg.
 	if err := s.SendMsg(args); err != nil && !errors.Is(err, io.EOF) {
+		s.(*stream).cancel()
 		return err
 	}
 	return s.RecvMsg(reply)
@@ -345,7 +346,8 @@ func (s *stream) outcome() error {
 		all = s.res.sent
 	}
 	text := all.Get("Grpc-Status")
-	code, err := strconv.ParseUint(text, 10, 32)
+	// A code beyond int32 is no status that spb.Status can carry.
+	code, err := strconv.ParseUint(text, 10, 31)
 	switch {
 	case s.res.aborted:
 		return s.end(status.Error(codes.Internal, "grpcbridge: the call was aborted"), nil)

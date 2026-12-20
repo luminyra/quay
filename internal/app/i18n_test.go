@@ -174,7 +174,13 @@ routes:
 		web("gRPC: concurrency cap", "/grpc.health.v1.Health/Check")
 		cancel()
 		_, _ = watch.Recv()
-		time.Sleep(50 * time.Millisecond)
+		// The slot is free once a check goes through again.
+		waitFor(t, func() bool {
+			ctx, cancel := contextWithTimeout()
+			defer cancel()
+			_, err := healthpb.NewHealthClient(conn).Check(ctx, &healthpb.HealthCheckRequest{})
+			return err == nil
+		})
 		return out
 	}
 

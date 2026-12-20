@@ -416,6 +416,13 @@ func TestAPI(t *testing.T) {
 	if nodes.Items[0].State != NodeFailing || len(nodes.Items[0].Error) != 4096 {
 		t.Errorf("nodes = %+v", nodes)
 	}
+	// A cut that would split a character, and NUL, which PostgreSQL rejects.
+	h.want(h.call(RoleNode, http.MethodPost, "/v1/node/report", map[string]any{"node": "gw-1", "revision": 2, "rejected_revision": 3,
+		"error": "\x00" + strings.Repeat("e", 4095) + "é", "quay_version": strings.Repeat("v", 200)}), http.StatusNoContent)
+	h.want(h.call(RoleViewer, http.MethodGet, "/v1/nodes", nil), http.StatusOK).json(t, &nodes)
+	if e := nodes.Items[0].Error; e != strings.Repeat("e", 4095) || len(nodes.Items[0].Version) != 128 {
+		t.Errorf("clipped report = %d bytes of error, %q", len(e), nodes.Items[0].Version)
+	}
 	h.want(h.call(RoleNode, http.MethodPost, "/v1/node/report", map[string]any{"node": "gw-1", "revision": 3}), http.StatusNoContent)
 	h.want(h.call(RoleViewer, http.MethodGet, "/v1/overview", nil), http.StatusOK).json(t, &overview)
 	if fmt.Sprint(overview["nodes"]) != "map[states:map[behind:0 current:1 failing:0 offline:0] total:1]" {
@@ -809,7 +816,7 @@ func TestRunErrors(t *testing.T) {
 		if err := os.WriteFile(config, []byte(c.content), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		err := Run(ctx, []string{"-config", config}, Options{Log: io.Discard, Lookup: func(string) (string, bool) { return "", false }})
 		cancel()
 		if err == nil || !strings.Contains(err.Error(), c.want) {

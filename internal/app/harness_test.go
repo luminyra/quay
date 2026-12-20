@@ -209,7 +209,7 @@ func dial(t testing.TB, address string, tlsConfig *tls.Config) *grpc.ClientConn 
 // say calls test.v1.Echo/Say with metadata given as key, value pairs.
 func say(t testing.TB, conn *grpc.ClientConn, text string, md ...string) (backend, headers string, err error) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	if len(md) > 0 {
 		ctx = metadata.AppendToOutgoingContext(ctx, md...)

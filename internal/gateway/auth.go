@@ -57,7 +57,7 @@ var errNotASCII = errors.New("an identity value is not printable ASCII, as gRPC 
 func (w *identityWriter) write(h http.Header, id pass.Identity) error {
 	values := slices.Concat([]string{id.Issuer, id.Subject, id.App, id.Session, id.Device, id.Platform, id.Org,
 		id.AuthMethod, id.ClientIP}, id.Roles, id.OrgRoles, id.Scopes)
-	if slices.ContainsFunc(values, func(v string) bool { return strings.ContainsFunc(v, func(r rune) bool { return r > '~' }) }) {
+	if slices.ContainsFunc(values, func(v string) bool { return strings.ContainsFunc(v, func(r rune) bool { return r < ' ' || r > '~' }) }) {
 		pass.Strip(pass.HeaderCarrier(h))
 		return errNotASCII
 	}

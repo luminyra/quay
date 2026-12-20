@@ -18,3 +18,21 @@ func TestSignSubjectlessMTLS(t *testing.T) {
 		t.Fatal(h, err)
 	}
 }
+
+func TestIdentityRejectsControlCharacters(t *testing.T) {
+	var w identityWriter
+	for _, id := range []pass.Identity{
+		{Subject: "alice\nInjected: yes"},
+		{Subject: "alice", Roles: []string{"admin\x7f"}},
+		{Subject: "ålice"},
+	} {
+		h := http.Header{pass.HeaderSubject: {"stale"}}
+		if err := w.write(h, id); err != errNotASCII || h.Get(pass.HeaderSubject) != "" {
+			t.Errorf("write(%q) = %v, headers %v", id.Subject, err, h)
+		}
+	}
+	h := make(http.Header)
+	if err := w.write(h, pass.Identity{Subject: "alice ~"}); err != nil || h.Get(pass.HeaderSubject) != "alice ~" {
+		t.Errorf("printable identity: %v %v", err, h)
+	}
+}

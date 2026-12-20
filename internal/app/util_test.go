@@ -5,9 +5,9 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"syscall"
 	"testing"
-	"time"
 )
 
 func httptestServer(t *testing.T, h http.Handler) string {
@@ -17,12 +17,16 @@ func httptestServer(t *testing.T, h http.Handler) string {
 	return s.URL
 }
 
-func sighup(t *testing.T) {
+// sighup sends SIGHUP and waits until q has reloaded: a reload applies the
+// configuration again even when it has not changed.
+func sighup(t *testing.T, q *quay) {
 	t.Helper()
+	applied := func() int { return strings.Count(q.log.String(), "configuration applied") }
+	before := applied()
 	if err := syscall.Kill(syscall.Getpid(), syscall.SIGHUP); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(100 * time.Millisecond)
+	waitFor(t, func() bool { return applied() > before })
 }
 
 // internalHost mirrors the host of the gateway's internal route.

@@ -107,6 +107,8 @@ type app struct {
 	mu        sync.Mutex // serializes reloads
 	applied   *config.Config
 	lastError string
+	applies   uint64 // counts apply calls
+	applyErr  error  // of the last apply
 }
 
 // Run serves until ctx ends. args are the command-line arguments.
@@ -242,12 +244,14 @@ func Discoverers(sources map[string]config.Discoverer, logger *slog.Logger) (map
 func (a *app) apply() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.applies++
 	cfg := a.live.Get()
-	if err := a.gw.Apply(cfg); err != nil {
+	a.applyErr = a.gw.Apply(cfg)
+	if err := a.applyErr; err != nil {
 		a.lastError = err.Error()
 		a.logger.Error("configuration rejected; the previous one stays", slog.Any("error", err))
 		if a.control != nil {
-			a.control.rejectedRevision(err)
+			a.control.rejectedRevision(cfg.ControlRevision, err)
 		}
 		return err
 	}
@@ -259,9 +263,20 @@ func (a *app) apply() error {
 	return nil
 }
 
-// reload reads the configuration and the files it names again.
+// reload reads the configuration and the files it names again. A changed
+// configuration is applied by the OnChange function of live; an unchanged one
+// is applied here, so that the files it names are read again.
 func (a *app) reload() error {
+	a.mu.Lock()
+	before := a.applies
+	a.mu.Unlock()
 	if err := a.live.Reload(); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	applied, err := a.applies != before, a.applyErr
+	a.mu.Unlock()
+	if applied {
 		return err
 	}
 	return a.apply()
@@ -277,7 +292,7 @@ func (a *app) failed(err error) {
 	a.mu.Unlock()
 	a.logger.Error("configuration not reloaded; the previous one stays", slog.Any("error", err))
 	if a.control != nil {
-		a.control.rejectedRevision(err)
+		a.control.rejectedRevision(0, err)
 	}
 }
 

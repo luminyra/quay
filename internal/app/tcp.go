@@ -94,6 +94,8 @@ func (s *tcpServer) Start(ctx context.Context) error {
 func (s *tcpServer) accept() {
 	defer close(s.done)
 	var pause time.Duration
+	var refused int      // connections refused since the last warning
+	var warned time.Time // of the last warning
 	for {
 		c, err := s.listener.Accept()
 		if err != nil {
@@ -115,6 +117,13 @@ func (s *tcpServer) accept() {
 			select {
 			case s.slots <- struct{}{}:
 			default:
+				// Warned at most every 10s, so that a flood does not flood
+				// the log as well.
+				if refused++; time.Since(warned) >= 10*time.Second {
+					s.errorLog.Warn("quay: max_connections reached; connections refused",
+						slog.String("listener", s.name), slog.Int("refused", refused))
+					refused, warned = 0, time.Now()
+				}
 				_ = c.Close()
 				continue
 			}

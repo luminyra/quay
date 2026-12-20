@@ -104,7 +104,9 @@ func wardCaller(claims *seal.Claims) (Caller, error) {
 	c := Caller{Subject: claims.Subject, Name: claims.Subject, Via: "ward"}
 	for _, key := range []string{"preferred_username", "email", "name"} {
 		var s string
-		if json.Unmarshal(claims.Raw[key], &s) == nil && s != "" {
+		// "key:" names an API key in the audit log; a person cannot take
+		// that form.
+		if json.Unmarshal(claims.Raw[key], &s) == nil && s != "" && !strings.HasPrefix(s, "key:") {
 			c.Name = s
 			break
 		}

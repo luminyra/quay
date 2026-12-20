@@ -157,10 +157,17 @@ func TestControlClientCache(t *testing.T) {
 	}
 	// A rejection of the revision that runs is no rejection.
 	c.revision, c.applied = 3, 3
-	c.rejectedRevision(errors.New("x"))
+	c.rejectedRevision(0, errors.New("x"))
 	if c.rejected != 0 {
 		t.Error("the running revision counted as rejected")
 	}
+	// A failed apply names the revision it tried, not one fetched since.
+	c.revision = 5
+	c.rejectedRevision(4, errors.New("bad"))
+	if c.rejected != 4 || c.failure != "bad" {
+		t.Errorf("rejected %d %q, want 4", c.rejected, c.failure)
+	}
+	c.rejected, c.failure = 0, ""
 	// An unwritable cache is logged, not fatal.
 	c.cfg.Cache = filepath.Join(dir, "missing", "cache.toml")
 	c.document = []byte("doc")

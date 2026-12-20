@@ -234,7 +234,7 @@ func TestControlPlaneStartup(t *testing.T) {
 	run := func(config string, vars map[string]string) error {
 		path := filepath.Join(dir, "quay.toml")
 		write(t, path, config)
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
 		return app.Run(ctx, []string{"-config", path}, app.Options{Log: io.Discard, Lookup: env(vars)})
 	}

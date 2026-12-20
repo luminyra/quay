@@ -73,7 +73,7 @@ routes:
 	}
 
 	// Server streaming: the health Watch stream passes through.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	stream, err := healthpb.NewHealthClient(conn).Watch(ctx, &healthpb.HealthCheckRequest{})
 	if err != nil {
@@ -154,7 +154,7 @@ func TestTranscode(t *testing.T) {
 	if _, _, err := say(t, conn, "native"); err != nil {
 		t.Fatal(err)
 	}
-	_, err := healthpb.NewHealthClient(conn).Check(context.Background(), &healthpb.HealthCheckRequest{})
+	_, err := healthpb.NewHealthClient(conn).Check(t.Context(), &healthpb.HealthCheckRequest{})
 	if status.Code(err) != codes.Unimplemented {
 		t.Errorf("unlisted service = %v", err)
 	}
@@ -238,7 +238,7 @@ func newCredentials(t *testing.T) testCredentials {
 		t.Fatal(err)
 	}
 	sign := func(scope string) string {
-		raw, err := signer.Sign(context.Background(), seal.Token{Subject: "alice", Tenant: "acme", Audience: []string{"api"}, Scopes: []string{scope}})
+		raw, err := signer.Sign(t.Context(), seal.Token{Subject: "alice", Tenant: "acme", Audience: []string{"api"}, Scopes: []string{scope}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -577,7 +577,7 @@ routes:
 	// The file is watched, and SIGHUP reloads.
 	write(t, q.config, toTOML(t, config(a, ""))+"# edited\n")
 	waitFor(t, func() bool { return strings.Contains(q.get("/v1/echo/x").body, `"backend":"a"`) })
-	sighup(t)
+	sighup(t, q)
 }
 
 func waitFor(t *testing.T, ok func() bool) {
