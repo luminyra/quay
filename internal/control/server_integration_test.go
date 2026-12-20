@@ -107,7 +107,7 @@ func newHarness(t *testing.T, edit func(*Config)) *harness {
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.DiscardHandler)
-	s, err := NewServer(cfg, h.store, logger)
+	s, err := NewServer(cfg, h.store, logger, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -76,7 +76,7 @@ func Run(ctx context.Context, args []string, o Options) error {
 	}
 	defer db.Close()
 	store := NewStore(db)
-	server, err := NewServer(cfg, store, logger)
+	server, err := NewServer(cfg, store, logger, ins)
 	if err != nil {
 		return srv.UsageError(err)
 	}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/luminyra/cask"
 	"github.com/luminyra/quay/internal/control/migrations"
+	"github.com/luminyra/writ"
 )
 
 // The store's errors. Each is reported with the HTTP status in brackets.
@@ -41,7 +42,6 @@ type Store struct {
 // NewStore returns a store on db.
 func NewStore(db *cask.DB) *Store { return &Store{db: db, now: time.Now} }
 
-// Migrate creates or updates the schema.
 // specJSON stores a spec as JSON, and reads whole numbers back as integers,
 // which TOML tells apart from floats.
 type specJSON struct{ V Spec }
@@ -97,6 +97,7 @@ func scanJSON(src any) (any, error) {
 	return FromJSON(v)
 }
 
+// Migrate creates or updates the schema.
 func (s *Store) Migrate(ctx context.Context) error { return s.db.Migrate(ctx, migrations.FS) }
 
 func (s *Store) stamp() time.Time { return s.now().UTC().Truncate(time.Microsecond) }
@@ -161,70 +162,64 @@ func (s *Store) Item(ctx context.Context, k Kind, name string) (Item, error) {
 	return r.item(), err
 }
 
-// Put writes a resource of the draft. Version 0 creates it; another version
-// replaces it if that is still its version.
-func (s *Store) Put(ctx context.Context, actor string, r Resource, version int64) (Item, error) {
-	var out Item
-	err := s.db.Tx(ctx, func(ctx context.Context) error {
-		now := s.stamp()
-		args := cask.Args{"kind": string(r.Kind), "name": r.Name, "spec": specJSON{r.Spec}, "version": version, "actor": actor, "now": now}
-		var res itemRow
-		var err error
-		if version == 0 {
-			res, err = s.db.Get[itemRow](ctx, `INSERT INTO quay_resources (kind, name, spec, version, updated_by, updated_at)
-				VALUES (@kind, @name, @spec, 1, @actor, @now) ON CONFLICT DO NOTHING RETURNING `+itemColumns, args)
-			if errors.Is(err, cask.ErrNotFound) {
-				return fmt.Errorf("%s %s: %w", r.Kind, r.Name, ErrExists)
-			}
-		} else {
-			res, err = s.db.Get[itemRow](ctx, `UPDATE quay_resources SET spec = @spec, version = version + 1, updated_by = @actor, updated_at = @now
-				WHERE kind = @kind AND name = @name AND version = @version RETURNING `+itemColumns, args)
-			if errors.Is(err, cask.ErrNotFound) {
-				if _, err := s.Item(ctx, r.Kind, r.Name); err != nil {
-					return err
-				}
-				return fmt.Errorf("%s %s: %w", r.Kind, r.Name, ErrStale)
-			}
+// saveResource writes r to the draft: it inserts r at version 1 when r is
+// new, or replaces the stored resource if it still has r's version.
+func (s *Store) saveResource(ctx context.Context, r *draftResource) (Item, error) {
+	args := cask.Args{"kind": string(r.Kind), "name": r.Name, "spec": specJSON{r.Spec}, "version": r.Version(),
+		"actor": r.actor, "now": s.stamp()}
+	var res itemRow
+	var err error
+	if r.Version() == 0 {
+		res, err = s.db.Get[itemRow](ctx, `INSERT INTO quay_resources (kind, name, spec, version, updated_by, updated_at)
+			VALUES (@kind, @name, @spec, 1, @actor, @now) ON CONFLICT DO NOTHING RETURNING `+itemColumns, args)
+		if errors.Is(err, cask.ErrNotFound) {
+			return Item{}, fmt.Errorf("%s %s: %w", r.Kind, r.Name, ErrExists)
 		}
-		if err != nil {
-			return err
+	} else {
+		res, err = s.db.Get[itemRow](ctx, `UPDATE quay_resources SET spec = @spec, version = version + 1, updated_by = @actor, updated_at = @now
+			WHERE kind = @kind AND name = @name AND version = @version RETURNING `+itemColumns, args)
+		if errors.Is(err, cask.ErrNotFound) {
+			return Item{}, s.stale(ctx, r)
 		}
-		out = res.item()
-		action := "update"
-		if version == 0 {
-			action = "create"
-		}
-		return s.audit(ctx, Entry{Actor: actor, Action: action, Kind: r.Kind, Name: r.Name})
-	})
-	return out, err
+	}
+	if err != nil {
+		return Item{}, err
+	}
+	writ.Track(ctx, r)
+	return res.item(), nil
 }
 
-// Delete removes a resource from the draft if version is still its version.
-func (s *Store) Delete(ctx context.Context, actor string, k Kind, name string, version int64) error {
-	return s.db.Tx(ctx, func(ctx context.Context) error {
-		res, err := s.db.Exec(ctx, "DELETE FROM quay_resources WHERE kind = @kind AND name = @name AND version = @version",
-			cask.Args{"kind": string(k), "name": name, "version": version})
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			if _, err := s.Item(ctx, k, name); err != nil {
-				return err
-			}
-			return fmt.Errorf("%s %s: %w", k, name, ErrStale)
-		}
-		return s.audit(ctx, Entry{Actor: actor, Action: "delete", Kind: k, Name: name})
-	})
+// removeResource deletes r from the draft if it still has r's version.
+func (s *Store) removeResource(ctx context.Context, r *draftResource) error {
+	res, err := s.db.Exec(ctx, "DELETE FROM quay_resources WHERE kind = @kind AND name = @name AND version = @version",
+		cask.Args{"kind": string(r.Kind), "name": r.Name, "version": r.Version()})
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return s.stale(ctx, r)
+	}
+	writ.Track(ctx, r)
+	return nil
 }
 
-// ReplaceDraft makes rs the whole draft, as an import or a discard does.
-func (s *Store) ReplaceDraft(ctx context.Context, actor, action string, rs []Resource, detail map[string]any) error {
-	return s.db.Tx(ctx, func(ctx context.Context) error {
-		return s.replaceDraft(ctx, actor, action, rs, detail)
-	})
+// stale explains why r matched no row: it is gone, or it changed.
+func (s *Store) stale(ctx context.Context, r *draftResource) error {
+	if _, err := s.Item(ctx, r.Kind, r.Name); err != nil {
+		return err
+	}
+	return staleError{fmt.Errorf("%s %s: %w", r.Kind, r.Name, ErrStale), writ.Conflict(string(r.Kind), r.Name, r.Version())}
 }
 
-func (s *Store) replaceDraft(ctx context.Context, actor, action string, rs []Resource, detail map[string]any) error {
+// staleError is ErrStale, as the API reports it, and writ's conflict, which
+// writ's log and telemetry recognize.
+type staleError struct{ stale, conflict error }
+
+func (e staleError) Error() string   { return e.stale.Error() }
+func (e staleError) Unwrap() []error { return []error{e.stale, e.conflict} }
+
+// replaceDraft makes rs the whole draft, in the transaction of ctx.
+func (s *Store) replaceDraft(ctx context.Context, actor string, rs []Resource) error {
 	old, err := s.Draft(ctx)
 	if err != nil {
 		return err
@@ -248,7 +243,7 @@ func (s *Store) replaceDraft(ctx context.Context, actor, action string, rs []Res
 			return err
 		}
 	}
-	return s.audit(ctx, Entry{Actor: actor, Action: action, Detail: detail})
+	return nil
 }
 
 // Revision is a published document.
@@ -331,92 +326,6 @@ func Digest(document []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Publish makes the draft a new revision and the one gateways run. reviewed,
-// when set, is the digest of the draft document the publisher reviewed.
-// check validates the draft; its problems reject it.
-func (s *Store) Publish(ctx context.Context, actor, message, reviewed string, check func([]Resource) Problems) (Revision, error) {
-	var out Revision
-	err := s.db.Tx(ctx, func(ctx context.Context) error {
-		active, err := s.lockState(ctx)
-		if err != nil {
-			return err
-		}
-		items, err := s.Draft(ctx)
-		if err != nil {
-			return err
-		}
-		rs := Resources(items)
-		document, err := Render(rs)
-		if err != nil {
-			return err
-		}
-		if reviewed != "" && reviewed != Digest(document) {
-			return ErrDraftChanged
-		}
-		if active != 0 {
-			current, err := s.Revision(ctx, active)
-			if err != nil {
-				return err
-			}
-			if len(Changes(current.Resources, rs)) == 0 {
-				return ErrNoChanges
-			}
-		}
-		if problems := check(rs); len(problems) > 0 {
-			return problems
-		}
-		out, err = s.insertRevision(ctx, actor, message, rs, document, 0)
-		return err
-	})
-	return out, err
-}
-
-// Rollback publishes the content of revision n anew and makes the draft
-// that content. Unless force is set, it refuses to discard a draft with
-// unpublished changes.
-func (s *Store) Rollback(ctx context.Context, actor string, n int64, message string, force bool) (Revision, error) {
-	var out Revision
-	err := s.db.Tx(ctx, func(ctx context.Context) error {
-		active, err := s.lockState(ctx)
-		if err != nil {
-			return err
-		}
-		target, err := s.Revision(ctx, n)
-		if err != nil {
-			return err
-		}
-		if active == n {
-			return fmt.Errorf("revision %d: %w", n, ErrNoChanges)
-		}
-		if !force {
-			items, err := s.Draft(ctx)
-			if err != nil {
-				return err
-			}
-			var published []Resource
-			if active != 0 {
-				current, err := s.Revision(ctx, active)
-				if err != nil {
-					return err
-				}
-				published = current.Resources
-			}
-			if len(Changes(published, Resources(items))) > 0 {
-				return ErrDirty
-			}
-		}
-		if message == "" {
-			message = fmt.Sprintf("Roll back to revision %d", n)
-		}
-		out, err = s.insertRevision(ctx, actor, message, target.Resources, []byte(target.Document), n)
-		if err != nil {
-			return err
-		}
-		return s.replaceDraft(ctx, actor, "reset_draft", target.Resources, map[string]any{"revision": out.Number})
-	})
-	return out, err
-}
-
 // lockState locks the state row for the transaction and returns the active
 // revision.
 func (s *Store) lockState(ctx context.Context) (int64, error) {
@@ -427,6 +336,9 @@ func (s *Store) lockState(ctx context.Context) (int64, error) {
 	return *r.Active, nil
 }
 
+// insertRevision adds the next revision, of rs and document, and makes it
+// the active one, in the transaction of ctx. restored is the revision a
+// rollback restores, or 0.
 func (s *Store) insertRevision(ctx context.Context, actor, message string, rs []Resource, document []byte, restored int64) (Revision, error) {
 	type nextRow struct {
 		N int64 `db:"n"`
@@ -451,13 +363,6 @@ func (s *Store) insertRevision(ctx context.Context, actor, message string, rs []
 		return Revision{}, err
 	}
 	if _, err := s.db.Exec(ctx, "UPDATE quay_state SET active = @n", cask.Args{"n": next}); err != nil {
-		return Revision{}, err
-	}
-	action, detail := "publish", map[string]any{"message": message}
-	if restored != 0 {
-		action, detail["restored_from"] = "rollback", restored
-	}
-	if err := s.audit(ctx, Entry{Actor: actor, Action: action, Revision: next, Detail: detail}); err != nil {
 		return Revision{}, err
 	}
 	return row.revision(), nil
@@ -519,19 +424,21 @@ func (s *Store) Nodes(ctx context.Context) ([]Node, error) {
 	return out, nil
 }
 
-// ForgetNode removes a gateway, which reappears if it reports again.
-func (s *Store) ForgetNode(ctx context.Context, actor, name string) error {
-	return s.db.Tx(ctx, func(ctx context.Context) error {
-		res, err := s.db.Exec(ctx, "DELETE FROM quay_nodes WHERE name = @name", cask.Args{"name": name})
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return fmt.Errorf("gateway %s: %w", name, ErrNotFound)
-		}
-		return s.audit(ctx, Entry{Actor: actor, Action: "forget_node", Name: name})
-	})
+// forgetNode removes a gateway, which reappears if it reports again.
+func (s *Store) forgetNode(ctx context.Context, name string) error {
+	res, err := s.db.Exec(ctx, "DELETE FROM quay_nodes WHERE name = @name", cask.Args{"name": name})
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("gateway %s: %w", name, ErrNotFound)
+	}
+	return nil
 }
+
+// afterCommit runs fn once the transaction of ctx commits, or at once
+// outside a transaction.
+func (s *Store) afterCommit(ctx context.Context, fn func(context.Context)) { s.db.AfterCommit(ctx, fn) }
 
 // Entry is one line of the audit log.
 type Entry struct {

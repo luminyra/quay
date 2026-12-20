@@ -14,15 +14,17 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
+	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/seal"
+	"github.com/luminyra/writ"
 )
 
 // Server serves the control plane's API.
 type Server struct {
 	store    *Store
+	cmd      Commands
 	cfg      Config
 	auth     *authenticator
 	hub      *hub
@@ -30,14 +32,28 @@ type Server struct {
 	longPoll time.Duration
 }
 
-// NewServer returns the API of the control plane on store.
-func NewServer(cfg Config, store *Store, logger *slog.Logger) (*Server, error) {
+// NewServer returns the API of the control plane on store. ins, when set,
+// traces and measures its commands.
+func NewServer(cfg Config, store *Store, logger *slog.Logger, ins *telemetry.Instruments) (*Server, error) {
 	a, err := newAuthenticator(cfg)
 	if err != nil {
 		return nil, err
 	}
-	return &Server{store: store, cfg: cfg, auth: a, hub: newHub(store, logger), logger: logger,
-		longPoll: cmp.Or(cfg.HTTP.LongPoll, 30*time.Second)}, nil
+	s := &Server{store: store, cfg: cfg, auth: a, hub: newHub(store, logger), logger: logger,
+		longPoll: cmp.Or(cfg.HTTP.LongPoll, 30*time.Second)}
+	s.cmd = NewCommands(store, func(rs []Resource) Problems { return Validate(rs, cfg.Validation) }, s.announce, logger, ins)
+	return s, nil
+}
+
+// announce tells waiting gateways, and the Consul mirror, about a revision
+// that was just published.
+func (s *Server) announce(ctx context.Context, rev Revision) {
+	s.hub.set(rev.Number)
+	if rev.RestoredFrom != 0 {
+		s.logger.InfoContext(ctx, "rolled back", slog.Int64("revision", rev.Number), slog.Int64("restored_from", rev.RestoredFrom), slog.String("author", rev.Author))
+		return
+	}
+	s.logger.InfoContext(ctx, "revision published", slog.Int64("revision", rev.Number), slog.String("author", rev.Author))
 }
 
 // Workers are what the server runs beside its handler: following the active
@@ -140,6 +156,9 @@ type apiError struct {
 
 func (e apiError) Error() string { return e.msg }
 
+// HTTPStatus lets writ.Log tell a refusal from a failure.
+func (e apiError) HTTPStatus() int { return e.status }
+
 func badRequest(format string, args ...any) error {
 	return apiError{http.StatusBadRequest, fmt.Sprintf(format, args...)}
 }
@@ -151,6 +170,10 @@ func (s *Server) failure(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	if e, ok := errors.AsType[apiError](err); ok {
 		fail(w, e.status, e.msg)
+		return
+	}
+	if errors.Is(err, writ.ErrForbidden) {
+		fail(w, http.StatusForbidden, err.Error())
 		return
 	}
 	if mbe, ok := errors.AsType[*http.MaxBytesError](err); ok {
@@ -214,6 +237,9 @@ func (s *Server) login(w http.ResponseWriter, _ *http.Request) {
 	}
 	_ = reply(w, http.StatusOK, out)
 }
+
+// acting is the caller of r, as the input of a command.
+func acting(r *http.Request) Acting { return Acting{By: callerOf(r.Context())} }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
 	return reply(w, http.StatusOK, callerOf(r.Context()))
@@ -407,14 +433,8 @@ func (s *Server) putResource(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return Problems{{Kind: k, Name: name, Field: "spec", Message: err.Error()}}
 	}
-	res := Resource{Kind: k, Name: name, Spec: spec.(map[string]any)}
-	if err := CheckSpec(k, name, res.Spec); err != nil {
-		return err
-	}
-	if problems := secrets(res); len(problems) > 0 {
-		return Problems(problems)
-	}
-	it, err := s.store.Put(r.Context(), callerOf(r.Context()).Name, res, in.Version)
+	it, err := s.cmd.PutResource.Handle(r.Context(), PutResource{Acting: acting(r),
+		Resource: Resource{Kind: k, Name: name, Spec: spec.(map[string]any)}, Version: in.Version})
 	if err != nil {
 		return err
 	}
@@ -430,11 +450,9 @@ func (s *Server) deleteResource(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	version, err := strconv.ParseInt(r.URL.Query().Get("version"), 10, 64)
-	if err != nil || version <= 0 {
-		return badRequest("version is required: the version of the resource you read")
-	}
-	if err := s.store.Delete(r.Context(), callerOf(r.Context()).Name, k, name, version); err != nil {
+	// A missing or malformed version is 0, which the command refuses.
+	version, _ := strconv.ParseInt(r.URL.Query().Get("version"), 10, 64)
+	if _, err := s.cmd.DeleteResource.Handle(r.Context(), DeleteResource{Acting: acting(r), Kind: k, Name: name, Version: version}); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -492,19 +510,13 @@ func (s *Server) draft(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) discard(w http.ResponseWriter, r *http.Request) error {
-	ctx := r.Context()
-	rev, err := s.published(ctx)
-	if err != nil {
-		return err
-	}
-	if err := s.store.ReplaceDraft(ctx, callerOf(ctx).Name, "discard_draft", resourcesOf(rev), nil); err != nil {
+	if _, err := s.cmd.DiscardDraft.Handle(r.Context(), DiscardDraft{Acting: acting(r)}); err != nil {
 		return err
 	}
 	return s.draft(w, r)
 }
 
 func (s *Server) importDraft(w http.ResponseWriter, r *http.Request) error {
-	ctx := r.Context()
 	data, err := io.ReadAll(r.Body)
 	if err != nil {
 		return err
@@ -513,14 +525,7 @@ func (s *Server) importDraft(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var problems Problems
-	for _, res := range rs {
-		problems = append(problems, secrets(res)...)
-	}
-	if len(problems) > 0 {
-		return problems
-	}
-	if err := s.store.ReplaceDraft(ctx, callerOf(ctx).Name, "import", rs, map[string]any{"resources": len(rs)}); err != nil {
+	if _, err := s.cmd.ImportDraft.Handle(r.Context(), ImportDraft{Acting: acting(r), Resources: rs}); err != nil {
 		return err
 	}
 	return s.draft(w, r)
@@ -564,17 +569,10 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	in.Message = strings.TrimSpace(in.Message)
-	if in.Message == "" {
-		return badRequest("message is required: say what the revision changes")
-	}
-	rev, err := s.store.Publish(ctx, callerOf(ctx).Name, in.Message, in.SHA256,
-		func(rs []Resource) Problems { return Validate(rs, s.cfg.Validation) })
+	rev, err := s.cmd.Publish.Handle(ctx, Publish{Acting: acting(r), Message: in.Message, Reviewed: in.SHA256})
 	if err != nil {
 		return err
 	}
-	s.hub.set(rev.Number)
-	s.logger.Info("revision published", slog.Int64("revision", rev.Number), slog.String("author", rev.Author))
 	return reply(w, http.StatusCreated, summary(&rev))
 }
 
@@ -679,12 +677,10 @@ func (s *Server) rollback(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	rev, err := s.store.Rollback(ctx, callerOf(ctx).Name, n, strings.TrimSpace(in.Message), in.Force)
+	rev, err := s.cmd.Rollback.Handle(ctx, Rollback{Acting: acting(r), Number: n, Message: in.Message, Force: in.Force})
 	if err != nil {
 		return err
 	}
-	s.hub.set(rev.Number)
-	s.logger.Info("rolled back", slog.Int64("revision", rev.Number), slog.Int64("restored_from", n), slog.String("author", rev.Author))
 	return reply(w, http.StatusCreated, summary(&rev))
 }
 
@@ -701,7 +697,7 @@ func (s *Server) nodes(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) forgetNode(w http.ResponseWriter, r *http.Request) error {
-	if err := s.store.ForgetNode(r.Context(), callerOf(r.Context()).Name, r.PathValue("name")); err != nil {
+	if _, err := s.cmd.ForgetNode.Handle(r.Context(), ForgetNode{Acting: acting(r), Name: r.PathValue("name")}); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
