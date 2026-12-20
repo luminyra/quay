@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-20
+
+Released as `v0.13.1`.
+
 ### Changed
 
 - The control plane's commands commit with `writ.CommitTo` from writ v0.4.0 instead of writsql's, which drops writ/writsql and with it dove, dove/outbox, rx and tick from quay's dependencies. Publications and rollbacks tell gateways and the Consul mirror through `writ.OnSuccess` outside the commit layer, instead of cask's `AfterCommit` in the handler; either runs only after the commit. Behaviour is unchanged.
