@@ -19,10 +19,7 @@ type Rollback struct {
 	Force   bool
 }
 
-type rollback struct {
-	store    *Store
-	announce func(context.Context, Revision)
-}
+type rollback struct{ store *Store }
 
 func (h rollback) Handle(ctx context.Context, c Rollback) (Revision, error) {
 	active, err := h.store.lockState(ctx)
@@ -68,6 +65,5 @@ func (h rollback) Handle(ctx context.Context, c Rollback) (Revision, error) {
 		change(Entry{Actor: c.By.Name, Action: "rollback", Revision: rev.Number,
 			Detail: map[string]any{"message": message, "restored_from": c.Number}}),
 		change(Entry{Actor: c.By.Name, Action: "reset_draft", Detail: map[string]any{"revision": rev.Number}}))
-	h.store.afterCommit(ctx, func(ctx context.Context) { h.announce(ctx, rev) })
 	return rev, nil
 }

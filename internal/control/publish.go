@@ -26,9 +26,8 @@ func (c Publish) Validate() error {
 }
 
 type publish struct {
-	store    *Store
-	check    func([]Resource) Problems
-	announce func(context.Context, Revision)
+	store *Store
+	check func([]Resource) Problems
 }
 
 func (h publish) Handle(ctx context.Context, c Publish) (Revision, error) {
@@ -67,6 +66,5 @@ func (h publish) Handle(ctx context.Context, c Publish) (Revision, error) {
 		return Revision{}, err
 	}
 	writ.Raise(ctx, change(Entry{Actor: c.By.Name, Action: "publish", Revision: rev.Number, Detail: map[string]any{"message": message}}))
-	h.store.afterCommit(ctx, func(ctx context.Context) { h.announce(ctx, rev) })
 	return rev, nil
 }

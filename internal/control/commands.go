@@ -5,12 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/writ"
 	"github.com/luminyra/writ/otelwrit"
-	"github.com/luminyra/writ/writsql"
 )
 
 // Commands are the control plane's changes, each a command of
@@ -21,15 +19,16 @@ import (
 //	otelwrit.Middleware(ins)                 // trace and measure
 //	writ.Log(logger, writ.RefusedWhen(refused)) // refusals at info, failures at error
 //	requires(role)                           // the input's caller must have the role
+//	writ.OnSuccess(announce)                 // publish and rollback: once committed
 //	writ.Validate()                          // the input's Validate, before any I/O
-//	writsql.CommitTo(db, store.auditSink)    // one transaction, with its audit entries
+//	writ.CommitTo(db, store.auditSink)       // one transaction, with its audit entries
 //
 // A handler reports each change it makes as an [audited] event, through
 // [writ.Raise] or a [draftResource]'s Record; the commit layer writes their
 // audit entries in the command's transaction, so a change and its entry
 // commit or roll back together. Effects that must wait for the commit,
-// such as telling waiting gateways about a new revision, are registered
-// with the store's afterCommit.
+// such as telling waiting gateways about a new revision, are writ.OnSuccess
+// decorators outside the commit layer.
 type Commands struct {
 	PutResource    writ.Command[PutResource, Item]
 	DeleteResource writ.Command[DeleteResource, struct{}]
@@ -45,22 +44,23 @@ type Commands struct {
 // committed, and ins, when set, traces and measures every command.
 func NewCommands(store *Store, check func([]Resource) Problems, announce func(context.Context, Revision),
 	logger *slog.Logger, ins *telemetry.Instruments) Commands {
-	var trace writ.Layer
-	if ins != nil {
-		trace = otelwrit.Middleware(ins)
+	commit := writ.CommitTo(store.db, store.auditSink)
+	layers := func(role Role, extra ...writ.Layer) []writ.Layer {
+		l := []writ.Layer{otelwrit.Middleware(ins), writ.Log(logger, writ.RefusedWhen(refused)), requires(role)}
+		return append(append(l, extra...), writ.Validate(), commit)
 	}
-	commit := writsql.CommitTo(store.db, store.auditSink)
-	layers := func(role Role) []writ.Layer {
-		return []writ.Layer{trace, writ.Log(logger, writ.RefusedWhen(refused)), requires(role), writ.Validate(), commit}
-	}
+	// announce runs outside the commit layer, so only once the command has
+	// committed; the commands open their own transaction, never joining one.
 	return Commands{
 		PutResource:    writ.NewCommand("control.PutResource", putResource{store}, layers(RoleEditor)...),
 		DeleteResource: writ.NewCommand("control.DeleteResource", deleteResource{store}, layers(RoleEditor)...),
 		DiscardDraft:   writ.NewCommand("control.DiscardDraft", discardDraft{store}, layers(RoleEditor)...),
 		ImportDraft:    writ.NewCommand("control.ImportDraft", importDraft{store}, layers(RoleEditor)...),
-		Publish:        writ.NewCommand("control.Publish", publish{store, check, announce}, layers(RolePublisher)...),
-		Rollback:       writ.NewCommand("control.Rollback", rollback{store, announce}, layers(RolePublisher)...),
-		ForgetNode:     writ.NewCommand("control.ForgetNode", forgetNode{store}, layers(RolePublisher)...),
+		Publish: writ.NewCommand("control.Publish", publish{store, check},
+			layers(RolePublisher, writ.OnSuccess(func(ctx context.Context, _ Publish, rev Revision) { announce(ctx, rev) }))...),
+		Rollback: writ.NewCommand("control.Rollback", rollback{store},
+			layers(RolePublisher, writ.OnSuccess(func(ctx context.Context, _ Rollback, rev Revision) { announce(ctx, rev) }))...),
+		ForgetNode: writ.NewCommand("control.ForgetNode", forgetNode{store}, layers(RolePublisher)...),
 	}
 }
 
@@ -109,7 +109,7 @@ type audited struct {
 // change returns the event of the change that e describes, named
 // "control.<action>".
 func change(e Entry) *audited {
-	return &audited{Name: "control." + e.Action, At: time.Now(), Entry: e}
+	return &audited{Name: "control." + e.Action, Entry: e}
 }
 
 // auditSink writes the audit entry of each change a command raised, in

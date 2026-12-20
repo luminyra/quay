@@ -436,10 +436,6 @@ func (s *Store) forgetNode(ctx context.Context, name string) error {
 	return nil
 }
 
-// afterCommit runs fn once the transaction of ctx commits, or at once
-// outside a transaction.
-func (s *Store) afterCommit(ctx context.Context, fn func(context.Context)) { s.db.AfterCommit(ctx, fn) }
-
 // Entry is one line of the audit log.
 type Entry struct {
 	ID       int64          `json:"id"`
