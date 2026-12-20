@@ -726,6 +726,8 @@ shared_store = true      # the gateways have a shared_store
 
 **Validation.** The control plane checks every revision as a gateway checks its file, with the discovery entries and shared store that `validation` declares. It cannot read the files that a revision names, such as certificates and descriptor sets; a gateway that lacks one rejects the revision and reports it.
 
+**Changes.** Each change to the draft, publication, rollback and removal of a gateway is a command of [writ](https://github.com/luminyra/writ) (`control.PutResource`, `control.DeleteResource`, `control.ImportDraft`, `control.DiscardDraft`, `control.Publish`, `control.Rollback`, `control.ForgetNode`). It runs in one transaction with its audit entries, so a change that cannot be audited is not made. Editors change one resource at a time with the version they read, and a resource that changed meanwhile is refused as `stale`; publications, rollbacks and discards lock the published state and take turns. Waiting gateways and the Consul copy learn of a revision once it has committed. Each command is traced and measured as `writ.call.duration` by operation, and logged: refusals at info level, failures at error level. What gateways report and the Consul copy's progress are written directly.
+
 **Consul.** With `consul`, the control plane also keeps a Consul KV entry equal to the active revision's document, checking it every `interval` (`30s`) and after each publication, and rewriting it when it differs. Gateways that read their routes from Consul with `QUAY_CONSUL_KEY` then follow the control plane too, though they do not report what they run.
 
 ### quay ctl
