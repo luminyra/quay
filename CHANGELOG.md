@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.13.3] - 2026-12-21
+
+Released as `v0.13.3`.
+
+### Changed
+
+- Built against the latest Luminyra libraries (cask v0.7.0, codec v0.6.0, conc v0.5.1, conf v0.5.1, conf/consul v0.5.2, disc v0.5.2, disc/consul v0.5.2, disc/k8s v0.2.2, ioc v0.4.0, lane v0.7.1, memo v0.9.2, mint v0.2.1, obs/telemetry v0.8.1, resil v0.7.1, resil/nats v0.1.1, seal v0.9.1, sl v0.7.1, srv v0.8.2, trans v0.7.1, trans/rpc v0.7.1, trans/rest v0.6.1, veto v0.3.3, writ v0.5.0, writ/otelwrit v0.3.0).
+
+### Fixed
+
+- `lane` reports a path with a backslash as `INVALID_PATH` (lane v0.7.1).
+- A gRPC call with more than one `authorization` value is refused as unauthenticated (trans/rpc v0.7.1).
+- Consul configuration watches start their blocking queries at least a second apart instead of looping when Consul answers early, and a KV response over 1 MiB is refused (conf/consul v0.5.2); a configuration with a func field no longer reports a change on every reload (conf v0.5.1).
+- The control plane's refused commands no longer mark their spans as errors, and a failed span's description is its `error.type` (writ/otelwrit v0.3.0).
+- A certificate read during an update, such as the Kubernetes `..data` swap, no longer reports a false reload failure, and an expired certificate loses its preference to an unexpired one for the same name (mint v0.2.1).
+- The overload shedder follows `GOMAXPROCS` changes and, on Linux, measures against a lower cgroup CPU limit, so it can shed in a container limited to one CPU (resil v0.7.1).
+
+
 ## [0.13.2] - 2026-12-20
 
 Released as `v0.13.2`.
