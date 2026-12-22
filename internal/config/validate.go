@@ -2,7 +2,6 @@ package config
 
 import (
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/luminyra/lane"
 	"github.com/luminyra/resil"
+	"github.com/luminyra/seal/box"
 	"github.com/luminyra/trans"
 	"github.com/luminyra/veto"
 )
@@ -48,44 +48,25 @@ var nodeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 
 var namePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$`)
 
-type problems struct{ list []veto.Violation }
-
-func (p *problems) add(field, format string, args ...any) {
-	p.list = append(p.list, veto.Violation{Field: field, Reason: "INVALID", Message: fmt.Sprintf(format, args...)})
-}
-
-// check reports err, which may hold joined errors, under field.
-func (p *problems) check(field string, err error) {
-	if err == nil {
-		return
-	}
-	if joined, ok := err.(interface{ Unwrap() []error }); ok {
-		for _, e := range joined.Unwrap() {
-			p.check(field, e)
-		}
-		return
-	}
-	if f, ok := err.(interface{ Field() string }); ok {
-		field += "." + f.Field()
-		if u := errors.Unwrap(err); u != nil {
-			err = u
-		}
-	}
-	p.add(field, "%s", err)
-}
-
-func (p *problems) nonNegative(field string, d time.Duration) {
+func nonNegative(p *veto.Collector, field string, d time.Duration) {
 	if d < 0 {
-		p.add(field, "must not be negative")
+		p.Addf(field, "must not be negative")
 	}
 }
 
-func (p *problems) name(field, name string, seen map[string]bool) {
+// httpURL reports whether s is an absolute URL that quay can call. Unlike
+// veto.URL it permits user info, which is sent as basic authentication.
+func httpURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
+func checkName(p *veto.Collector, field, name string, seen map[string]bool) {
 	switch {
 	case !namePattern.MatchString(name):
-		p.add(field, "must be lower-case letters, digits, '.', '_' or '-', got %q", name)
+		p.Addf(field, "must be lower-case letters, digits, '.', '_' or '-', got %q", name)
 	case seen[name]:
-		p.add(field, "%q is used twice", name)
+		p.Addf(field, "%q is used twice", name)
 	}
 	seen[name] = true
 }
@@ -95,144 +76,155 @@ func at(list string, i int) string { return list + "[" + strconv.Itoa(i) + "]" }
 // Validate reports every problem of the configuration at once, as a
 // *veto.Error whose violations name fields by their keys.
 func (c *Config) Validate() error {
-	p := &problems{}
+	p := &veto.Collector{}
 	c.validateServer(p)
 	providers := c.validateProviders(p)
 	clusters := c.validateClusters(p)
 	c.validateRoutes(p, providers, clusters)
 	c.validateShared(p)
-	if len(p.list) == 0 {
-		return nil
-	}
-	return &veto.Error{Violations: p.list}
+	return p.Err()
 }
 
-func (c *Config) validateServer(p *problems) {
+func (c *Config) validateServer(p *veto.Collector) {
 	if len(c.Listeners) == 0 {
-		p.add("listeners", "at least one listener is required")
+		p.Addf("listeners", "at least one listener is required")
 	}
 	names := map[string]bool{}
 	for i, l := range c.Listeners {
-		f := at("listeners", i)
-		p.name(f+".name", l.Name, names)
-		if _, _, err := net.SplitHostPort(l.Address); err != nil {
-			p.add(f+".address", "must be host:port")
-		}
-		p.nonNegative(f+".read_header_timeout", l.ReadHeaderTimeout)
-		p.nonNegative(f+".idle_timeout", l.IdleTimeout)
-		if l.MaxHeaderBytes < 0 {
-			p.add(f+".max_header_bytes", "must not be negative")
-		}
-		if t := l.TCP; t != nil {
-			p.nonNegative(f+".tcp.idle_timeout", t.IdleTimeout)
-			if t.MaxConnections < 0 {
-				p.add(f+".tcp.max_connections", "must not be negative")
-			}
-			if !slices.ContainsFunc(c.Clusters, func(cl Cluster) bool { return cl.Name == t.Cluster }) {
-				p.add(f+".tcp.cluster", "names no cluster %q", t.Cluster)
-			}
-			if l.ReadHeaderTimeout != 0 || l.IdleTimeout != 0 || l.MaxHeaderBytes != 0 {
-				p.add(f, "read_header_timeout, idle_timeout and max_header_bytes are for HTTP listeners")
-			}
-		}
-		if t := l.TLS; t != nil {
-			if a := t.ACME; a != nil {
-				validateACME(p, f+".tls", t, a)
-			} else {
-				p.check(f+".tls", t.Config.Validate())
-				if t.CertFile == "" && len(t.Certificates) == 0 {
-					p.add(f+".tls", "needs cert_file and key_file, certificates, or acme")
-				}
-			}
-			switch t.ClientAuth {
-			case "":
-			case "require", "optional":
-				if t.ClientCAFile == "" {
-					p.add(f+".tls.client_auth", "needs client_ca_file")
-				}
-			default:
-				p.add(f+".tls.client_auth", `must be "require" or "optional"`)
-			}
-			if t.MinVersion != "" && t.MinVersion != "1.2" && t.MinVersion != "1.3" {
-				p.add(f+".tls.min_version", `must be "1.2" or "1.3"`)
-			}
-		}
+		checkName(p, at("listeners", i)+".name", l.Name, names)
+		c.validateListener(p, at("listeners", i), l)
 	}
 	if !c.Admin.Disabled {
 		if _, _, err := net.SplitHostPort(c.Admin.Address); err != nil {
-			p.add("admin.address", "must be host:port")
-		}
-	}
-	if ct := c.Control; ct.Enabled() {
-		if u, err := url.Parse(ct.URL); err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
-			p.add("control.url", "must be an http or https URL")
-		}
-		if (ct.Key == "") == (ct.KeyFile == "") {
-			p.add("control.key", "needs exactly one of key and key_file")
-		}
-		if ct.Node != "" && !nodeName.MatchString(ct.Node) {
-			p.add("control.node", "must be letters, digits, '.', '_', ':' and '-', at most 128")
-		}
-		if ct.TLS != nil && (ct.TLS.CertFile == "") != (ct.TLS.KeyFile == "") {
-			p.add("control.tls", "needs both cert_file and key_file, or neither")
+			p.Addf("admin.address", "must be host:port")
 		}
 	}
 	if t := c.Admin.WriteToken; t != "" && len(t) < 16 {
-		p.add("admin.write_token", "must be at least 16 characters")
+		p.Addf("admin.write_token", "must be at least 16 characters")
+	}
+	if c.Control.Enabled() {
+		validateControl(p, c.Control)
 	}
 	for i, s := range c.TrustedProxies {
 		if _, err := ParsePrefix(s); err != nil {
-			p.add(at("trusted_proxies", i), "must be an address or CIDR prefix")
+			p.Addf(at("trusted_proxies", i), "must be an address or CIDR prefix")
 		}
 	}
-	p.nonNegative("upgrade.ready_timeout", c.Upgrade.ReadyTimeout)
+	nonNegative(p, "upgrade.ready_timeout", c.Upgrade.ReadyTimeout)
 	if s := c.LoadShedding; s != nil && !(s.CPUThreshold > 0 && s.CPUThreshold <= 1) {
-		p.add("load_shedding.cpu_threshold", "must be above 0 and at most 1")
+		p.Addf("load_shedding.cpu_threshold", "must be above 0 and at most 1")
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.Discovery)) {
-		d, f := c.Discovery[name], "discovery."+name
-		n := 0
-		if d.DNS != nil {
-			n++
-			p.check(f+".dns", d.DNS.DNSConfig.Validate())
-		}
-		if d.Consul != nil {
-			n++
-			p.check(f+".consul", d.Consul.Validate())
-		}
-		if d.K8s != nil {
-			n++
-			p.check(f+".k8s", d.K8s.Validate())
-		}
-		if n != 1 {
-			p.add(f, "needs exactly one of dns, consul and k8s")
-		}
+		validateDiscoverer(p, "discovery."+name, c.Discovery[name])
 	}
 }
 
-func validateACME(p *problems, f string, t *TLS, a *ACME) {
+func (c *Config) validateListener(p *veto.Collector, f string, l Listener) {
+	if _, _, err := net.SplitHostPort(l.Address); err != nil {
+		p.Addf(f+".address", "must be host:port")
+	}
+	nonNegative(p, f+".read_header_timeout", l.ReadHeaderTimeout)
+	nonNegative(p, f+".idle_timeout", l.IdleTimeout)
+	if l.MaxHeaderBytes < 0 {
+		p.Addf(f+".max_header_bytes", "must not be negative")
+	}
+	if t := l.TCP; t != nil {
+		nonNegative(p, f+".tcp.idle_timeout", t.IdleTimeout)
+		if t.MaxConnections < 0 {
+			p.Addf(f+".tcp.max_connections", "must not be negative")
+		}
+		if !slices.ContainsFunc(c.Clusters, func(cl Cluster) bool { return cl.Name == t.Cluster }) {
+			p.Addf(f+".tcp.cluster", "names no cluster %q", t.Cluster)
+		}
+		if l.ReadHeaderTimeout != 0 || l.IdleTimeout != 0 || l.MaxHeaderBytes != 0 {
+			p.Addf(f, "read_header_timeout, idle_timeout and max_header_bytes are for HTTP listeners")
+		}
+	}
+	if l.TLS != nil {
+		validateListenerTLS(p, f+".tls", l.TLS)
+	}
+}
+
+func validateListenerTLS(p *veto.Collector, f string, t *TLS) {
+	if a := t.ACME; a != nil {
+		validateACME(p, f, t, a)
+	} else {
+		p.Check(f, t.Config.Validate())
+		if t.CertFile == "" && len(t.Certificates) == 0 {
+			p.Addf(f, "needs cert_file and key_file, certificates, or acme")
+		}
+	}
+	switch t.ClientAuth {
+	case "":
+	case "require", "optional":
+		if t.ClientCAFile == "" {
+			p.Addf(f+".client_auth", "needs client_ca_file")
+		}
+	default:
+		p.Addf(f+".client_auth", `must be "require" or "optional"`)
+	}
+	if t.MinVersion != "" && t.MinVersion != "1.2" && t.MinVersion != "1.3" {
+		p.Addf(f+".min_version", `must be "1.2" or "1.3"`)
+	}
+}
+
+func validateControl(p *veto.Collector, c Control) {
+	if !httpURL(c.URL) {
+		p.Addf("control.url", "must be an http or https URL")
+	}
+	if (c.Key == "") == (c.KeyFile == "") {
+		p.Addf("control.key", "needs exactly one of key and key_file")
+	}
+	if c.Node != "" && !nodeName.MatchString(c.Node) {
+		p.Addf("control.node", "must be letters, digits, '.', '_', ':' and '-', at most 128")
+	}
+	if c.TLS != nil && (c.TLS.CertFile == "") != (c.TLS.KeyFile == "") {
+		p.Addf("control.tls", "needs both cert_file and key_file, or neither")
+	}
+}
+
+func validateDiscoverer(p *veto.Collector, f string, d Discoverer) {
+	n := 0
+	if d.DNS != nil {
+		n++
+		p.Check(f+".dns", d.DNS.DNSConfig.Validate())
+	}
+	if d.Consul != nil {
+		n++
+		p.Check(f+".consul", d.Consul.Validate())
+	}
+	if d.K8s != nil {
+		n++
+		p.Check(f+".k8s", d.K8s.Validate())
+	}
+	if n != 1 {
+		p.Addf(f, "needs exactly one of dns, consul and k8s")
+	}
+}
+
+func validateACME(p *veto.Collector, f string, t *TLS, a *ACME) {
 	if t.CertFile != "" || t.KeyFile != "" || len(t.Certificates) > 0 {
-		p.add(f+".acme", "excludes cert_file, key_file and certificates")
+		p.Addf(f+".acme", "excludes cert_file, key_file and certificates")
 	}
 	if t.ClientCAFile != "" {
-		p.add(f+".acme", "excludes client_ca_file")
+		p.Addf(f+".acme", "excludes client_ca_file")
 	}
 	if len(a.Domains) == 0 {
-		p.add(f+".acme.domains", "is required")
+		p.Addf(f+".acme.domains", "is required")
 	}
 	for i, d := range a.Domains {
 		if d == "" || strings.ContainsAny(d, "*/: ") || !strings.Contains(d, ".") {
-			p.add(at(f+".acme.domains", i), "must be a full host name, without wildcard or port")
+			p.Addf(at(f+".acme.domains", i), "must be a full host name, without wildcard or port")
 		}
 	}
 	if a.CacheDir == "" {
-		p.add(f+".acme.cache_dir", "is required: certificates not kept are requested at every start, which authorities limit")
+		p.Addf(f+".acme.cache_dir", "is required: certificates not kept are requested at every start, which authorities limit")
 	}
 	if !a.AcceptTOS {
-		p.add(f+".acme.accept_tos", "must be true to agree to the authority's terms of service")
+		p.Addf(f+".acme.accept_tos", "must be true to agree to the authority's terms of service")
 	}
 	if a.DirectoryURL != "" && !strings.HasPrefix(a.DirectoryURL, "https://") {
-		p.add(f+".acme.directory_url", "must be an https URL")
+		p.Addf(f+".acme.directory_url", "must be an https URL")
 	}
 }
 
@@ -245,16 +237,16 @@ func ParsePrefix(s string) (netip.Prefix, error) {
 }
 
 // validateProviders returns the kind of each provider by name.
-func (c *Config) validateProviders(p *problems) map[string]string {
+func (c *Config) validateProviders(p *veto.Collector) map[string]string {
 	kinds := map[string]string{}
 	names := map[string]bool{}
 	for i, pr := range c.Auth.Providers {
 		f := at("auth.providers", i)
-		p.name(f+".name", pr.Name, names)
+		checkName(p, f+".name", pr.Name, names)
 		kinds[pr.Name] = pr.Kind()
 		switch pr.Kind() {
 		case "":
-			p.add(f, "needs exactly one of jwt, ward, api_key, hmac and mtls")
+			p.Addf(f, "needs exactly one of jwt, ward, api_key, hmac and mtls")
 		case "jwt":
 			validateJWT(p, f+".jwt", pr.JWT)
 		case "ward":
@@ -264,15 +256,15 @@ func (c *Config) validateProviders(p *problems) map[string]string {
 		case "hmac":
 			validateHMAC(p, f+".hmac", pr.HMAC)
 		case "mtls":
-			p.check(f+".mtls", pr.MTLS.Validate())
+			p.Check(f+".mtls", pr.MTLS.Validate())
 			if len(pr.MTLS.Allow) == 0 {
-				p.add(f+".mtls.allow", "is required")
+				p.Addf(f+".mtls.allow", "is required")
 			}
 			if pr.ForwardCredential != nil {
-				p.add(f+".forward_credential", "does not apply to mtls")
+				p.Addf(f+".forward_credential", "does not apply to mtls")
 			}
 			if !slices.ContainsFunc(c.Listeners, func(l Listener) bool { return l.TLS != nil && l.TLS.ClientCAFile != "" }) {
-				p.add(f+".mtls", "needs a listener with tls.client_ca_file")
+				p.Addf(f+".mtls", "needs a listener with tls.client_ca_file")
 			}
 		}
 	}
@@ -284,14 +276,13 @@ func (c *Config) validateProviders(p *problems) map[string]string {
 // once decoded, as seal/pass requires.
 const MinIdentitySecret = 32
 
-func validateIdentity(p *problems, id Identity) {
+func validateIdentity(p *veto.Collector, id Identity) {
 	switch {
 	case id.Secret != "" && id.SecretFile != "":
-		p.add("auth.identity", "needs at most one of secret and secret_file")
+		p.Addf("auth.identity", "needs at most one of secret and secret_file")
 	case id.Secret != "":
-		if _, err := DecodeSecret(id.Secret); err != nil {
-			p.add("auth.identity.secret", "%s", err)
-		}
+		_, err := DecodeSecret(id.Secret)
+		p.Check("auth.identity.secret", err)
 	}
 }
 
@@ -300,16 +291,14 @@ func validateIdentity(p *problems, id Identity) {
 // URL-safe, padded or not, of at least MinIdentitySecret bytes. The bytes
 // are the HMAC key of seal/pass.
 func DecodeSecret(s string) ([]byte, error) {
-	s = strings.TrimSpace(s)
-	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
-		if b, err := enc.DecodeString(s); err == nil {
-			if len(b) < MinIdentitySecret {
-				return nil, fmt.Errorf("must be base64 of at least %d bytes, but decodes to %d; make one with openssl rand -base64 32", MinIdentitySecret, len(b))
-			}
-			return b, nil
-		}
+	b, err := box.DecodeBase64(s)
+	switch {
+	case err != nil:
+		return nil, errors.New("must be base64 of at least 32 bytes, such as the output of openssl rand -base64 32")
+	case len(b) < MinIdentitySecret:
+		return nil, fmt.Errorf("must be base64 of at least %d bytes, but decodes to %d; make one with openssl rand -base64 32", MinIdentitySecret, len(b))
 	}
-	return nil, errors.New("must be base64 of at least 32 bytes, such as the output of openssl rand -base64 32")
+	return b, nil
 }
 
 // Load returns the identity secret, decoded, read from its file when
@@ -336,55 +325,55 @@ func (id Identity) Load() ([]byte, error) {
 	return secret, nil
 }
 
-func validateWard(p *problems, f string, w *Ward) {
-	if u, err := url.Parse(w.Issuer); err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
-		p.add(f+".issuer", "must be ward's public URL, such as https://auth.example.com")
+func validateWard(p *veto.Collector, f string, w *Ward) {
+	if veto.URL(w.Issuer) != nil {
+		p.Addf(f+".issuer", "must be ward's public URL, such as https://auth.example.com")
 	}
 	if len(w.Apps) == 0 {
-		p.add(f+".apps", "is required: list the IDs of the apps whose users may call")
+		p.Addf(f+".apps", "is required: list the IDs of the apps whose users may call")
 	}
 	for i, a := range w.Apps {
 		if a == "" {
-			p.add(at(f+".apps", i), "must not be empty")
+			p.Addf(at(f+".apps", i), "must not be empty")
 		}
 	}
 	if w.JWKSURL != "" {
-		if u, err := url.Parse(w.JWKSURL); err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
-			p.add(f+".jwks_url", "must be an http or https URL")
+		if !httpURL(w.JWKSURL) {
+			p.Addf(f+".jwks_url", "must be an http or https URL")
 		}
 	}
 	validateAlgorithms(p, f, w.Algorithms)
-	p.nonNegative(f+".leeway", w.Leeway)
-	p.check(f+".jwks", w.JWKS.Validate())
+	nonNegative(p, f+".leeway", w.Leeway)
+	p.Check(f+".jwks", w.JWKS.Validate())
 	if t := w.JWKSTLS; t != nil {
 		if u, err := url.Parse(w.KeysURL()); err == nil && u.Scheme != "https" {
-			p.add(f+".jwks_tls", "needs an https key set URL")
+			p.Addf(f+".jwks_tls", "needs an https key set URL")
 		}
 		if (t.CertFile == "") != (t.KeyFile == "") {
-			p.add(f+".jwks_tls", "needs cert_file and key_file together")
+			p.Addf(f+".jwks_tls", "needs cert_file and key_file together")
 		}
 		if t.CAFile == "" && t.CertFile == "" {
-			p.add(f+".jwks_tls", "needs ca_file or cert_file")
+			p.Addf(f+".jwks_tls", "needs ca_file or cert_file")
 		}
 	}
 }
 
-func validateAlgorithms(p *problems, f string, algorithms []string) {
+func validateAlgorithms(p *veto.Collector, f string, algorithms []string) {
 	for i, a := range algorithms {
 		switch a {
 		case "RS256", "ES256", "EdDSA":
 		default:
-			p.add(at(f+".algorithms", i), "must be RS256, ES256 or EdDSA")
+			p.Addf(at(f+".algorithms", i), "must be RS256, ES256 or EdDSA")
 		}
 	}
 }
 
-func validateJWT(p *problems, f string, j *JWT) {
+func validateJWT(p *veto.Collector, f string, j *JWT) {
 	if j.Issuer == "" {
-		p.add(f+".issuer", "is required")
+		p.Addf(f+".issuer", "is required")
 	}
 	if len(j.Audience) == 0 {
-		p.add(f+".audience", "is required")
+		p.Addf(f+".audience", "is required")
 	}
 	sources := 0
 	for _, set := range []bool{j.JWKSURL != "", j.OIDC, len(j.PublicKeys) > 0} {
@@ -393,78 +382,73 @@ func validateJWT(p *problems, f string, j *JWT) {
 		}
 	}
 	if sources != 1 {
-		p.add(f, "needs exactly one of jwks_url, oidc and public_keys")
+		p.Addf(f, "needs exactly one of jwks_url, oidc and public_keys")
 	}
 	for i, k := range j.PublicKeys {
 		if k.ID == "" || k.File == "" {
-			p.add(at(f+".public_keys", i), "needs kid and file")
+			p.Addf(at(f+".public_keys", i), "needs kid and file")
 		}
 	}
 	validateAlgorithms(p, f, j.Algorithms)
 	for i, t := range j.Types {
 		if strings.TrimSpace(t) == "" {
-			p.add(at(f+".types", i), "must not be empty")
+			p.Addf(at(f+".types", i), "must not be empty")
 		}
 	}
-	p.nonNegative(f+".leeway", j.Leeway)
-	p.check(f+".jwks", j.JWKS.Validate())
+	nonNegative(p, f+".leeway", j.Leeway)
+	p.Check(f+".jwks", j.JWKS.Validate())
 }
 
-func validateAPIKey(p *problems, f string, a *APIKey) {
+func validateAPIKey(p *veto.Collector, f string, a *APIKey) {
 	if a.Prefix == "" {
-		p.add(f+".prefix", "is required")
+		p.Addf(f+".prefix", "is required")
 	}
 	if h := a.Header; h != "" && (!isToken(h) || Reserved(h) || strings.EqualFold(h, "Authorization")) {
-		p.add(f+".header", "must be a header name other than Authorization, "+reservedNames)
+		p.Addf(f+".header", "must be a header name other than Authorization, "+reservedNames)
 	}
 	switch {
 	case len(a.Keys) == 0 && a.Store == nil:
-		p.add(f+".keys", "is required unless a store is set")
+		p.Addf(f+".keys", "is required unless a store is set")
 	case len(a.Keys) > 0 && a.Store != nil:
-		p.add(f+".store", "excludes keys")
+		p.Addf(f+".store", "excludes keys")
 	}
 	if s := a.Store; s != nil {
 		sf := f + ".store"
-		if u, err := url.Parse(s.URL); err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" ||
-			!strings.Contains(s.URL, StoreIDPlaceholder) {
-			p.add(sf+".url", "must be an http or https URL containing "+StoreIDPlaceholder)
+		if !httpURL(s.URL) || !strings.Contains(s.URL, StoreIDPlaceholder) {
+			p.Addf(sf+".url", "must be an http or https URL containing "+StoreIDPlaceholder)
 		}
 		if s.Token != "" && s.TokenFile != "" {
-			p.add(sf+".token", "excludes token_file")
+			p.Addf(sf+".token", "excludes token_file")
 		}
-		p.nonNegative(sf+".timeout", s.Timeout)
+		nonNegative(p, sf+".timeout", s.Timeout)
 	}
 	ids := map[string]bool{}
 	for i, k := range a.Keys {
 		kf := at(f+".keys", i)
 		if k.ID == "" || ids[k.ID] {
-			p.add(kf+".id", "is required and must be unique")
+			p.Addf(kf+".id", "is required and must be unique")
 		}
 		ids[k.ID] = true
 		if b, err := hex.DecodeString(k.SHA256); err != nil || len(b) != sha256.Size {
-			p.add(kf+".sha256", "must be 64 hex digits")
+			p.Addf(kf+".sha256", "must be 64 hex digits")
 		}
 		if k.Subject == "" {
-			p.add(kf+".subject", "is required")
+			p.Addf(kf+".subject", "is required")
 		}
-		p.identity(kf, k.Subject, k.Tenant, k.Scopes)
+		validateRecord(p, kf, k.Subject, k.Tenant, k.Scopes)
 	}
 }
 
-// identity checks that the identity of a credential record can travel in
+// validateRecord checks that the identity of a credential record can travel in
 // headers and gRPC metadata.
-func (p *problems) identity(f, subject, tenant string, scopes []string) {
+func validateRecord(p *veto.Collector, f, subject, tenant string, scopes []string) {
 	if !printable(subject) {
-		p.add(f+".subject", "must be printable ASCII")
+		p.Addf(f+".subject", "must be printable ASCII")
 	}
 	if !printable(tenant) {
-		p.add(f+".tenant", "must be printable ASCII")
+		p.Addf(f+".tenant", "must be printable ASCII")
 	}
-	for i, s := range scopes {
-		if s == "" || strings.Contains(s, " ") || !printable(s) {
-			p.add(at(f+".scopes", i), "must be printable ASCII without spaces")
-		}
-	}
+	validateWords(p, f+".scopes", scopes)
 }
 
 // printable reports whether s is printable ASCII without surrounding
@@ -473,41 +457,41 @@ func printable(s string) bool {
 	return !strings.ContainsFunc(s, func(r rune) bool { return r < ' ' || r > '~' }) && strings.TrimSpace(s) == s
 }
 
-func validateHMAC(p *problems, f string, h *HMAC) {
-	p.nonNegative(f+".skew", h.Skew)
+func validateHMAC(p *veto.Collector, f string, h *HMAC) {
+	nonNegative(p, f+".skew", h.Skew)
 	if h.MaxBody < 0 {
-		p.add(f+".max_body", "must not be negative")
+		p.Addf(f+".max_body", "must not be negative")
 	}
 	if len(h.Keys) == 0 {
-		p.add(f+".keys", "is required")
+		p.Addf(f+".keys", "is required")
 	}
 	ids := map[string]bool{}
 	for i, k := range h.Keys {
 		kf := at(f+".keys", i)
 		if k.ID == "" || ids[k.ID] {
-			p.add(kf+".id", "is required and must be unique")
+			p.Addf(kf+".id", "is required and must be unique")
 		}
 		ids[k.ID] = true
 		if (k.Secret == "") == (k.SecretFile == "") {
-			p.add(kf, "needs exactly one of secret and secret_file")
+			p.Addf(kf, "needs exactly one of secret and secret_file")
 		}
 		if k.Subject == "" {
-			p.add(kf+".subject", "is required")
+			p.Addf(kf+".subject", "is required")
 		}
-		p.identity(kf, k.Subject, k.Tenant, k.Scopes)
+		validateRecord(p, kf, k.Subject, k.Tenant, k.Scopes)
 	}
 }
 
-func (c *Config) validateClusters(p *problems) map[string]Cluster {
+func (c *Config) validateClusters(p *veto.Collector) map[string]Cluster {
 	clusters := map[string]Cluster{}
 	names := map[string]bool{}
 	for i, cl := range c.Clusters {
 		f := at("clusters", i)
-		p.name(f+".name", cl.Name, names)
+		checkName(p, f+".name", cl.Name, names)
 		clusters[cl.Name] = cl
 		if d := cl.Discovery; d != nil && d.Discoverer != "" {
 			if _, ok := c.Discovery[d.Discoverer]; !ok {
-				p.add(f+".discovery.discoverer", "names no entry of discovery")
+				p.Addf(f+".discovery.discoverer", "names no entry of discovery")
 			}
 		}
 		t := cl.UpstreamTLS
@@ -516,16 +500,16 @@ func (c *Config) validateClusters(p *problems) map[string]Cluster {
 		}
 		f += ".upstream_tls"
 		if cl.Protocol == lane.H2C {
-			p.add(f, "h2c is HTTP/2 without TLS; use protocol h2")
+			p.Addf(f, "h2c is HTTP/2 without TLS; use protocol h2")
 		}
 		if (t.CertFile == "") != (t.KeyFile == "") {
-			p.add(f, "needs cert_file and key_file together")
+			p.Addf(f, "needs cert_file and key_file together")
 		}
 		if t.CAFile == "" && t.CertFile == "" {
-			p.add(f, "needs ca_file or cert_file")
+			p.Addf(f, "needs ca_file or cert_file")
 		}
 		if t.CAFile != "" && cl.ServerName == "" {
-			p.add(at("clusters", i)+".server_name", "is required with upstream_tls.ca_file")
+			p.Addf(at("clusters", i)+".server_name", "is required with upstream_tls.ca_file")
 		}
 	}
 	return clusters
@@ -550,24 +534,18 @@ func (c *Config) Lane() lane.Config {
 	return lc
 }
 
-func (c *Config) validateRoutes(p *problems, providers map[string]string, clusters map[string]Cluster) {
+func (c *Config) validateRoutes(p *veto.Collector, providers map[string]string, clusters map[string]Cluster) {
 	http := len(c.Listeners) == 0 || slices.ContainsFunc(c.Listeners, func(l Listener) bool { return l.TCP == nil })
 	// A control plane supplies the routes, and has checked that they exist.
 	if len(c.Routes) == 0 && http && !c.Control.Enabled() {
-		p.add("routes", "at least one route is required")
+		p.Addf("routes", "at least one route is required")
 	}
-	if err := c.Lane().Validate(); err != nil {
-		if v, ok := errors.AsType[*veto.Error](err); ok {
-			p.list = append(p.list, v.Violations...)
-		} else {
-			p.add("routes", "%s", err)
-		}
-	}
+	p.Check("", c.Lane().Validate()) // a *veto.Error, whose fields are those of the document
 	names := map[string]bool{}
 	for i, r := range c.Routes {
 		f := at("routes", i)
 		if r.Name != "" {
-			p.name(f+".name", r.Name, names)
+			checkName(p, f+".name", r.Name, names)
 		}
 		for _, rules := range []struct {
 			key string
@@ -576,7 +554,7 @@ func (c *Config) validateRoutes(p *problems, providers map[string]string, cluste
 			touched := slices.Concat(slices.Collect(maps.Keys(rules.h.Set)), slices.Collect(maps.Keys(rules.h.Add)), rules.h.Remove)
 			for _, h := range touched {
 				if rules.key == "request_headers" && Reserved(h) {
-					p.add(f+"."+rules.key, "%s is set by quay only", h)
+					p.Addf(f+"."+rules.key, "%s is set by quay only", h)
 				}
 			}
 		}
@@ -588,127 +566,145 @@ func (c *Config) validateRoutes(p *problems, providers map[string]string, cluste
 	}
 }
 
-func validatePlugins(p *problems, f string, pl Plugins, providers map[string]string) {
-	a := pl.Auth
-	switch {
-	case a == nil:
-		p.add(f+".auth", `is required: set "providers", or "public: true" for an open route`)
-	case a.Public && (len(a.Providers) > 0 || a.Requires()):
-		p.add(f+".auth.public", "excludes providers, scopes, roles and org_roles")
-	case !a.Public && len(a.Providers) == 0:
-		p.add(f+".auth.providers", `is required unless "public: true"`)
-	default:
-		for i, name := range a.Providers {
-			if _, ok := providers[name]; !ok {
-				p.add(at(f+".auth.providers", i), "names no provider %q", name)
-			}
-		}
-		for _, list := range []struct {
-			key   string
-			items []string
-		}{{"scopes", a.Scopes}, {"roles", a.Roles}, {"org_roles", a.OrgRoles}} {
-			for i, s := range list.items {
-				if s == "" || strings.Contains(s, " ") || !printable(s) {
-					p.add(at(f+".auth."+list.key, i), "must be printable ASCII without spaces")
-				}
-			}
-		}
-	}
+func validatePlugins(p *veto.Collector, f string, pl Plugins, providers map[string]string) {
+	validateRouteAuth(p, f+".auth", pl.Auth, providers)
 	if pl.MaxConcurrency < 0 {
-		p.add(f+".max_concurrency", "must not be negative")
+		p.Addf(f+".max_concurrency", "must not be negative")
 	}
-	if rl := pl.RateLimit; rl != nil {
-		if rl.Global == nil && rl.PerIP == nil && rl.PerSubject == nil {
-			p.add(f+".rate_limit", "needs global, per_ip or per_subject")
-		}
-		for _, l := range []struct {
-			key   string
-			limit *Limit
-		}{{"global", rl.Global}, {"per_ip", rl.PerIP}, {"per_subject", rl.PerSubject}} {
-			if l.limit == nil {
-				continue
-			}
-			if !l.limit.Shared {
-				p.check(f+".rate_limit."+l.key, l.limit.Resil().Validate())
-			} else {
-				validateSharedLimit(p, f+".rate_limit."+l.key, l.limit)
-			}
-			if l.limit.MaxKeys < 0 {
-				p.add(f+".rate_limit."+l.key+".max_keys", "must not be negative")
-			}
-		}
-		if rl.PerSubject != nil && a != nil && a.Public {
-			p.add(f+".rate_limit.per_subject", "needs authentication; the route is public")
-		}
+	if pl.RateLimit != nil {
+		validateRateLimit(p, f+".rate_limit", pl.RateLimit, pl.Auth != nil && pl.Auth.Public)
 	}
-	if e := pl.ExternalAuth; e != nil {
-		ef := f + ".external_auth"
-		if u, err := url.Parse(e.URL); err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
-			p.add(ef+".url", "must be an http or https URL")
-		}
-		p.nonNegative(ef+".timeout", e.Timeout)
-		for i, h := range e.Headers {
-			if !isToken(h) {
-				p.add(at(ef+".headers", i), "must be a header name")
-			}
-		}
-		for i, h := range e.UpstreamHeaders {
-			switch name := http.CanonicalHeaderKey(h); {
-			case !isToken(h) || Reserved(h):
-				p.add(at(ef+".upstream_headers", i), "must be a header name other than "+reservedNames)
-			case name == "Host" || name == "Content-Length" || name == "Transfer-Encoding" || name == "Connection" || name == "Content-Type":
-				p.add(at(ef+".upstream_headers", i), "may not be replaced")
-			}
-		}
+	if pl.ExternalAuth != nil {
+		validateExternalAuth(p, f+".external_auth", pl.ExternalAuth)
 	}
 	if b := pl.CircuitBreaker; b != nil {
-		p.check(f+".circuit_breaker", b.Resil().Validate())
+		p.Check(f+".circuit_breaker", b.Resil().Validate())
 	}
 	if c := pl.Cache; c != nil {
 		if c.TTL <= 0 {
-			p.add(f+".cache.ttl", "is required")
+			p.Addf(f+".cache.ttl", "is required")
 		}
 		if c.MaxBytes < 0 || c.MaxBodyBytes < 0 {
-			p.add(f+".cache", "max_bytes and max_body_bytes must not be negative")
+			p.Addf(f+".cache", "max_bytes and max_body_bytes must not be negative")
 		}
 		for i, h := range c.Vary {
 			if !isToken(h) {
-				p.add(at(f+".cache.vary", i), "must be a header name")
+				p.Addf(at(f+".cache.vary", i), "must be a header name")
 			}
 		}
 	}
 	if pl.CORS != nil {
 		if len(pl.CORS.AllowedOrigins) == 0 {
-			p.add(f+".cors.allowed_origins", "is required")
+			p.Addf(f+".cors.allowed_origins", "is required")
 		}
-		p.check(f+".cors", pl.CORS.Trans().Validate())
+		p.Check(f+".cors", pl.CORS.Trans().Validate())
 	}
 }
 
-func validateSharedLimit(p *problems, f string, l *Limit) {
+func validateRouteAuth(p *veto.Collector, f string, a *RouteAuth, providers map[string]string) {
+	switch {
+	case a == nil:
+		p.Addf(f, `is required: set "providers", or "public: true" for an open route`)
+	case a.Public && (len(a.Providers) > 0 || a.Requires()):
+		p.Addf(f+".public", "excludes providers, scopes, roles and org_roles")
+	case !a.Public && len(a.Providers) == 0:
+		p.Addf(f+".providers", `is required unless "public: true"`)
+	default:
+		for i, name := range a.Providers {
+			if _, ok := providers[name]; !ok {
+				p.Addf(at(f+".providers", i), "names no provider %q", name)
+			}
+		}
+		validateWords(p, f+".scopes", a.Scopes)
+		validateWords(p, f+".roles", a.Roles)
+		validateWords(p, f+".org_roles", a.OrgRoles)
+	}
+}
+
+// validateWords checks a list of identity values, such as scopes.
+func validateWords(p *veto.Collector, f string, words []string) {
+	for i, s := range words {
+		if s == "" || strings.Contains(s, " ") || !printable(s) {
+			p.Addf(at(f, i), "must be printable ASCII without spaces")
+		}
+	}
+}
+
+// each calls fn with the limits that are set and their keys.
+func (rl *RateLimit) each(fn func(key string, l *Limit)) {
+	for _, l := range []struct {
+		key   string
+		limit *Limit
+	}{{"global", rl.Global}, {"per_ip", rl.PerIP}, {"per_subject", rl.PerSubject}} {
+		if l.limit != nil {
+			fn(l.key, l.limit)
+		}
+	}
+}
+
+func validateRateLimit(p *veto.Collector, f string, rl *RateLimit, public bool) {
+	if rl.Global == nil && rl.PerIP == nil && rl.PerSubject == nil {
+		p.Addf(f, "needs global, per_ip or per_subject")
+	}
+	rl.each(func(key string, l *Limit) {
+		if l.Shared {
+			validateSharedLimit(p, f+"."+key, l)
+		} else {
+			p.Check(f+"."+key, l.Resil().Validate())
+		}
+		if l.MaxKeys < 0 {
+			p.Addf(f+"."+key+".max_keys", "must not be negative")
+		}
+	})
+	if rl.PerSubject != nil && public {
+		p.Addf(f+".per_subject", "needs authentication; the route is public")
+	}
+}
+
+func validateExternalAuth(p *veto.Collector, f string, e *ExternalAuth) {
+	if !httpURL(e.URL) {
+		p.Addf(f+".url", "must be an http or https URL")
+	}
+	nonNegative(p, f+".timeout", e.Timeout)
+	for i, h := range e.Headers {
+		if !isToken(h) {
+			p.Addf(at(f+".headers", i), "must be a header name")
+		}
+	}
+	for i, h := range e.UpstreamHeaders {
+		switch name := http.CanonicalHeaderKey(h); {
+		case !isToken(h) || Reserved(h):
+			p.Addf(at(f+".upstream_headers", i), "must be a header name other than "+reservedNames)
+		case name == "Host" || name == "Content-Length" || name == "Transfer-Encoding" || name == "Connection" || name == "Content-Type":
+			p.Addf(at(f+".upstream_headers", i), "may not be replaced")
+		}
+	}
+}
+
+func validateSharedLimit(p *veto.Collector, f string, l *Limit) {
 	if l.Rate < 1 || l.Rate != math.Trunc(l.Rate) || l.Rate > math.MaxInt32 {
-		p.add(f+".rate", "must be a whole number of at least 1 for a shared limit")
+		p.Addf(f+".rate", "must be a whole number of at least 1 for a shared limit")
 	}
 	if l.Per != 0 && l.Per < time.Millisecond {
-		p.add(f+".per", "must be at least 1ms")
+		p.Addf(f+".per", "must be at least 1ms")
 	}
 	if l.Burst != 0 || l.MaxWait != 0 {
-		p.add(f, "a shared limit has no burst or max_wait")
+		p.Addf(f, "a shared limit has no burst or max_wait")
 	}
 }
 
 // validateShared checks that shared limits have a store that keeps their
 // windows.
-func (c *Config) validateShared(p *problems) {
+func (c *Config) validateShared(p *veto.Collector) {
 	longest := DefaultMaxWindow
 	if s := c.SharedStore; s != nil {
 		if s.NATS == nil || s.NATS.URL == "" {
-			p.add("shared_store.nats.url", "is required")
+			p.Addf("shared_store.nats.url", "is required")
 		}
 		if n := s.NATS; n != nil {
-			p.nonNegative("shared_store.nats.max_window", n.MaxWindow)
+			nonNegative(p, "shared_store.nats.max_window", n.MaxWindow)
 			if n.Replicas < 0 {
-				p.add("shared_store.nats.replicas", "must not be negative")
+				p.Addf("shared_store.nats.replicas", "must not be negative")
 			}
 			if n.MaxWindow > 0 {
 				longest = n.MaxWindow
@@ -716,54 +712,50 @@ func (c *Config) validateShared(p *problems) {
 		}
 	}
 	for i, r := range c.Routes {
-		rl := r.Plugins.RateLimit
-		if rl == nil {
+		if r.Plugins.RateLimit == nil {
 			continue
 		}
-		for _, l := range []struct {
-			key   string
-			limit *Limit
-		}{{"global", rl.Global}, {"per_ip", rl.PerIP}, {"per_subject", rl.PerSubject}} {
-			if l.limit == nil || !l.limit.Shared {
-				continue
+		r.Plugins.RateLimit.each(func(key string, l *Limit) {
+			if !l.Shared {
+				return
 			}
-			f := at("routes", i) + ".plugins.rate_limit." + l.key
+			f := at("routes", i) + ".plugins.rate_limit." + key
 			if c.SharedStore == nil {
-				p.add(f+".shared", "needs shared_store")
+				p.Addf(f+".shared", "needs shared_store")
 			}
-			if l.limit.Per > longest {
-				p.add(f+".per", "is longer than shared_store.nats.max_window")
+			if l.Per > longest {
+				p.Addf(f+".per", "is longer than shared_store.nats.max_window")
 			}
-		}
+		})
 	}
 }
 
-func validateTranscode(p *problems, f string, r Route, clusters map[string]Cluster) {
+func validateTranscode(p *veto.Collector, f string, r Route, clusters map[string]Cluster) {
 	t, tf := r.Transcode, f+".transcode"
 	if len(t.Services) == 0 {
-		p.add(tf+".services", "is required: list the services to expose")
+		p.Addf(tf+".services", "is required: list the services to expose")
 	}
 	for i, s := range t.Services {
 		if s == "" || strings.ContainsAny(s, "/ ") {
-			p.add(at(tf+".services", i), "must be a fully qualified service name")
+			p.Addf(at(tf+".services", i), "must be a fully qualified service name")
 		}
 	}
-	p.nonNegative(tf+".refresh", t.Refresh)
+	nonNegative(p, tf+".refresh", t.Refresh)
 	if t.DescriptorSet != "" {
 		if _, err := os.Stat(t.DescriptorSet); err != nil {
-			p.add(tf+".descriptor_set", "%s", err)
+			p.Addf(tf+".descriptor_set", "%s", err)
 		}
 	}
 	if t.MaxRequestBytes < 0 {
-		p.add(tf+".max_request_bytes", "must not be negative")
+		p.Addf(tf+".max_request_bytes", "must not be negative")
 	}
 	for i, h := range t.ForwardHeaders {
 		if !isToken(h) || Reserved(h) {
-			p.add(at(tf+".forward_headers", i), "must be a header name other than "+reservedNames)
+			p.Addf(at(tf+".forward_headers", i), "must be a header name other than "+reservedNames)
 		}
 	}
 	if r.Rewrite.Prefix != "" {
-		p.add(f+".rewrite.prefix", "does not apply to a transcode route; paths come from google.api.http")
+		p.Addf(f+".rewrite.prefix", "does not apply to a transcode route; paths come from google.api.http")
 	}
 	targets := []string{r.Cluster}
 	for _, s := range r.Split {
@@ -774,35 +766,35 @@ func validateTranscode(p *problems, f string, r Route, clusters map[string]Clust
 	}
 	for _, name := range targets {
 		if cl, ok := clusters[name]; ok && cl.Protocol != lane.H2 && cl.Protocol != lane.H2C {
-			p.add(tf, "cluster %q must have protocol h2 or h2c", name)
+			p.Addf(tf, "cluster %q must have protocol h2 or h2c", name)
 		}
 	}
 }
 
 // validateRollout checks split_by.identity and the canary rules of a route.
-func validateRollout(p *problems, f string, r Route, clusters map[string]Cluster) {
+func validateRollout(p *veto.Collector, f string, r Route, clusters map[string]Cluster) {
 	if by := r.SplitBy; by != nil && by.Identity != "" {
 		switch {
 		case !slices.Contains(SplitIdentities, by.Identity):
-			p.add(f+".split_by.identity", "must be one of %s", strings.Join(SplitIdentities, ", "))
+			p.Addf(f+".split_by.identity", "must be one of %s", strings.Join(SplitIdentities, ", "))
 		case by.Header != "" || by.Cookie != "" || by.ClientIP:
-			p.add(f+".split_by", "needs exactly one of header, cookie, client_ip and identity")
+			p.Addf(f+".split_by", "needs exactly one of header, cookie, client_ip and identity")
 		case len(r.Split) == 0:
-			p.add(f+".split_by", "needs split")
+			p.Addf(f+".split_by", "needs split")
 		}
 	}
 	public := r.Plugins.Auth != nil && r.Plugins.Auth.Public
 	for i, c := range r.Canary {
 		cf := at(f+".canary", i)
 		if _, ok := clusters[c.Cluster]; !ok {
-			p.add(cf+".cluster", "names no cluster %q", c.Cluster)
+			p.Addf(cf+".cluster", "names no cluster %q", c.Cluster)
 		}
 		w := c.When
 		switch {
 		case !w.Identities() && len(w.Headers) == 0:
-			p.add(cf+".when", "needs a condition; to move every request, change cluster or split")
+			p.Addf(cf+".when", "needs a condition; to move every request, change cluster or split")
 		case public && w.Identities():
-			p.add(cf+".when", "has identity conditions, which need authentication; the route is public")
+			p.Addf(cf+".when", "has identity conditions, which need authentication; the route is public")
 		}
 		for _, list := range []struct {
 			key   string
@@ -811,27 +803,23 @@ func validateRollout(p *problems, f string, r Route, clusters map[string]Cluster
 			{"subjects", w.Subjects}, {"orgs", w.Orgs}, {"apps", w.Apps}, {"roles", w.Roles},
 			{"org_roles", w.OrgRoles}, {"auth_methods", w.AuthMethods}, {"platforms", w.Platforms},
 		} {
-			for j, v := range list.items {
-				if v == "" || strings.Contains(v, " ") || !printable(v) {
-					p.add(at(cf+".when."+list.key, j), "must be printable ASCII without spaces")
-				}
-			}
+			validateWords(p, cf+".when."+list.key, list.items)
 		}
 		for j, m := range w.AuthMethods {
 			if !slices.Contains(AuthMethods, m) {
-				p.add(at(cf+".when.auth_methods", j), "must be one of %s (ward tokens are jwt)", strings.Join(AuthMethods, ", "))
+				p.Addf(at(cf+".when.auth_methods", j), "must be one of %s (ward tokens are jwt)", strings.Join(AuthMethods, ", "))
 			}
 		}
 		for j, h := range w.Headers {
 			hf := at(cf+".when.headers", j)
 			switch {
 			case !isToken(h.Name):
-				p.add(hf+".name", "must be a header name")
+				p.Addf(hf+".name", "must be a header name")
 			case Reserved(h.Name):
-				p.add(hf+".name", "%s are set by quay; use the identity conditions", reservedNames)
+				p.Addf(hf+".name", "%s are set by quay; use the identity conditions", reservedNames)
 			}
 			if h.Value != "" && h.Prefix != "" {
-				p.add(hf+".prefix", "excludes value")
+				p.Addf(hf+".prefix", "excludes value")
 			}
 		}
 	}

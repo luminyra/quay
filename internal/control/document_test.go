@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -271,5 +272,16 @@ func TestRoles(t *testing.T) {
 		if got := c.have.Allows(c.need); got != c.ok {
 			t.Errorf("%s.Allows(%s) = %v", c.have, c.need, got)
 		}
+	}
+}
+
+func TestValidateCountsWhatItOmits(t *testing.T) {
+	var rs []Resource
+	for i := range 120 {
+		rs = append(rs, Resource{Kind: KindRoute, Name: fmt.Sprintf("r%d", i), Spec: Spec{"name": fmt.Sprintf("r%d", i), "cluster": "missing",
+			"plugins": map[string]any{"auth": map[string]any{"public": true}}}})
+	}
+	if ps := Validate(rs, Validation{}); len(ps) != 101 || !strings.Contains(ps[100].Message, "more problems are not listed") {
+		t.Errorf("%d problems, the last %v", len(ps), ps[len(ps)-1])
 	}
 }

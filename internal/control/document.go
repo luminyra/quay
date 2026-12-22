@@ -290,6 +290,9 @@ func Validate(rs []Resource, v Validation) Problems {
 	for _, viol := range verr.Violations {
 		problems = append(problems, locate(rs, viol))
 	}
+	if verr.Omitted > 0 {
+		problems = append(problems, Problem{Message: fmt.Sprintf("%d more problems are not listed", verr.Omitted)})
+	}
 	return problems
 }
 

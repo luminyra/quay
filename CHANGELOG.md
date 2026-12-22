@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The 503 of an open circuit breaker carries `Retry-After`, the seconds left of its cooldown.
+
+### Changed
+
+- An invalid configuration lists at most 100 problems, and counts the others, those of routes and clusters included. The control plane's list of problems ends with that count.
+- The issuer of a `ward` provider must be a URL without user information and of at most 2048 bytes.
+
+### Fixed
+
+- A client that left in the middle of a response counted as a failure of the upstream, so a few of them could open a route's circuit breaker for everyone. Responses that the upstream broke off still count.
+- The web console writes dates in the language picked in it, not in the browser's.
+- The web console's sidebar has a straight edge in browsers that painted the strip of its rail.
+
 ## [0.14.0] - 2026-12-23
 
 Released as `v0.14.0`.

@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -300,5 +301,30 @@ routes:
 	public = strings.Replace(public, "roles: [beta], auth_methods: [api_key], ", "", 1)
 	if _, err := decode(t, public); err != nil {
 		t.Errorf("public route: %v", err)
+	}
+}
+
+// lane checks the clusters and routes and lists at most 100 problems of its
+// own; those it leaves out are counted along with quay's.
+func TestValidateCountsWhatItOmits(t *testing.T) {
+	cfg, err := decode(t, valid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 150 {
+		r := cfg.Routes[0]
+		r.Name, r.Cluster = fmt.Sprintf("r%d", i), "missing" // one problem of lane's
+		cfg.Routes = append(cfg.Routes, r)
+	}
+	var lanes, all *veto.Error
+	if !errors.As(cfg.Lane().Validate(), &lanes) || lanes.Omitted == 0 {
+		t.Fatalf("lane omits nothing: %v", lanes)
+	}
+	cfg.Routes[0].Plugins.Auth = nil // one of quay's
+	if !errors.As(cfg.Validate(), &all) {
+		t.Fatal("accepted")
+	}
+	if got, want := len(all.Violations)+all.Omitted, len(lanes.Violations)+lanes.Omitted+1; got != want || len(all.Violations) != 100 {
+		t.Errorf("%d problems with %d listed, want %d", got, len(all.Violations), want)
 	}
 }
