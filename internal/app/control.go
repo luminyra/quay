@@ -21,6 +21,7 @@ import (
 	"github.com/luminyra/conf"
 	"github.com/luminyra/mint"
 	"github.com/luminyra/quay/internal/config"
+	"github.com/luminyra/resil"
 )
 
 // controlWait is how long a gateway asks the control plane to hold its
@@ -252,7 +253,8 @@ func (c *controlClient) source(cfg any) error {
 
 // follow waits for new revisions until ctx ends, and calls notify on each.
 func (c *controlClient) follow(ctx context.Context, notify func()) error {
-	backoff := time.Second
+	retry := resil.Retry{Delay: time.Second, MaxDelay: 30 * time.Second}
+	failures := 0
 	for ctx.Err() == nil {
 		c.mu.Lock()
 		have := c.revision
@@ -265,16 +267,13 @@ func (c *controlClient) follow(ctx context.Context, notify func()) error {
 			}
 			if !errors.Is(err, errNothingPublished) {
 				c.log().Warn("cannot reach the control plane; the current revision stays", slog.Any("error", err),
-					slog.Duration("retry_in", backoff))
+					slog.Duration("retry_in", retry.Backoff(failures+1)))
 			}
-			select {
-			case <-ctx.Done():
-			case <-time.After(backoff):
-			}
-			backoff = min(2*backoff, 30*time.Second)
+			failures++
+			retry.Wait(ctx, failures)
 			continue
 		}
-		backoff = time.Second
+		failures = 0
 		if n == 0 || n == have {
 			continue
 		}
