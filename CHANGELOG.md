@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.13.4] - 2026-12-22
+
+Released as `v0.13.4`.
+
+### Security
+
+- A captured HMAC-signed request can no longer be replayed by holding its body back past the skew window; a request whose body takes longer than that to arrive is refused (seal v0.9.2).
+
+### Changed
+
+- The `http.server.*` metrics no longer carry `server.address` and `server.port`, which came from the client's `Host` header: update dashboards and alert rules that use them (obs/telemetry v0.9.0).
+
+### Fixed
+
+- A client's key that is not valid UTF-8 or holds a NUL no longer trips the shared rate limits' store breaker for everyone, and a call that gives up waiting no longer lets more than the burst through (resil v0.7.2).
+
 ## [0.13.3] - 2026-12-21
 
 Released as `v0.13.3`.
