@@ -70,17 +70,27 @@
     "title": "前往",
     "description": "跳转到页面、路由、集群或认证方式，或修改偏好设置。",
     "placeholder": "输入页面或资源名称…",
-    "empty": "没有匹配项。",
+    "empty": "没有找到「{{query}}」相关的内容。",
     "pages": "页面",
     "preferences": "偏好设置",
     "scheme": "使用{{name}}配色",
-    "language": "切换到{{name}}"
+    "language": "切换到{{name}}",
+    "recent": "最近访问",
+    "move": "选择",
+    "openHint": "打开",
+    "close": "关闭"
   },
   "table": {
     "pageOf": "第 {{page}} / {{pages}} 页",
     "pageOfMore": "第 {{page}} / {{pages}}+ 页",
     "previous": "上一页",
-    "next": "下一页"
+    "next": "下一页",
+    "bulk": "批量操作",
+    "selected_one": "已选 {{count}} 项",
+    "selected_other": "已选 {{count}} 项",
+    "clear": "取消选择",
+    "selectPage": "选择本页",
+    "selectRow": "选择这一行"
   },
   "notFound": {
     "title": "页面不存在",
@@ -89,7 +99,6 @@
   },
   "login": {
     "title": "登录 quay",
-    "pitch": "以草稿编辑路由、集群和认证方式，审阅差异后发布修订版本，网关几秒内即可生效。",
     "wardHint": "用 ward 账号登录。你在控制平面 ward 应用中的角色决定了你能做什么。",
     "keyHint": "使用控制平面密钥登录。密钥的角色决定了你能做什么。",
     "withWard": "用 ward 登录",
@@ -100,7 +109,8 @@
     "withKey": "用密钥登录",
     "remember": "在此设备上记住密钥",
     "rejected": "控制平面没有接受这个凭据，它可能有误或已过期。",
-    "callbackFailed": "在 ward 登录失败：{{reason}}"
+    "callbackFailed": "在 ward 登录失败：{{reason}}",
+    "leaving": "正在前往 ward"
   },
   "noRole": {
     "title": "无权访问此控制平面",
@@ -126,14 +136,12 @@
     "listNote": "多个值用逗号或空格分隔。"
   },
   "overview": {
-    "description": "配置的当前状态，以及网关是否运行着已发布的版本。",
     "active": "生效的修订版本",
     "by": "由 {{author}} 发布",
     "noRevision": "尚未发布任何内容。先添加资源，再把草稿发布为修订版本 1。",
     "draftChanges_other": "草稿有 {{count}} 处未发布的更改。",
     "draftClean": "草稿与生效的修订版本一致。",
     "review": "审阅草稿",
-    "resources": "草稿中的资源",
     "gateways": "网关",
     "allGateways": "全部网关",
     "noGateways": "还没有网关来获取配置。",
@@ -142,7 +150,15 @@
     "consul": "Consul 镜像",
     "consulNote": "控制平面会把生效的修订版本复制到一个 Consul 键，供读取 Consul 的网关使用。",
     "consulAt": "修订版本 {{number}} 已写入",
-    "consulNone": "尚未写入"
+    "consulNone": "尚未写入",
+    "hello": "已用 {{name}} 登录。这里是配置的当前状态，以及网关是否已跟上。",
+    "unpublished": "未发布的更改",
+    "draftWaiting": "等待审阅和发布。",
+    "onActive": "已是最新的网关",
+    "recent": "最近的修订版本",
+    "allRevisions": "全部修订版本",
+    "resourcesByKind": "配置",
+    "nothingPublished": "尚未发布任何内容。"
   },
   "resources": {
     "change": "草稿中",
@@ -424,6 +440,21 @@
       "publish": "发布",
       "rollback": "回滚",
       "forget_node": "移除网关"
+    }
+  },
+  "accent": {
+    "label": "主题色",
+    "use": "使用「{{name}}」主题色",
+    "names": {
+      "blue": "蓝（默认）",
+      "butter": "奶油黄",
+      "violet": "紫罗兰",
+      "teal": "青绿",
+      "emerald": "翠绿",
+      "orange": "橙",
+      "pink": "粉",
+      "graphite": "石墨",
+      "custom": "自定义颜色…"
     }
   }
 }

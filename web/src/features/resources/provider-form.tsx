@@ -5,7 +5,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { z } from "zod";
 
 import { ChoiceField, SwitchField, TextField } from "@/components/fields";
-import { Section } from "@/components/section";
+import { Row, Settings } from "@/components/section";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
@@ -109,13 +109,13 @@ function ProviderFields({ control, creating, spec }: FormProps<ProviderValues>) 
   const hmacKeys = useFieldArray({ control, name: "hmacKeys" });
   const listedKeys = objs(spec, "api_key.keys").length;
   return (
-    <div className="flex flex-col gap-10">
-      <Section title={t("providers.kind")} description={t("providers.kindNote")}>
+    <Settings>
+      <Row title={t("providers.kind")} description={t("providers.kindNote")}>
         <FieldGroup className="gap-5">
           {creating && <TextField control={control} name="name" label={t("common.name")} description={t("form.nameNote")} mono placeholder="users" />}
           <ChoiceField control={control} name="kind" label={t("providers.kind")} description={t(`providers.kinds.${kind}`)} items={providerKinds.map((k) => ({ value: k, label: t(`providers.kindNames.${k}`) }))} />
         </FieldGroup>
-      </Section>
+      </Row>
 
       {(kind === "api_key" || kind === "hmac") && (
         <Alert>
@@ -129,7 +129,7 @@ function ProviderFields({ control, creating, spec }: FormProps<ProviderValues>) 
         </Alert>
       )}
 
-      <Section title={t("providers.settings")}>
+      <Row title={t("providers.settings")}>
         <FieldGroup className="gap-5">
           {kind === "jwt" && (
             <>
@@ -188,8 +188,8 @@ function ProviderFields({ control, creating, spec }: FormProps<ProviderValues>) 
           )}
           {kind === "mtls" && <TextField control={control} name="allow" label={t("providers.allow")} description={t("providers.allowNote")} mono placeholder="dns:*.internal" />}
         </FieldGroup>
-      </Section>
-    </div>
+      </Row>
+    </Settings>
   );
 }
 

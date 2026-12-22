@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { z } from "zod";
 
 import { ChoiceField, SelectField, SwitchField, TextField } from "@/components/fields";
-import { Section } from "@/components/section";
+import { Row, Settings } from "@/components/section";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 import { compact, get, mergeRows, num, objs, type Obj, str } from "@/lib/spec";
@@ -93,8 +93,8 @@ function ClusterFields({ control, creating }: FormProps<ClusterValues>) {
   const [protocol, source, health, healthType, policy] = useWatch({ control, name: ["protocol", "source", "health", "healthType", "policy"] });
   const endpoints = useFieldArray({ control, name: "endpoints" });
   return (
-    <div className="flex flex-col gap-10">
-      <Section title={t("clusters.connection")} description={t("clusters.connectionNote")}>
+    <Settings>
+      <Row title={t("clusters.connection")} description={t("clusters.connectionNote")}>
         <FieldGroup className="gap-5">
           {creating && <TextField control={control} name="name" label={t("common.name")} description={t("form.nameNote")} mono placeholder="orders" />}
           <ChoiceField
@@ -111,9 +111,9 @@ function ClusterFields({ control, creating }: FormProps<ClusterValues>) {
           {protocol === "http1" && <SwitchField control={control} name="tls" label={t("clusters.tls")} />}
           <TextField control={control} name="serverName" label={t("clusters.serverName")} description={t("clusters.serverNameNote")} mono className="sm:max-w-md" />
         </FieldGroup>
-      </Section>
+      </Row>
 
-      <Section title={t("clusters.endpoints")} description={t("clusters.endpointsNote")}>
+      <Row title={t("clusters.endpoints")} description={t("clusters.endpointsNote")}>
         <FieldGroup className="gap-5">
           <ChoiceField
             control={control}
@@ -131,7 +131,7 @@ function ClusterFields({ control, creating }: FormProps<ClusterValues>) {
                   <TextField control={control} name={`endpoints.${i}.address`} label={i === 0 ? t("clusters.address") : undefined} mono placeholder="10.0.0.1:8080" />
                   <TextField control={control} name={`endpoints.${i}.weight`} label={i === 0 ? t("routes.weight") : undefined} mono placeholder="1" />
                   <TextField control={control} name={`endpoints.${i}.zone`} label={i === 0 ? t("clusters.zone") : undefined} mono className="max-sm:hidden" />
-                  <Button type="button" variant="ghost" size="icon" className={i === 0 ? "mt-6" : ""} aria-label={t("common.remove")} onClick={() => endpoints.remove(i)}>
+                  <Button type="button" variant="ghost" size="icon" className={i === 0 ? "mt-7" : ""} aria-label={t("common.remove")} onClick={() => endpoints.remove(i)}>
                     <X />
                   </Button>
                 </div>
@@ -148,9 +148,9 @@ function ClusterFields({ control, creating }: FormProps<ClusterValues>) {
             </div>
           )}
         </FieldGroup>
-      </Section>
+      </Row>
 
-      <Section title={t("clusters.health")} description={t("clusters.healthNote")}>
+      <Row title={t("clusters.health")} description={t("clusters.healthNote")}>
         <FieldGroup className="gap-5">
           <SwitchField control={control} name="health" label={t("clusters.healthOn")} />
           {health && (
@@ -174,16 +174,16 @@ function ClusterFields({ control, creating }: FormProps<ClusterValues>) {
             </>
           )}
         </FieldGroup>
-      </Section>
+      </Row>
 
-      <Section title={t("clusters.balancing")} description={t("clusters.balancingNote")}>
+      <Row title={t("clusters.balancing")} description={t("clusters.balancingNote")}>
         <div className="grid gap-5 sm:grid-cols-2">
           <SelectField control={control} name="policy" label={t("clusters.policy")} items={policies.map((p) => ({ value: p, label: t(`clusters.policies.${p}`) }))} placeholder={t("clusters.policies.round_robin")} />
           {policy === "ring_hash" && <TextField control={control} name="hashHeader" label={t("clusters.hashHeader")} mono placeholder="X-User-Id" />}
           <TextField control={control} name="maxRequests" label={t("clusters.maxRequests")} description={t("clusters.maxRequestsNote")} mono />
         </div>
-      </Section>
-    </div>
+      </Row>
+    </Settings>
   );
 }
 

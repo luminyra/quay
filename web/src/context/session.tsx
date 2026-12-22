@@ -31,6 +31,16 @@ export type Credential = { kind: "key"; token: string } | ({ kind: "ward" } & Wa
 
 const storageKey = "quay.credential";
 
+// Signing out leaves a mark for the tab, so that the console shows its own
+// page then instead of going straight back to ward.
+const signedOutKey = "quay.signed-out";
+
+export const signedOut = {
+  get: () => sessionStorage.getItem(signedOutKey) !== null,
+  set: () => sessionStorage.setItem(signedOutKey, "1"),
+  clear: () => sessionStorage.removeItem(signedOutKey),
+};
+
 // Ward's tokens stay in sessionStorage, for the tab's life; a key may be
 // remembered in localStorage when asked.
 export function savedCredential(): Credential | null {

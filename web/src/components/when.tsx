@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { cn } from "cn";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { relative, time, when } from "@/lib/format";
@@ -23,5 +24,15 @@ export function When({ value, ago }: { value?: string; ago?: boolean }) {
     <Hint content={time(value)}>
       <span className="whitespace-nowrap text-muted-foreground tabular-nums">{ago ? relative(value) : when(value)}</span>
     </Hint>
+  );
+}
+
+// Clip shows a long identifier, such as a member name or a URL, on one
+// line cut short with an ellipsis, the whole of it on hover.
+export function Clip({ children, className, max = "max-w-56" }: { children: string; className?: string; max?: string }) {
+  return (
+    <span title={children} className={cn("block truncate", max, className)}>
+      {children}
+    </span>
   );
 }

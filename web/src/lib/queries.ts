@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
-import { api, type Draft, type GatewayNode, type Item, type Kind, type Overview } from "@/lib/api";
+import { api, type Draft, type GatewayNode, type Item, type Kind, type Overview, type Page, type Revision } from "@/lib/api";
 
 // The reads several pages share, cached under one key each. Every
 // successful change invalidates the cache (see main.tsx), so they are
@@ -30,4 +30,10 @@ export const nodesQuery = queryOptions({
   queryKey: ["nodes"],
   queryFn: () => api.get<{ items: GatewayNode[]; active: number }>("/v1/nodes"),
   refetchInterval: 10_000,
+});
+
+export const recentRevisionsQuery = queryOptions({
+  queryKey: ["revisions", "recent"],
+  queryFn: () => api.get<Page<Revision>>("/v1/revisions", { limit: 6 }).then((r) => r.items ?? []),
+  refetchInterval: 15_000,
 });

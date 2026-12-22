@@ -65,7 +65,7 @@ export function ConfirmDialog({
         <ErrorAlert error={action.error} />
         <AlertDialogFooter>
           <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-          <Button variant="destructive" disabled={action.isPending} onClick={() => action.mutate()}>
+          <Button variant="danger" disabled={action.isPending} onClick={() => action.mutate()}>
             {action.isPending && <Spinner />}
             {confirmLabel ?? t("common.delete")}
           </Button>

@@ -58,7 +58,7 @@ function ResourceList({ kind }: { kind: Kind }) {
         r.change === "removed" ? (
           <span className="font-mono text-[13px] text-muted-foreground line-through">{r.name}</span>
         ) : (
-          <Link to={`${kindPath[kind]}/$name`} params={{ name: r.name }} className="font-mono text-[13px] font-medium text-link hover:underline">
+          <Link to={`${kindPath[kind]}/$name`} params={{ name: r.name }} className="font-mono text-[13px] font-medium text-link">
             {r.name}
           </Link>
         ),

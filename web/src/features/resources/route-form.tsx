@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { z } from "zod";
 
 import { ChoiceField, PickField, SelectField, SwitchField, TextField } from "@/components/fields";
-import { Section } from "@/components/section";
+import { Row, Settings } from "@/components/section";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 import { compact, get, mergeRows, num, objs, type Obj, splitList, str, strs } from "@/lib/spec";
@@ -119,8 +119,8 @@ function RouteFields({ control, others, creating }: FormProps<RouteValues>) {
   const clusterItems = (current: string) => [...new Set([...clusters, ...(current ? [current] : [])])].map((n) => ({ value: n, label: n }));
   const cluster = useWatch({ control, name: "cluster" });
   return (
-    <div className="flex flex-col gap-10">
-      <Section title={t("routes.match")} description={t("routes.matchNote")}>
+    <Settings>
+      <Row title={t("routes.match")} description={t("routes.matchNote")}>
         <FieldGroup className="gap-5">
           {creating && <TextField control={control} name="name" label={t("common.name")} description={t("form.nameNote")} mono placeholder="orders" />}
           <div className="grid gap-5 sm:grid-cols-[auto_1fr] sm:items-start">
@@ -132,9 +132,9 @@ function RouteFields({ control, others, creating }: FormProps<RouteValues>) {
             <TextField control={control} name="methods" label={t("routes.methods")} description={t("routes.methodsNote")} mono placeholder="GET, POST, OPTIONS" />
           </div>
         </FieldGroup>
-      </Section>
+      </Row>
 
-      <Section title={t("routes.target")} description={t("routes.targetNote")}>
+      <Row title={t("routes.target")} description={t("routes.targetNote")}>
         <FieldGroup className="gap-5">
           <ChoiceField control={control} name="targetMode" label={t("routes.sendTo")} items={[{ value: "cluster", label: t("routes.oneCluster") }, { value: "split", label: t("routes.split") }]} />
           {targetMode === "cluster" ? (
@@ -145,7 +145,7 @@ function RouteFields({ control, others, creating }: FormProps<RouteValues>) {
                 <div key={f.id} className="grid grid-cols-[1fr_6rem_auto] items-start gap-2">
                   <SelectField control={control} name={`split.${i}.cluster`} label={i === 0 ? t("routes.cluster") : undefined} items={clusterItems("")} placeholder={t("routes.pickCluster")} />
                   <TextField control={control} name={`split.${i}.weight`} label={i === 0 ? t("routes.weight") : undefined} mono placeholder="50" />
-                  <Button type="button" variant="ghost" size="icon" className={i === 0 ? "mt-6" : ""} aria-label={t("common.remove")} onClick={() => split.remove(i)}>
+                  <Button type="button" variant="ghost" size="icon" className={i === 0 ? "mt-7" : ""} aria-label={t("common.remove")} onClick={() => split.remove(i)}>
                     <X />
                   </Button>
                 </div>
@@ -158,9 +158,9 @@ function RouteFields({ control, others, creating }: FormProps<RouteValues>) {
             </div>
           )}
         </FieldGroup>
-      </Section>
+      </Row>
 
-      <Section title={t("routes.auth")} description={t("routes.authNote")}>
+      <Row title={t("routes.auth")} description={t("routes.authNote")}>
         <FieldGroup className="gap-5">
           <ChoiceField control={control} name="authMode" label={t("routes.callers")} items={[{ value: "providers", label: t("routes.authenticated") }, { value: "public", label: t("routes.public") }]} />
           {authMode === "providers" && (
@@ -170,24 +170,24 @@ function RouteFields({ control, others, creating }: FormProps<RouteValues>) {
             </>
           )}
         </FieldGroup>
-      </Section>
+      </Row>
 
-      <Section title={t("routes.timeouts")} description={t("form.durationNote")}>
+      <Row title={t("routes.timeouts")} description={t("form.durationNote")}>
         <div className="grid gap-5 sm:grid-cols-2">
           <TextField control={control} name="timeout" label={t("routes.timeout")} description={t("routes.timeoutNote")} mono placeholder="30s" />
           <TextField control={control} name="streamTimeout" label={t("routes.streamTimeout")} description={t("routes.streamTimeoutNote")} mono placeholder="1h" />
         </div>
-      </Section>
+      </Row>
 
-      <Section title={t("routes.rateLimits")} description={t("routes.rateLimitsNote")}>
+      <Row title={t("routes.rateLimits")} description={t("routes.rateLimitsNote")}>
         <div className="flex flex-col gap-5">
           <LimitRow label={t("routes.global")} control={control} rate="globalRate" burst="globalBurst" />
           <LimitRow label={t("routes.perIP")} control={control} rate="ipRate" burst="ipBurst" />
           <LimitRow label={t("routes.perSubject")} control={control} rate="subjectRate" burst="subjectBurst" per="subjectPer" />
         </div>
-      </Section>
+      </Row>
 
-      <Section title="CORS" description={t("routes.corsNote")}>
+      <Row title="CORS" description={t("routes.corsNote")}>
         <FieldGroup className="gap-5">
           <SwitchField control={control} name="cors" label={t("routes.corsOn")} />
           {cors && (
@@ -204,8 +204,8 @@ function RouteFields({ control, others, creating }: FormProps<RouteValues>) {
             </>
           )}
         </FieldGroup>
-      </Section>
-    </div>
+      </Row>
+    </Settings>
   );
 }
 
@@ -214,7 +214,7 @@ function LimitRow({ label, control, rate, burst, per }: { label: string; control
   return (
     <fieldset className="grid grid-cols-3 items-start gap-3 sm:grid-cols-[10rem_1fr_1fr_1fr]">
       <legend className="sr-only">{label}</legend>
-      <span aria-hidden="true" className="col-span-3 text-sm font-medium sm:col-span-1 sm:pt-7">
+      <span aria-hidden="true" className="col-span-3 text-sm font-medium sm:col-span-1 sm:pt-9">
         {label}
       </span>
       <TextField control={control} name={rate} label={t("routes.rate")} mono placeholder="—" />

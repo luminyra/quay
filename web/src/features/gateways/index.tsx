@@ -45,7 +45,7 @@ export function Gateways() {
       cell: ({ row: { original: n } }) =>
         n.revision ? (
           <span className="flex flex-col">
-            <Link to="/revisions/$number" params={{ number: String(n.revision) }} className="text-link tabular-nums hover:underline">
+            <Link to="/revisions/$number" params={{ number: String(n.revision) }} className="text-link tabular-nums">
               #{n.revision}
             </Link>
             {n.rejected_revision ? <span className="text-xs text-destructive">{t("gateways.rejected", { number: n.rejected_revision })}</span> : null}

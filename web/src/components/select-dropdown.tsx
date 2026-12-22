@@ -4,6 +4,10 @@ import { cn } from "cn";
 export interface Option {
   value: string;
   label: string;
+  // detail is a second, quieter word, such as what kind of thing it is.
+  detail?: string;
+  // icon stands before the label, such as a vendor's mark.
+  icon?: React.ReactNode;
 }
 
 // SelectDropdown picks one of a few options with shadcn's Select.
@@ -38,7 +42,9 @@ export function SelectDropdown({
       <SelectContent alignItemWithTrigger={false}>
         {items.map((o) => (
           <SelectItem key={o.value} value={o.value}>
+            {o.icon}
             {o.label}
+            {o.detail && <span className="ml-auto pl-3 text-xs text-muted-foreground">{o.detail}</span>}
           </SelectItem>
         ))}
       </SelectContent>

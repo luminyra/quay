@@ -48,5 +48,8 @@ declare module "@tanstack/react-table" {
   interface ColumnMeta<in out TFeatures extends TableFeatures, in out TData extends RowData, TValue extends CellData = CellData> {
     align?: "right";
     className?: string;
+    // wide lays the column under its label on a phone's card, at full
+    // width, as for meters.
+    wide?: boolean;
   }
 }

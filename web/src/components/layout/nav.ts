@@ -40,3 +40,8 @@ export const nav: NavGroup[] = [
     ],
   },
 ];
+
+// within says whether the page at pathname is the one at path, or under it.
+export function within(pathname: string, path: string): boolean {
+  return pathname === path || (path !== "/" && pathname.startsWith(`${path}/`));
+}

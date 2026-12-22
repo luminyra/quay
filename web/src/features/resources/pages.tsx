@@ -249,7 +249,6 @@ function ResourceEditor<V extends FieldValues>({ kind, def }: { kind: Kind; def:
                 e.preventDefault();
                 submit();
               }}
-              className="max-w-3xl"
             >
               <def.Fields form={form} control={form.control} others={others.data ?? []} creating={creating} spec={base} />
             </form>

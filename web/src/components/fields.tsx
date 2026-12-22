@@ -59,9 +59,9 @@ export function ChoiceField<T extends FieldValues>({ control, name, label, descr
   return (
     <FormField control={control} name={name} label={label} description={description} className={className}>
       {(field) => (
-        <ToggleGroup variant="outline" size="sm" spacing={0} aria-label={typeof label === "string" ? label : undefined} value={[field.value]} disabled={field.disabled} onValueChange={(v) => v[0] && field.onChange(v[0])} className="flex-wrap">
+        <ToggleGroup variant="outline" spacing={0} aria-label={typeof label === "string" ? label : undefined} value={[field.value]} disabled={field.disabled} onValueChange={(v) => v[0] && field.onChange(v[0])} className="w-fit! flex-wrap">
           {items.map((o) => (
-            <ToggleGroupItem key={o.value} value={o.value} className="px-3 data-pressed:bg-flow/10 data-pressed:font-semibold data-pressed:text-flow">
+            <ToggleGroupItem key={o.value} value={o.value} className="h-10 px-3.5 data-pressed:bg-brand-wash data-pressed:text-brand-ink">
               {o.label}
             </ToggleGroupItem>
           ))}
@@ -81,9 +81,9 @@ export function PickField<T extends FieldValues>({ control, name, label, descrip
         const all = [...new Set([...items, ...picked])];
         if (all.length === 0) return <p className="text-sm text-muted-foreground">{empty}</p>;
         return (
-          <ToggleGroup multiple variant="outline" size="sm" spacing={2} value={picked} disabled={field.disabled} onValueChange={field.onChange} className="flex-wrap" aria-label={typeof label === "string" ? label : undefined}>
+          <ToggleGroup multiple variant="outline" size="sm" spacing={2} value={picked} disabled={field.disabled} onValueChange={field.onChange} className="w-fit! flex-wrap" aria-label={typeof label === "string" ? label : undefined}>
             {all.map((n) => (
-              <ToggleGroupItem key={n} value={n} className="px-3 font-mono text-[12.5px] data-pressed:border-flow data-pressed:bg-flow/10 data-pressed:text-flow">
+              <ToggleGroupItem key={n} value={n} className="px-3 font-mono text-[12.5px] data-pressed:border-primary data-pressed:bg-brand-wash data-pressed:text-brand-ink">
                 {n}
               </ToggleGroupItem>
             ))}

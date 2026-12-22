@@ -70,17 +70,27 @@
     "title": "Go to",
     "description": "Jump to a page, a route, a cluster or a provider, or change a preference.",
     "placeholder": "Type a page or a resource name…",
-    "empty": "Nothing matches.",
+    "empty": "Nothing matches “{{query}}”.",
     "pages": "Pages",
     "preferences": "Preferences",
     "scheme": "Use the {{name}} scheme",
-    "language": "Switch to {{name}}"
+    "language": "Switch to {{name}}",
+    "recent": "Recent",
+    "move": "Move",
+    "openHint": "Open",
+    "close": "Close"
   },
   "table": {
     "pageOf": "Page {{page}} of {{pages}}",
     "pageOfMore": "Page {{page}} of {{pages}}+",
     "previous": "Previous page",
-    "next": "Next page"
+    "next": "Next page",
+    "bulk": "Bulk actions",
+    "selected_one": "{{count}} selected",
+    "selected_other": "{{count}} selected",
+    "clear": "Clear",
+    "selectPage": "Select this page",
+    "selectRow": "Select row"
   },
   "notFound": {
     "title": "Page not found",
@@ -89,7 +99,6 @@
   },
   "login": {
     "title": "Sign in to quay",
-    "pitch": "Edit routes, clusters and auth providers as a draft, review the diff, and publish revisions your gateways pick up within seconds.",
     "wardHint": "Sign in with your ward account. Your role in the control plane's ward app decides what you can do.",
     "keyHint": "Use a control plane key. Its role decides what you can do.",
     "withWard": "Sign in with ward",
@@ -100,7 +109,8 @@
     "withKey": "Sign in with key",
     "remember": "Remember the key on this device",
     "rejected": "The control plane did not accept these credentials. They may be wrong or expired.",
-    "callbackFailed": "Signing in at ward failed: {{reason}}"
+    "callbackFailed": "Signing in at ward failed: {{reason}}",
+    "leaving": "Going to ward"
   },
   "noRole": {
     "title": "No access to this control plane",
@@ -127,7 +137,6 @@
     "listNote": "Separate several with commas or spaces."
   },
   "overview": {
-    "description": "Where the configuration stands, and whether the gateways run what was published.",
     "active": "Active revision",
     "by": "by {{author}}",
     "noRevision": "Nothing is published yet. Add resources, then publish the draft as revision 1.",
@@ -135,7 +144,6 @@
     "draftChanges_other": "The draft has {{count}} unpublished changes.",
     "draftClean": "The draft matches the active revision.",
     "review": "Review the draft",
-    "resources": "Resources in the draft",
     "gateways": "Gateways",
     "allGateways": "All gateways",
     "noGateways": "No gateway has asked for its configuration yet.",
@@ -146,7 +154,15 @@
     "consul": "Consul mirror",
     "consulNote": "The control plane copies the active revision to a Consul key, for gateways that read Consul.",
     "consulAt": "Revision {{number}} is in",
-    "consulNone": "Nothing copied yet to"
+    "consulNone": "Nothing copied yet to",
+    "hello": "Signed in as {{name}}. Where the configuration stands, and whether the gateways run it.",
+    "unpublished": "Unpublished changes",
+    "draftWaiting": "Waiting to be reviewed and published.",
+    "onActive": "Gateways up to date",
+    "recent": "Recent revisions",
+    "allRevisions": "All revisions",
+    "resourcesByKind": "Configuration",
+    "nothingPublished": "Nothing is published yet."
   },
   "resources": {
     "change": "In the draft",
@@ -435,6 +451,21 @@
       "publish": "Published",
       "rollback": "Rolled back",
       "forget_node": "Forgot gateway"
+    }
+  },
+  "accent": {
+    "label": "Theme color",
+    "use": "Use the {{name}} theme color",
+    "names": {
+      "blue": "Blue (default)",
+      "butter": "Butter",
+      "violet": "Violet",
+      "teal": "Teal",
+      "emerald": "Emerald",
+      "orange": "Orange",
+      "pink": "Pink",
+      "graphite": "Graphite",
+      "custom": "Custom color…"
     }
   }
 }

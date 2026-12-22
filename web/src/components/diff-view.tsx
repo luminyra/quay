@@ -6,15 +6,15 @@ import { parseDiff } from "@/lib/diff";
 
 // DiffView shows a unified diff of two TOML documents as GitHub does:
 // each line with its numbers on both sides, added lines in green, removed
-// ones in coral, and the hunk headers between. Long lines scroll sideways
+// ones in red, and the hunk headers between. Long lines scroll sideways
 // rather than wrap, so the TOML keeps its shape on a phone.
 export function DiffView({ diff, empty }: { diff: string; empty?: string }) {
   const { t } = useTranslation();
   const parsed = useMemo(() => parseDiff(diff), [diff]);
-  if (parsed.hunks.length === 0) return <p className="px-4 py-6 text-sm text-muted-foreground">{empty ?? t("diff.none")}</p>;
+  if (parsed.hunks.length === 0) return <p className="px-6 pb-6 text-sm text-muted-foreground">{empty ?? t("diff.none")}</p>;
   return (
     <div className="flex flex-col">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-4 py-2 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-y px-6 py-2 text-xs text-muted-foreground">
         <span className="font-mono">
           {parsed.from} → {parsed.to}
         </span>

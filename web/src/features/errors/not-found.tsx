@@ -10,7 +10,7 @@ export function NotFound() {
     <Empty className="mt-16">
       <title>{`${t("notFound.title")} · quay`}</title>
       <EmptyHeader>
-        <EmptyTitle className="text-heading-24">404</EmptyTitle>
+        <EmptyTitle className="text-title">404</EmptyTitle>
         <EmptyDescription>{t("notFound.description")}</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>

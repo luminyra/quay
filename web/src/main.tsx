@@ -10,7 +10,7 @@ import { MotionProvider } from "@/components/motion";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/context/theme-provider";
-import "@/i18n";
+import { ready } from "@/i18n";
 import "sonner/dist/styles.css";
 import "@/styles.css";
 
@@ -39,7 +39,10 @@ const queryClient: QueryClient = new QueryClient({
 
 // The console runs under a CSP without inline <style> or eval: Base UI
 // injects no style (styles.css holds the one rule it would), and neither
-// do sonner and the charts; zod validates without compiling code.
+// does sonner; zod validates without compiling code.
+// The active language is loaded before the first render, so no raw keys
+// show while its chunk arrives.
+await ready;
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <CSPProvider disableStyleElements>

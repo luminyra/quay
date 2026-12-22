@@ -5,13 +5,17 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 
-export function CopyButton({ value }: { value: string }) {
+// CopyButton copies a value; compact shows the icon alone.
+export function CopyButton({ value, compact }: { value: string; compact?: boolean }) {
   const { t } = useTranslation();
   const [done, setDone] = useState(false);
+  const label = done ? t("common.copied") : t("common.copy");
   return (
     <Button
-      variant="outline"
-      size="sm"
+      type="button"
+      variant={compact ? "ghost" : "outline"}
+      size={compact ? "icon-xs" : "sm"}
+      aria-label={compact ? label : undefined}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(value);
@@ -24,7 +28,7 @@ export function CopyButton({ value }: { value: string }) {
       }}
     >
       {done ? <Check /> : <Copy />}
-      {done ? t("common.copied") : t("common.copy")}
+      {!compact && label}
     </Button>
   );
 }

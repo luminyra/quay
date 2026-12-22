@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-23
+
+Released as `v0.14.0`.
+
+### Changed
+
+- The web console shares the look of ward's v0.23.0: one white sheet on pale blue, a header with search, the color scheme and the user menu, resource settings laid out in rows, tables that become cards on a phone, and theme colors to pick from. The overview opens with the active revision, what waits to be published and the gateways that are current, and lists the recent revisions.
+- The web console goes straight to ward when nobody is signed in. Its own sign-in page shows after a failure, after signing out, when the control plane has no `ward`, and at `/#/sign-in`, where a control plane key signs in.
+
 ## [0.13.5] - 2026-12-22
 
 Released as `v0.13.5`.

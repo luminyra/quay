@@ -61,7 +61,7 @@ export function RevisionDetail() {
                 <When value={r.created_at} />
                 <code className="font-mono">{shortSHA(r.sha256)}</code>
                 {r.restored_from ? (
-                  <Link to="/revisions/$number" params={{ number: String(r.restored_from) }} className="text-link hover:underline">
+                  <Link to="/revisions/$number" params={{ number: String(r.restored_from) }} className="text-link">
                     {t("revisions.restoredFrom", { number: r.restored_from })}
                   </Link>
                 ) : null}
@@ -93,15 +93,14 @@ export function RevisionDetail() {
           <Skeleton className="h-80 w-full" />
         ) : (
           diff.data && (
-            <div className="flex flex-col gap-10">
-              <Section title={diff.data.against ? t("revisions.against", { number: diff.data.against }) : t("revisions.first")}>
+            <div className="flex flex-col gap-6">
+              <Section flush title={diff.data.against ? t("revisions.against", { number: diff.data.against }) : t("revisions.first")}>
                 {diff.data.changes.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">{t("revisions.noChanges")}</p>
+                  <p className="px-6 pb-6 text-sm text-muted-foreground">{t("revisions.noChanges")}</p>
                 ) : (
-                  <Card className="py-0">
-                    <ul className="divide-y">
+                    <ul className="divide-y border-t">
                       {diff.data.changes.map((c) => (
-                        <li key={`${c.kind}/${c.name}`} className="flex items-center gap-3 px-4 py-2.5">
+                        <li key={`${c.kind}/${c.name}`} className="flex items-center gap-3 px-6 py-3">
                           <Badge variant="outline" className="w-20 justify-start">
                             {t(`kinds.${c.kind}`)}
                           </Badge>
@@ -110,13 +109,12 @@ export function RevisionDetail() {
                         </li>
                       ))}
                     </ul>
-                  </Card>
                 )}
               </Section>
               {diff.data.diff && (
-                <Card className="overflow-hidden py-0">
+                <Section flush title={t("draft.diff")}>
                   <DiffView diff={diff.data.diff} />
-                </Card>
+                </Section>
               )}
             </div>
           )
@@ -183,7 +181,7 @@ function RollbackDialog({ number }: { number: number }) {
         {(field) => <Input {...field} placeholder={t("revisions.rollbackPlaceholder", { number })} />}
       </FormField>
       {unpublished && (
-        <Alert className="border-warning/40 bg-lamp-wash">
+        <Alert className="border-warning/40 bg-waiting-wash">
           <AlertDescription className="flex flex-col gap-3">
             <span className="text-foreground">{t("revisions.dirtyNote", { count: draft.data?.changes.length ?? 0 })}</span>
             <FormField control={form.control} name="force">

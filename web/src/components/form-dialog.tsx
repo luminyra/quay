@@ -77,7 +77,7 @@ export function FormDialog<T extends FieldValues, R>({
         </form>
         <DialogFooter>
           <DialogClose render={<Button variant="ghost" />}>{t("common.cancel")}</DialogClose>
-          <Button type="submit" form={id} variant={destructive ? "destructive" : "default"} disabled={submit.isPending}>
+          <Button type="submit" form={id} variant={destructive ? "danger" : "default"} disabled={submit.isPending}>
             {submit.isPending && <Spinner />}
             {submitLabel ?? t("common.save")}
           </Button>

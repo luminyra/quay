@@ -30,7 +30,7 @@ export function Revisions() {
       header: t("revisions.number"),
       cell: ({ row: { original: r } }) => (
         <span className="flex items-center gap-2">
-          <Link to="/revisions/$number" params={{ number: String(r.number) }} className="font-medium text-link tabular-nums hover:underline">
+          <Link to="/revisions/$number" params={{ number: String(r.number) }} className="font-medium text-link tabular-nums">
             #{r.number}
           </Link>
           {r.number === active && <Badge variant="success">{t("revisions.active")}</Badge>}

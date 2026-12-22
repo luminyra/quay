@@ -48,7 +48,7 @@ export function Audit() {
       header: t("audit.target"),
       cell: ({ row: { original: e } }) =>
         e.revision ? (
-          <Link to="/revisions/$number" params={{ number: String(e.revision) }} className="text-link tabular-nums hover:underline">
+          <Link to="/revisions/$number" params={{ number: String(e.revision) }} className="text-link tabular-nums">
             {t("revisions.title", { number: e.revision })}
           </Link>
         ) : e.kind && e.name ? (
@@ -57,7 +57,7 @@ export function Audit() {
             {e.action === "delete" ? (
               <span className="font-mono text-[13px]">{e.name}</span>
             ) : (
-              <Link to={`${kindPath[e.kind]}/$name`} params={{ name: e.name }} className="font-mono text-[13px] text-link hover:underline">
+              <Link to={`${kindPath[e.kind]}/$name`} params={{ name: e.name }} className="font-mono text-[13px] text-link">
                 {e.name}
               </Link>
             )}

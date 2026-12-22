@@ -13,7 +13,7 @@ export function DataTablePagination<TData extends RowData>({ table, more }: { ta
   const pages = table.getPageCount();
   if (pages <= 1) return null;
   return (
-    <div className="flex items-center justify-between gap-4 border-t px-4 py-2.5 text-sm">
+    <div className="flex items-center justify-between gap-4 border-t px-6 py-3 text-sm">
       <span className="text-muted-foreground tabular-nums">{more ? t("table.pageOfMore", { page, pages: pages - 1 }) : t("table.pageOf", { page, pages })}</span>
       <div className="flex items-center gap-2">
         <Button variant="outline" size="icon-sm" aria-label={t("table.previous")} disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()}>

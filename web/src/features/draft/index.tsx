@@ -19,7 +19,6 @@ import { Problems } from "@/components/problems";
 import { Section } from "@/components/section";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
@@ -77,21 +76,20 @@ export function DraftPage() {
         <Skeleton className="h-80 w-full" />
       ) : (
         d && (
-          <div className="flex flex-col gap-10">
+          <div className="flex flex-col gap-6">
             {problems > 0 && <Problems problems={d.problems} title={t("draft.problems", { count: problems })} />}
-            <Section title={t("draft.changes")} description={changes === 0 ? t("draft.clean") : t("draft.changesNote", { count: changes })}>
+            <Section flush={changes > 0} title={t("draft.changes")} description={changes === 0 ? t("draft.clean") : t("draft.changesNote", { count: changes })}>
               {changes > 0 && (
-                <Card className="py-0">
-                  <ul className="divide-y">
+                  <ul className="divide-y border-t">
                     {d.changes.map((c) => (
-                      <li key={`${c.kind}/${c.name}`} className="flex items-center gap-3 px-4 py-2.5">
+                      <li key={`${c.kind}/${c.name}`} className="flex items-center gap-3 px-6 py-3">
                         <Badge variant="outline" className="w-20 justify-start">
                           {t(`kinds.${c.kind}`)}
                         </Badge>
                         {c.change === "removed" ? (
                           <span className="min-w-0 flex-1 truncate font-mono text-[13px] text-muted-foreground line-through">{c.name}</span>
                         ) : (
-                          <Link to={`${kindPath[c.kind]}/$name`} params={{ name: c.name }} className="min-w-0 flex-1 truncate font-mono text-[13px] font-medium text-link hover:underline">
+                          <Link to={`${kindPath[c.kind]}/$name`} params={{ name: c.name }} className="min-w-0 flex-1 truncate font-mono text-[13px] font-medium text-link">
                             {c.name}
                           </Link>
                         )}
@@ -99,14 +97,11 @@ export function DraftPage() {
                       </li>
                     ))}
                   </ul>
-                </Card>
               )}
             </Section>
             {changes > 0 && (
-              <Section title={t("draft.diff")} description={t("draft.digest", { sha: shortSHA(d.sha256) })}>
-                <Card className="overflow-hidden py-0">
-                  <DiffView diff={d.diff} />
-                </Card>
+              <Section flush title={t("draft.diff")} description={t("draft.digest", { sha: shortSHA(d.sha256) })}>
+                <DiffView diff={d.diff} />
               </Section>
             )}
           </div>
