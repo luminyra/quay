@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -16,47 +15,27 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-	"uuid"
 
 	"github.com/luminyra/cask"
+	"github.com/luminyra/cask/casktest"
 	"github.com/luminyra/seal"
 )
 
-// databaseURL creates an empty schema in QUAY_TEST_DATABASE_URL's database
-// and returns a URL whose search_path selects it, dropped when the test
-// ends.
+// databaseURL returns the URL of an empty schema that is dropped when the
+// test ends. It skips the test when the environment names no database.
 func databaseURL(t testing.TB) string {
 	t.Helper()
-	dsn := os.Getenv("QUAY_TEST_DATABASE_URL")
-	base, err := url.Parse(dsn)
-	if err != nil || dsn == "" {
-		t.Skip("set QUAY_TEST_DATABASE_URL or run make integration")
+	const env = "QUAY_TEST_DATABASE_URL"
+	if os.Getenv(env) == "" {
+		t.Skip("set " + env + " or run make integration")
 	}
-	root, err := sql.Open("pgx", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = root.Close() })
-	schema := "test_" + strings.ReplaceAll(uuid.NewV7().String(), "-", "")
-	if _, err := root.ExecContext(t.Context(), "CREATE SCHEMA "+schema); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if _, err := root.ExecContext(context.Background(), "DROP SCHEMA "+schema+" CASCADE"); err != nil {
-			t.Error(err)
-		}
-	})
-	q := base.Query()
-	q.Set("search_path", schema)
-	base.RawQuery = q.Encode()
-	return base.String()
+	return casktest.URL(t, env)
 }
 
 func newStore(t testing.TB) *Store {
