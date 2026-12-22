@@ -149,7 +149,7 @@ func validateListenerTLS(p *veto.Collector, f string, t *TLS) {
 	if a := t.ACME; a != nil {
 		validateACME(p, f, t, a)
 	} else {
-		p.Check(f, t.Config.Validate())
+		p.Check(f, t.Validate())
 		if t.CertFile == "" && len(t.Certificates) == 0 {
 			p.Addf(f, "needs cert_file and key_file, certificates, or acme")
 		}
@@ -187,7 +187,7 @@ func validateDiscoverer(p *veto.Collector, f string, d Discoverer) {
 	n := 0
 	if d.DNS != nil {
 		n++
-		p.Check(f+".dns", d.DNS.DNSConfig.Validate())
+		p.Check(f+".dns", d.DNS.Validate())
 	}
 	if d.Consul != nil {
 		n++
