@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.13.5] - 2026-12-22
+
+Released as `v0.13.5`.
+
+### Fixed
+
+- The connection of `shared_store.nats` survives refused credentials, such as during a rotation, instead of closing for good, which left every replica counting shared limits on its own until a restart.
+
 ## [0.13.4] - 2026-12-22
 
 Released as `v0.13.4`.

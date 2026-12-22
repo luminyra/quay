@@ -17,14 +17,7 @@ import (
 // returned function.
 func counters(ctx context.Context, s *config.SharedStore, logger *slog.Logger) (resil.CounterStore, func(), error) {
 	n := s.NATS
-	// Reconnecting never gives up: limits fall back to each replica's own
-	// meanwhile.
-	nc, err := nats.Connect(n.URL, nats.Name("quay"), nats.MaxReconnects(-1),
-		nats.DisconnectErrHandler(func(_ *nats.Conn, err error) {
-			if err != nil { // nil when quay itself closes
-				logger.Warn("shared store disconnected", slog.Any("error", err))
-			}
-		}))
+	nc, err := connect(n.URL, logger)
 	if err != nil {
 		return nil, nil, fmt.Errorf("shared_store.nats: %w", err)
 	}
@@ -46,4 +39,20 @@ func counters(ctx context.Context, s *config.SharedStore, logger *slog.Logger) (
 	}
 	nc.Close()
 	return nil, nil, fmt.Errorf("shared_store.nats: %w", err)
+}
+
+// connect opens the connection of the shared store.
+func connect(url string, logger *slog.Logger, opts ...nats.Option) (*nats.Conn, error) {
+	// Reconnecting never gives up, not even when NATS refuses the
+	// credentials, as during a rotation: limits fall back to each replica's
+	// own meanwhile.
+	return nats.Connect(url, append([]nats.Option{
+		nats.Name("quay"), nats.MaxReconnects(-1), nats.IgnoreAuthErrorAbort(),
+		nats.ReconnectHandler(func(*nats.Conn) { logger.Info("shared store reconnected") }),
+		nats.DisconnectErrHandler(func(_ *nats.Conn, err error) {
+			if err != nil { // nil when quay itself closes
+				logger.Warn("shared store disconnected", slog.Any("error", err))
+			}
+		}),
+	}, opts...)...)
 }
