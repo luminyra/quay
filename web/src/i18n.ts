@@ -5,6 +5,7 @@ import { z } from "zod";
 import zodEn from "zod/v4/locales/en.js";
 import zodZh from "zod/v4/locales/zh-CN.js";
 
+import { formatIn } from "@/lib/format";
 import en from "@/locales/en.json";
 
 export const languages = { en: "English", zh: "中文" } as const;
@@ -30,12 +31,13 @@ const lazyLocales: BackendModule = {
 };
 
 // The language follows the browser's until one is picked from the user
-// menu; the pick is kept in localStorage. Validation messages from zod
-// follow it too.
+// menu; the pick is kept in localStorage. Dates and zod's validation
+// messages follow it too.
 // The detected language may be a region's, such as zh-CN.
 i18n.on("languageChanged", (lng) => {
   const zh = lng.startsWith("zh");
   document.documentElement.lang = zh ? "zh-CN" : "en";
+  formatIn(lng);
   z.config(zh ? zodZh() : zodEn());
 });
 

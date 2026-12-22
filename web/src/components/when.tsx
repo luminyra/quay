@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { cn } from "cn";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -19,6 +20,7 @@ export function Hint({ content, children }: { content: ReactNode; children: Reac
 // When shows a moment briefly, how long ago or the time, with the full
 // date and time on hover.
 export function When({ value, ago }: { value?: string; ago?: boolean }) {
+  useTranslation(); // written again when the language changes
   if (!value) return <span className="text-muted-foreground">—</span>;
   return (
     <Hint content={time(value)}>
