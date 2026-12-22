@@ -68,7 +68,10 @@ export function AppSidebar() {
           </SidebarGroup>
         ))}
       </SidebarContent>
-      <SidebarRail />
+      {/* Inside the sidebar's edge: past it, the rail widens the sidebar's
+          layer, and headless Chromium painted parts of that strip in the
+          sidebar's color. */}
+      <SidebarRail className="w-2 group-data-[side=left]:right-0 after:start-auto after:end-0 ltr:translate-x-0" />
     </Sidebar>
   );
 }
