@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - An invalid configuration lists at most 100 problems, and counts the others, those of routes and clusters included. The control plane's list of problems ends with that count.
 - The issuer of a `ward` provider must be a URL without user information and of at most 2048 bytes.
+- Needs unreleased versions of cask/casktest, resil and veto.
 
 ### Fixed
 
