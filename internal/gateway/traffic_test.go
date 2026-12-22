@@ -1,6 +1,7 @@
 package gateway_test
 
 import (
+	"context"
 	"encoding/hex"
 	"io"
 	"net/http"
@@ -175,6 +176,78 @@ routes:
 	w := serve(g, "GET", "/", "Accept-Language", "zh-CN")
 	if w.Code != 503 || !strings.Contains(w.Body.String(), "上游服务异常") || calls.Load() != before {
 		t.Errorf("open breaker: %d %s, %d calls", w.Code, w.Body, calls.Load()-before)
+	}
+	if after, _ := strconv.Atoi(w.Header().Get("Retry-After")); after < 3590 || after > 3600 {
+		t.Errorf("Retry-After %q, want what is left of the hour", w.Header().Get("Retry-After"))
+	}
+}
+
+// A client that leaves in the middle of a response, which aborts it with a
+// panic, does not open the breaker for the others; an upstream that breaks
+// off does.
+func TestCircuitBreakerAbortedResponse(t *testing.T) {
+	ended := make(chan struct{}, 1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/stream":
+			_, _ = io.WriteString(w, "first")
+			_ = http.NewResponseController(w).Flush()
+			<-r.Context().Done()
+			ended <- struct{}{}
+		case "/broken":
+			_, _ = io.WriteString(w, "first")
+			_ = http.NewResponseController(w).Flush()
+			panic(http.ErrAbortHandler)
+		}
+	}))
+	defer upstream.Close()
+	g := apply(t, gateway.Options{}, `
+clusters: [{name: web, endpoints: [{address: "`+upstream.Listener.Addr().String()+`"}]}]
+routes:
+  - name: web
+    cluster: web
+    plugins:
+      auth: {public: true}
+      circuit_breaker: {failures: 1, cooldown: 1h}
+`)
+	left := make(chan struct{}, 1)
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/stream" {
+			defer func() { left <- struct{}{} }()
+		}
+		g.ServeHTTP(w, r)
+	}))
+	defer front.Close()
+	get := func(ctx context.Context, path string) *http.Response {
+		t.Helper()
+		r, _ := http.NewRequestWithContext(ctx, http.MethodGet, front.URL+path, nil)
+		res, err := front.Client().Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	ctx, leave := context.WithCancel(t.Context())
+	res := get(ctx, "/stream")
+	leave()
+	_ = res.Body.Close()
+	<-ended
+	<-left
+	res = get(t.Context(), "/")
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("after a client left: %d", res.StatusCode)
+	}
+
+	res = get(t.Context(), "/broken")
+	if _, err := io.ReadAll(res.Body); err == nil {
+		t.Fatal("the broken response ended cleanly")
+	}
+	_ = res.Body.Close()
+	res = get(t.Context(), "/")
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("after the upstream broke off: %d", res.StatusCode)
 	}
 }
 

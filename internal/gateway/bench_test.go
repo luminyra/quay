@@ -36,6 +36,10 @@ routes:
     match: {prefix: /public}
     cluster: web
     plugins: {auth: {public: true}}
+  - name: breaker
+    match: {prefix: /breaker}
+    cluster: web
+    plugins: {auth: {public: true}, circuit_breaker: {}}
   - name: full
     match: {prefix: /full}
     cluster: web
@@ -53,7 +57,7 @@ routes:
 		b.Fatal(err)
 	}
 	ctx := g.Context(b.Context()) // as the servers' base context
-	for _, path := range []string{"public", "full"} {
+	for _, path := range []string{"public", "breaker", "full"} {
 		b.Run(path, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {

@@ -353,7 +353,7 @@ A 2xx admits the request, and the answer's headers listed in `upstream_headers` 
 
 ### Circuit breaker
 
-A route's breaker opens when its upstream keeps failing: a 500, 502, 503 or 504, or a gRPC status `UNKNOWN`, `DEADLINE_EXCEEDED`, `INTERNAL`, `UNAVAILABLE` or `DATA_LOSS`. While open, requests get 503 without reaching the upstream; after `cooldown` one probe decides. It counts for each quay process on its own. Outlier ejection, on the [cluster](#clusters), removes single bad endpoints; the breaker stops a route whose whole upstream is failing.
+A route's breaker opens when its upstream keeps failing: a 500, 502, 503 or 504, or a gRPC status `UNKNOWN`, `DEADLINE_EXCEEDED`, `INTERNAL`, `UNAVAILABLE` or `DATA_LOSS`. While open, requests get 503 without reaching the upstream, with the rest of the cooldown in `Retry-After`; after `cooldown` one probe decides. A client that leaves in the middle of a response counts for nothing. It counts for each quay process on its own. Outlier ejection, on the [cluster](#clusters), removes single bad endpoints; the breaker stops a route whose whole upstream is failing.
 
 ### Response cache
 

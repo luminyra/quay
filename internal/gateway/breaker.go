@@ -1,16 +1,14 @@
 package gateway
 
 import (
-	"context"
 	"errors"
+	"math"
 	"net/http"
 	"strconv"
 
 	"github.com/luminyra/resil"
 	"github.com/luminyra/trans"
 )
-
-var errUpstreamFailed = errors.New("quay: the upstream failed")
 
 func breakerPolicy(g *Gateway, b *routeBuild) (trans.Middleware, error) {
 	cfg := b.route.Plugins.CircuitBreaker
@@ -25,23 +23,28 @@ func breakerPolicy(g *Gateway, b *routeBuild) (trans.Middleware, error) {
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			served := false
-			err := breaker.Do(r.Context(), func(ctx context.Context) error {
-				served = true
-				sw := &statusWriter{ResponseWriter: w}
-				next.ServeHTTP(sw, r)
-				// A client that left says nothing about the upstream.
-				if ctx.Err() != nil {
-					return context.Cause(ctx)
+			permit, err := breaker.Allow()
+			if err != nil {
+				if open, ok := errors.AsType[*resil.OpenError](err); ok {
+					w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(open.RetryAfter.Seconds())))))
 				}
-				if sw.failed() {
-					return errUpstreamFailed
-				}
-				return nil
-			})
-			if err != nil && !served && r.Context().Err() == nil {
 				reject(w, r, http.StatusServiceUnavailable, trans.Unavailable, msgCircuitOpen)
+				return
 			}
+			sw := &statusWriter{ResponseWriter: w}
+			failed := true // unless next returns: it panics to abort a response
+			defer func() {
+				switch {
+				case r.Context().Err() != nil:
+					permit.Ignore() // A client that left says nothing about the upstream.
+				case failed:
+					permit.Failure()
+				default:
+					permit.Success()
+				}
+			}()
+			next.ServeHTTP(sw, r)
+			failed = sw.failed()
 		})
 	}, nil
 }
