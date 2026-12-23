@@ -4,6 +4,7 @@ import { startTheme } from "@luminyra/console/theme-provider";
 import { MutationCache, QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
+import { productArt } from "./product-art";
 import { App } from "@/app";
 import { ready } from "@/i18n";
 import "sonner/dist/styles.css";
@@ -36,4 +37,4 @@ startTheme("quay");
 // The active language is loaded before the first render, so no raw keys
 // show while its chunk arrives.
 await ready;
-renderConsole(<App />, { product: { name: "quay" }, queryClient });
+renderConsole(<App />, { product: { name: "quay", ...productArt }, queryClient });

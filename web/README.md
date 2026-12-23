@@ -64,7 +64,7 @@ docker run -p 8081:80 -e QUAY_CONTROL=https://control.example.com -e QUAY_WARD=h
 
 The image writes `config.json` from `QUAY_CONTROL` and the optional `LOOK_DOMAIN` at start and serves the console with the headers below; `QUAY_WARD` is ward's origin, which the console fetches discovery and tokens from. On another host, set them yourself:
 
-- `Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self' https://control.example.com https://auth.example.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, with the control plane's and ward's origins in `connect-src`;
+- `Content-Security-Policy: default-src 'self'; img-src 'self' data: https://images.luminyra.dev; style-src 'self'; script-src 'self'; connect-src 'self' https://control.example.com https://auth.example.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, with the control plane's and ward's origins in `connect-src`;
 - `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and `X-Frame-Options: DENY`;
 - `Cache-Control: no-cache` for `index.html`, `no-store` for `config.json`, and a long immutable lifetime for `assets/`, whose names carry their content hash.
 
