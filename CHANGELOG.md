@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Line numbers in the web console's diffs and documents are legible, a diff scrolls from the keyboard, and screen readers get a name for every endpoint and key field.
+
 ## [0.15.0] - 2026-12-23
 
 Released as `v0.15.0`.

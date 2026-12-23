@@ -22,10 +22,10 @@ interface Common<T extends FieldValues> {
 
 // TextField is a line of text; mono for what is written as in the TOML:
 // names, paths, durations and addresses.
-export function TextField<T extends FieldValues>({ control, name, label, description, className, placeholder, mono, disabled, type }: Common<T> & { placeholder?: string; mono?: boolean; disabled?: boolean; type?: string }) {
+export function TextField<T extends FieldValues>({ control, name, label, description, className, placeholder, mono, disabled, type, ariaLabel }: Common<T> & { ariaLabel?: string; placeholder?: string; mono?: boolean; disabled?: boolean; type?: string }) {
   return (
     <FormField control={control} name={name} label={label} description={description} className={className}>
-      {(field) => <Input {...field} value={field.value ?? ""} type={type} disabled={disabled || field.disabled} placeholder={placeholder} spellCheck={false} autoComplete="off" className={cn(mono && "font-mono text-[13px]")} />}
+      {(field) => <Input {...field} value={field.value ?? ""} type={type} aria-label={ariaLabel} disabled={disabled || field.disabled} placeholder={placeholder} spellCheck={false} autoComplete="off" className={cn(mono && "font-mono text-[13px]")} />}
     </FormField>
   );
 }

@@ -128,9 +128,9 @@ function ClusterFields({ control, creating }: FormProps<ClusterValues>) {
             <div className="flex flex-col gap-3">
               {endpoints.fields.map((f, i) => (
                 <div key={f.id} className="grid grid-cols-[1fr_5rem_auto] items-start gap-2 sm:grid-cols-[1fr_6rem_8rem_auto]">
-                  <TextField control={control} name={`endpoints.${i}.address`} label={i === 0 ? t("clusters.address") : undefined} mono placeholder="10.0.0.1:8080" />
-                  <TextField control={control} name={`endpoints.${i}.weight`} label={i === 0 ? t("routes.weight") : undefined} mono placeholder="1" />
-                  <TextField control={control} name={`endpoints.${i}.zone`} label={i === 0 ? t("clusters.zone") : undefined} mono className="max-sm:hidden" />
+                  <TextField control={control} name={`endpoints.${i}.address`} label={i === 0 ? t("clusters.address") : undefined} ariaLabel={t("clusters.address")} mono placeholder="10.0.0.1:8080" />
+                  <TextField control={control} name={`endpoints.${i}.weight`} label={i === 0 ? t("routes.weight") : undefined} ariaLabel={t("routes.weight")} mono placeholder="1" />
+                  <TextField control={control} name={`endpoints.${i}.zone`} label={i === 0 ? t("clusters.zone") : undefined} ariaLabel={t("clusters.zone")} mono className="max-sm:hidden" />
                   <Button type="button" variant="ghost" size="icon" className={i === 0 ? "mt-7" : ""} aria-label={t("common.remove")} onClick={() => endpoints.remove(i)}>
                     <X />
                   </Button>

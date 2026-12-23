@@ -171,9 +171,9 @@ function ProviderFields({ control, creating, spec }: FormProps<ProviderValues>) 
             <div className="flex flex-col gap-3">
               {hmacKeys.fields.map((f, i) => (
                 <div key={f.id} className="grid grid-cols-[1fr_auto] items-start gap-2 sm:grid-cols-[1fr_1.4fr_1fr_auto]">
-                  <TextField control={control} name={`hmacKeys.${i}.id`} label={i === 0 ? t("providers.keyID") : undefined} mono />
-                  <TextField control={control} name={`hmacKeys.${i}.secret`} label={i === 0 ? t("providers.secret") : undefined} mono placeholder="${HMAC_SECRET}" className="max-sm:col-start-1" />
-                  <TextField control={control} name={`hmacKeys.${i}.subject`} label={i === 0 ? t("providers.subject") : undefined} mono className="max-sm:col-start-1" />
+                  <TextField control={control} name={`hmacKeys.${i}.id`} label={i === 0 ? t("providers.keyID") : undefined} ariaLabel={t("providers.keyID")} mono />
+                  <TextField control={control} name={`hmacKeys.${i}.secret`} label={i === 0 ? t("providers.secret") : undefined} ariaLabel={t("providers.secret")} mono placeholder="${HMAC_SECRET}" className="max-sm:col-start-1" />
+                  <TextField control={control} name={`hmacKeys.${i}.subject`} label={i === 0 ? t("providers.subject") : undefined} ariaLabel={t("providers.subject")} mono className="max-sm:col-start-1" />
                   <Button type="button" variant="ghost" size="icon" className={i === 0 ? "mt-6 max-sm:row-start-1 max-sm:col-start-2" : "max-sm:row-start-1 max-sm:col-start-2"} aria-label={t("common.remove")} onClick={() => hmacKeys.remove(i)}>
                     <X />
                   </Button>

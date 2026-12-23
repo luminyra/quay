@@ -22,7 +22,7 @@ export function DiffView({ diff, empty }: { diff: string; empty?: string }) {
           <span className="text-diff-add-ink">+{parsed.added}</span> <span className="text-diff-del-ink">−{parsed.removed}</span>
         </span>
       </div>
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2" tabIndex={0}>
         <table className="w-full min-w-max border-collapse font-mono text-[12.5px] leading-5" aria-label={t("diff.label")}>
           <tbody>
             {parsed.hunks.map((h, i) => (
@@ -45,8 +45,8 @@ function HunkRows({ header, lines }: ReturnType<typeof parseDiff>["hunks"][numbe
       </tr>
       {lines.map((l, i) => (
         <tr key={i} className={cn(l.kind === "add" && "bg-diff-add", l.kind === "del" && "bg-diff-del")}>
-          <td className="w-10 px-2 text-right text-muted-foreground/70 select-none">{l.old ?? ""}</td>
-          <td className="w-10 px-2 text-right text-muted-foreground/70 select-none">{l.new ?? ""}</td>
+          <td className="w-10 px-2 text-right text-muted-foreground select-none">{l.old ?? ""}</td>
+          <td className="w-10 px-2 text-right text-muted-foreground select-none">{l.new ?? ""}</td>
           <td className={cn("w-5 text-center select-none", l.kind === "add" && "text-diff-add-ink", l.kind === "del" && "text-diff-del-ink")}>{l.kind === "add" ? "+" : l.kind === "del" ? "−" : ""}</td>
           <td className="pr-4 whitespace-pre">{l.text || " "}</td>
         </tr>
@@ -59,12 +59,12 @@ function HunkRows({ header, lines }: ReturnType<typeof parseDiff>["hunks"][numbe
 export function CodeBlock({ text, label }: { text: string; label: string }) {
   const lines = text.replace(/\n$/, "").split("\n");
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2" tabIndex={0}>
       <table className="w-full min-w-max border-collapse font-mono text-[12.5px] leading-5" aria-label={label}>
         <tbody>
           {lines.map((l, i) => (
             <tr key={i}>
-              <td className="w-10 px-2 text-right text-muted-foreground/70 select-none">{i + 1}</td>
+              <td className="w-10 px-2 text-right text-muted-foreground select-none">{i + 1}</td>
               <td className="pr-4 pl-2 whitespace-pre">{l || " "}</td>
             </tr>
           ))}
