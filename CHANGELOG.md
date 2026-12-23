@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-23
+
+Released as `v0.16.0`. Deploy the console again; the control plane's schema is unchanged.
+
 ### Changed
 
 - The web console has the ticket look of ward's console, from `ticket.css` of `@luminyra/theme`: the way around it on a blue field, the page on a white sheet torn along the perforation, and tickets for the overview, routes, clusters, auth providers and revisions. The sign-in page is the same ticket, with quay's lighthouse on its stub. Pages, fields and permissions are the same.
@@ -14,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The web console's loading placeholders show again.
 - Line numbers in the web console's diffs and documents are legible, a diff scrolls from the keyboard, and screen readers get one main landmark and a name for every endpoint and key field.
+- Rate limits shared by gateways: a call for a new key no longer races with one that moves another key to its next window, which could forget the state of the new one (`resil` v0.8.1).
 
 ## [0.15.0] - 2026-12-23
 

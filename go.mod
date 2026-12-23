@@ -20,7 +20,7 @@ require (
 	github.com/luminyra/obs/otelmemo v0.4.1
 	github.com/luminyra/obs/otelresil v0.3.1
 	github.com/luminyra/obs/telemetry v0.10.0
-	github.com/luminyra/resil v0.8.0
+	github.com/luminyra/resil v0.8.1
 	github.com/luminyra/resil/nats v0.1.1
 	github.com/luminyra/seal v0.10.0
 	github.com/luminyra/sl v0.7.1

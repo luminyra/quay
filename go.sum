@@ -72,8 +72,8 @@ github.com/luminyra/obs/otelresil v0.3.1 h1:J1ddVX+Ddbxz6pk91n4UbZERknDthDp+M5AH
 github.com/luminyra/obs/otelresil v0.3.1/go.mod h1:utUH/4ExcMSV8DvSrozsG3kL+b20mWIhgvBaMCfIQV8=
 github.com/luminyra/obs/telemetry v0.10.0 h1:vyyme3BMt2wr69qv4Mr3Vh25ML6TatWbPhx7NDyT86U=
 github.com/luminyra/obs/telemetry v0.10.0/go.mod h1:s1XjJFv6MfH8TeyxC3Z4feZikLcRHYxjJTTDJxfvrIs=
-github.com/luminyra/resil v0.8.0 h1:vOQB/h+mRdAl5tgtoAvfb8kDRAs4Yz1LEfjk6wYaeHU=
-github.com/luminyra/resil v0.8.0/go.mod h1:0JlNAMbJQyWT336ztIHVWZEbTuw2xg3CrpSmYzCP8AQ=
+github.com/luminyra/resil v0.8.1 h1:Xg2A/oCRcHlsgcWFDDsWeHeRCopT2oHA0JIG3KOxCkE=
+github.com/luminyra/resil v0.8.1/go.mod h1:0JlNAMbJQyWT336ztIHVWZEbTuw2xg3CrpSmYzCP8AQ=
 github.com/luminyra/resil/nats v0.1.1 h1:kYnV/4Lew5wDCf/t/3PTpoPAG9MxnBuqILgONADnfxk=
 github.com/luminyra/resil/nats v0.1.1/go.mod h1:dTwxYGf8wUKyc4lB5JFxumS1FOaBJkxgyrAgzc5YnhE=
 github.com/luminyra/seal v0.10.0 h1:4aTKWSEFFSO/j5VZLt1mSCRgTlUhbF6TvRJWSqtA/qI=
