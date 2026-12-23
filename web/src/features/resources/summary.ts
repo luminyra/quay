@@ -3,7 +3,7 @@ import { get, objs, str, strs } from "@/lib/spec";
 
 import { providerKind } from "./provider-form";
 
-// summary is a line about what a resource does, for its row and its ticket.
+// summary is a line about what a resource does, for its row and its page.
 export function summary(r: Item): string {
   const s = r.spec;
   if (r.kind === "route") {

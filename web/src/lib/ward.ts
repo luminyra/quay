@@ -1,3 +1,4 @@
+import { lookParams } from "@luminyra/console/lib/look";
 import { authorizeURL, type Callback, challenge, checkDiscovery, checkIDToken, type Discovery, discoveryURL, endSessionURL, parseCallback, randomToken, redirectURI, tokenRequest, tokensFrom, type Tokens } from "@luminyra/console/lib/oidc";
 
 // Signing in at ward in the browser: the console sends the browser to
@@ -48,7 +49,7 @@ export async function signIn(p: WardProvider): Promise<void> {
   const d = await discover(p.issuer);
   const pending: Pending = { ...p, state: randomToken(), nonce: randomToken(), verifier: randomToken(), redirect_uri: redirectURI(window.location), back: window.location.hash };
   sessionStorage.setItem(pendingKey, JSON.stringify(pending));
-  window.location.assign(authorizeURL(d, { clientID: p.client_id, redirectURI: pending.redirect_uri, state: pending.state, nonce: pending.nonce, challenge: await challenge(pending.verifier) }));
+  window.location.assign(authorizeURL(d, { clientID: p.client_id, redirectURI: pending.redirect_uri, state: pending.state, nonce: pending.nonce, challenge: await challenge(pending.verifier), look: lookParams() }));
 }
 
 // callback is the query ward sent the browser back with, if this page
@@ -93,7 +94,7 @@ async function token(d: Discovery, body: URLSearchParams, earlier?: Tokens): Pro
 // says.
 export async function signOutURL(t: WardTokens): Promise<string | null> {
   try {
-    return endSessionURL(await discover(t.issuer), { clientID: t.client_id, idToken: t.id_token, redirectURI: redirectURI(window.location) });
+    return endSessionURL(await discover(t.issuer), { clientID: t.client_id, idToken: t.id_token, redirectURI: redirectURI(window.location), look: lookParams() });
   } catch {
     return null;
   }

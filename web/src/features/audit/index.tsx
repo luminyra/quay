@@ -36,7 +36,7 @@ export function Audit() {
   const col = columns<AuditEntry>();
   const cols = col.columns([
     col.display({ id: "time", header: t("common.time"), cell: ({ row }) => <When value={row.original.at} /> }),
-    col.display({ id: "who", header: t("audit.actor"), cell: ({ row }) => <span className="break-all">{row.original.actor}</span> }),
+    col.display({ id: "who", header: t("audit.actor"), cell: ({ row }) => <span className="break-words [word-break:keep-all]">{row.original.actor}</span> }),
     col.display({
       id: "action",
       header: t("audit.action"),

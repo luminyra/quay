@@ -118,7 +118,7 @@ function ProviderFields({ control, creating, spec }: FormProps<ProviderValues>) 
       </Row>
 
       {(kind === "api_key" || kind === "hmac") && (
-        <Alert>
+        <Alert className="rounded-none border-0 border-b sm:px-5">
           <KeySquare />
           <AlertTitle>{t("providers.secretsTitle")}</AlertTitle>
           <AlertDescription>

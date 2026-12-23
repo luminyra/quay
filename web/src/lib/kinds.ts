@@ -10,5 +10,5 @@ export const newName = "~new";
 export const kindPath = { route: "/routes", cluster: "/clusters", provider: "/providers" } as const satisfies Record<Kind, string>;
 export const kindKey = { route: "routes", cluster: "clusters", provider: "providers" } as const satisfies Record<Kind, string>;
 
-// kindIcon stands for a kind in the menu, the search and on a ticket.
+// kindIcon stands for a kind in the menu, the search and at the head of its page.
 export const kindIcon: Record<Kind, LucideIcon> = { route: Route, cluster: Boxes, provider: KeyRound };

@@ -1,7 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ErrorAlert } from "@luminyra/console/error-alert";
 import { FormField } from "@luminyra/console/form-field";
-import { passButton, passError, passForm, passInput, passOther, PassPage } from "@luminyra/console/pass-page";
+import { entryButton, entryInput, entryOther, EntryPage } from "@luminyra/console/entry-page";
 import { Button } from "@luminyra/console/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@luminyra/console/ui/field";
 import { Input } from "@luminyra/console/ui/input";
@@ -24,24 +23,23 @@ export function Login({ ward, wardLoading, error, pending, onKey, onWard }: { wa
   const form = useForm({ resolver: zodResolver(schema), defaultValues: { token: "", remember: false } });
   const showKey = !ward || keyOpen;
   return (
-    <PassPage title={t("login.title")} hint={ward ? t("login.wardHint") : t("login.keyHint")}>
-      <div className={`flex flex-col gap-5 ${passForm}`}>
+    <EntryPage title={t("login.title")} hint={ward ? t("login.wardHint") : t("login.keyHint")} error={error}>
+      <div className="flex w-full flex-col gap-5">
         {wardLoading ? (
-          <Skeleton className="h-13 w-full rounded-xl bg-white/20" />
+          <Skeleton className="h-11 w-full rounded-lg" />
         ) : (
           ward && (
-            <Button className={passButton} disabled={pending} onClick={onWard}>
+            <Button className={entryButton} disabled={pending} onClick={onWard}>
               {pending && !keyOpen ? <Spinner data-icon="inline-start" /> : <LogIn data-icon="inline-start" />}
               {t("login.withWard")}
             </Button>
           )
         )}
-        {!showKey && <ErrorAlert error={error} className={passError} />}
         {showKey ? (
           <form noValidate onSubmit={form.handleSubmit(onKey)}>
             <FieldGroup className="gap-5">
               <FormField control={form.control} name="token" label={t("login.key")} description={t("login.keyNote")}>
-                {(field) => <Input {...field} className={passInput} type="password" autoComplete="current-password" autoFocus={!ward || keyOpen} placeholder="qcp_…" />}
+                {(field) => <Input {...field} className={entryInput} type="password" autoComplete="current-password" autoFocus={!ward || keyOpen} placeholder="qcp_…" />}
               </FormField>
               <FormField control={form.control} name="remember">
                 {({ value, onChange, id }) => (
@@ -51,20 +49,19 @@ export function Login({ ward, wardLoading, error, pending, onKey, onWard }: { wa
                   </Field>
                 )}
               </FormField>
-              <ErrorAlert error={error} className={passError} />
-              <Button type="submit" variant={ward ? "outline" : "default"} className={ward ? passOther : passButton} disabled={pending}>
+              <Button type="submit" variant={ward ? "outline" : "default"} className={ward ? entryOther : entryButton} disabled={pending}>
                 {pending ? <Spinner data-icon="inline-start" /> : <KeyRound data-icon="inline-start" />}
                 {t("login.withKey")}
               </Button>
             </FieldGroup>
           </form>
         ) : (
-          <Button variant="outline" className={passOther} onClick={() => setKeyOpen(true)}>
+          <Button variant="outline" className={entryOther} onClick={() => setKeyOpen(true)}>
             <KeyRound data-icon="inline-start" />
             {t("login.useKey")}
           </Button>
         )}
       </div>
-    </PassPage>
+    </EntryPage>
   );
 }

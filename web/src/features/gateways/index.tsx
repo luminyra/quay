@@ -73,7 +73,9 @@ export function Gateways() {
           <Hint content={getValue()}>
             <span className="line-clamp-2 text-xs break-all text-destructive">{getValue()}</span>
           </Hint>
-        ) : null,
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        ),
     }),
     ...(can("publisher")
       ? [

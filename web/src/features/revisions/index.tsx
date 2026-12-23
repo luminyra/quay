@@ -47,7 +47,7 @@ export function Revisions() {
         </span>
       ),
     }),
-    col.display({ id: "author", header: t("revisions.author"), meta: { className: "max-sm:hidden" }, cell: ({ row }) => <span className="text-muted-foreground">{row.original.author}</span> }),
+    col.display({ id: "author", header: t("revisions.author"), meta: { className: "max-sm:hidden" }, cell: ({ row }) => <span className="whitespace-nowrap text-muted-foreground">{row.original.author}</span> }),
     col.display({ id: "sha", header: "SHA-256", meta: { className: "max-md:hidden" }, cell: ({ row }) => <code className="font-mono text-xs text-muted-foreground">{shortSHA(row.original.sha256)}</code> }),
     col.display({ id: "time", header: t("common.time"), cell: ({ row }) => <When value={row.original.created_at} ago /> }),
   ]);

@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ConfirmDialog } from "@luminyra/console/confirm-dialog";
 import { ErrorAlert } from "@luminyra/console/error-alert";
-import { IdTicket, IdTicketSkeleton } from "@luminyra/console/id-ticket";
+import { DetailError, DetailHeader, DetailHeaderSkeleton } from "@luminyra/console/detail-header";
 import { PageHeader } from "@luminyra/console/page-header";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@luminyra/console/ui/alert";
 import { Button } from "@luminyra/console/ui/button";
@@ -169,14 +169,15 @@ function ResourceEditor<V extends FieldValues>({ kind, def }: { kind: Kind; def:
     </>
   );
 
+  if (item.error && !item.data && !notFound) return <DetailError name={name} error={item.error} />;
   return (
     <>
       {creating || notFound ? (
         <PageHeader title={creating ? t(`${key}.new`) : name} description={creating ? t(`${key}.newNote`) : undefined} actions={notFound ? undefined : actions} />
       ) : item.isPending ? (
-        <IdTicketSkeleton />
+        <DetailHeaderSkeleton name={name} />
       ) : (
-        <IdTicket
+        <DetailHeader
           name={name}
           icon={kindIcon[kind]}
           label={t(`kinds.${kind}`)}
@@ -217,7 +218,7 @@ function ResourceEditor<V extends FieldValues>({ kind, def }: { kind: Kind; def:
           </AlertAction>
         </Alert>
       ) : (
-        <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-5">
           <ErrorAlert error={item.error} />
           {conflict && (
             <Alert variant="destructive">

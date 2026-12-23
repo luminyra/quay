@@ -75,7 +75,7 @@ export function DraftPage() {
         <Skeleton className="h-80 w-full" />
       ) : (
         d && (
-          <div className="flex flex-col gap-6">
+          <div className="flex flex-col gap-5">
             {problems > 0 && <Problems problems={d.problems} title={t("draft.problems", { count: problems })} />}
             <Section flush={changes > 0} title={t("draft.changes")} description={changes === 0 ? t("draft.clean") : t("draft.changesNote", { count: changes })}>
               {changes > 0 && (

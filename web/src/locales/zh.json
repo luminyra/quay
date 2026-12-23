@@ -95,26 +95,36 @@
     "active": "生效的修订版本",
     "by": "由 {{author}} 发布",
     "noRevision": "尚未发布任何内容。先添加资源，再把草稿发布为修订版本 1。",
-    "draftChanges_other": "草稿有 {{count}} 处未发布的更改。",
-    "draftClean": "草稿与生效的修订版本一致。",
+    "draftChanges_other": "草稿有 {{count}} 处未发布的更改",
     "review": "审阅草稿",
     "gateways": "网关",
     "allGateways": "全部网关",
     "noGateways": "还没有网关来获取配置。",
-    "allCurrent_other": "全部 {{count}} 个网关都运行着生效的修订版本。",
-    "notCurrent_other": "{{total}} 个网关中有 {{count}} 个没有运行生效的修订版本。",
     "consul": "Consul 镜像",
     "consulNote": "控制平面会把生效的修订版本复制到一个 Consul 键，供读取 Consul 的网关使用。",
     "consulAt": "修订版本 {{number}} 已写入",
     "consulNone": "尚未写入",
-    "hello": "已用 {{name}} 登录。这里是配置的当前状态，以及网关是否已跟上。",
     "unpublished": "未发布的更改",
     "draftWaiting": "等待审阅和发布。",
     "onActive": "已是最新的网关",
     "recent": "最近的修订版本",
     "allRevisions": "全部修订版本",
     "resourcesByKind": "配置",
-    "nothingPublished": "尚未发布任何内容。"
+    "todo": "待处理",
+    "todoNone": "没有需要处理的事项。",
+    "newRoute": "新建路由",
+    "noTraffic": "控制平面只管理配置，没有流量数据。请求量和错误率请看各网关的 /metrics。",
+    "consulFailed": "Consul 镜像写入失败",
+    "late": {
+      "failing_other": "{{count}} 个网关拒绝了生效版本",
+      "behind_other": "{{count}} 个网关还没有更新",
+      "offline_other": "{{count}} 个网关离线"
+    },
+    "lateHint": {
+      "failing": "它们仍在使用之前的版本，原因见网关页面。",
+      "behind": "它们仍在使用之前的版本。",
+      "offline": "最近没有收到它们的消息。"
+    }
   },
   "resources": {
     "change": "草稿中",

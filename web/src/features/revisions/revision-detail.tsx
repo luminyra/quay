@@ -2,8 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { ErrorAlert } from "@luminyra/console/error-alert";
 import { FormDialog } from "@luminyra/console/form-dialog";
 import { FormField } from "@luminyra/console/form-field";
-import { IdTicket, IdTicketSkeleton } from "@luminyra/console/id-ticket";
-import { PageHeader } from "@luminyra/console/page-header";
+import { DetailError, DetailHeader, DetailHeaderSkeleton } from "@luminyra/console/detail-header";
 import { Section } from "@luminyra/console/section";
 import { Alert, AlertDescription } from "@luminyra/console/ui/alert";
 import { Badge } from "@luminyra/console/ui/badge";
@@ -48,12 +47,13 @@ export function RevisionDetail() {
   const [tab, setTab] = useState<"changes" | "document">("changes");
   const r = rev.data;
   const isActive = overview.data?.active?.number === n;
+  if (rev.isError) return <DetailError name={t("revisions.title", { number: n })} error={rev.error} />;
   return (
     <>
       {r ? (
-        <IdTicket
+        <DetailHeader
           name={t("revisions.title", { number: n })}
-          mark={<span className="text-3xl font-bold font-stretch-semi-condensed tabular-nums">#{n}</span>}
+          icon={History}
           label={t("revisions.title", { number: n })}
           status={isActive && <Badge variant="success">{t("revisions.active")}</Badge>}
           description={<span className="text-foreground">{r.message}</span>}
@@ -79,12 +79,10 @@ export function RevisionDetail() {
             ) : undefined
           }
         />
-      ) : rev.isPending ? (
-        <IdTicketSkeleton />
       ) : (
-        <PageHeader title={t("revisions.title", { number: n })} />
+        <DetailHeaderSkeleton name={t("revisions.title", { number: n })} />
       )}
-      <ErrorAlert error={rev.error ?? diff.error} className="mb-4" />
+      <ErrorAlert error={diff.error} className="mb-4" />
       <Tabs value={tab} onValueChange={(v) => setTab(v as "changes" | "document")} className="mb-6">
         <TabsList>
           <TabsTrigger value="changes">{t("revisions.changes")}</TabsTrigger>
@@ -96,7 +94,7 @@ export function RevisionDetail() {
           <Skeleton className="h-80 w-full" />
         ) : (
           diff.data && (
-            <div className="flex flex-col gap-6">
+            <div className="flex flex-col gap-5">
               <Section flush title={diff.data.against ? t("revisions.against", { number: diff.data.against }) : t("revisions.first")}>
                 {diff.data.changes.length === 0 ? (
                   <p className="px-6 pb-6 text-sm text-muted-foreground">{t("revisions.noChanges")}</p>
