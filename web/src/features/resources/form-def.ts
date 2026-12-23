@@ -26,6 +26,18 @@ export interface FormDef<V extends FieldValues> {
   patch: (values: V, spec: Obj) => Record<string, unknown>;
   fields: Record<string, keyof V & string>;
   Fields: ComponentType<FormProps<V>>;
+  // Preview draws what the form says, as it is filled in. edit moves to the
+  // section of the form with this title.
+  Preview?: ComponentType<{ spec: Obj; others: Item[]; edit?: (section: string) => void }>;
+  // start is the spec a new one begins with, of what the address asks for.
+  start?: (asked: Asking) => Obj;
+}
+
+// Asking is what a link to the editor of a new resource already knows.
+export interface Asking {
+  host?: string;
+  path?: string;
+  cluster?: string;
 }
 
 // fieldOf finds the form field of a problem's spec path: the longest of

@@ -18,7 +18,11 @@
   "changes": {
     "added": "Added",
     "modified": "Modified",
-    "removed": "Removed"
+    "removed": "Removed",
+    "canary": "Canary rules",
+    "was": "Was",
+    "becomes": "Becomes",
+    "unset": "not set"
   },
   "nav": {
     "tagline": "control plane",
@@ -129,7 +133,23 @@
       "failing": "They still run an earlier one. The gateways page says why.",
       "behind": "They still run an earlier revision.",
       "offline": "Nothing was heard from them lately."
-    }
+    },
+    "standing": "Where the configuration is",
+    "standingNote": "The draft is published as a revision, and gateways take the active one within seconds.",
+    "draftClean": "Nothing unpublished",
+    "draftSome_one": "{{count}} unpublished change",
+    "draftSome_other": "{{count}} unpublished changes",
+    "afterPublish": "Once published",
+    "oldRevision": "Before the active one",
+    "takes": "Runs this revision",
+    "mirror": "Consul mirror",
+    "openRevision": "See revision",
+    "openDraft": "Review the draft",
+    "emptyStanding": "Publish a first revision and point a gateway at this control plane: which revision each gateway runs is drawn here.",
+    "where": "Where each host goes",
+    "whereNote": "Paste an address to see which route takes it.",
+    "allRoutes": "All routes",
+    "lateNames": "{{names}}. "
   },
   "resources": {
     "change": "In the draft",
@@ -344,7 +364,7 @@
     "publishNote_one": "Publishes {{count}} change as a new revision, exactly the draft you reviewed ({{sha}}). Gateways pick it up within seconds.",
     "publishNote_other": "Publishes {{count}} changes as a new revision, exactly the draft you reviewed ({{sha}}). Gateways pick it up within seconds.",
     "message": "Message",
-    "messageNote": "Say what the revision changes and why; it stays in the revision's history.",
+    "messageNote": "Filled in from the changes; say why, if you like. It stays in the history.",
     "messagePlaceholder": "Send /v1/orders to orders-next",
     "published": "Published revision {{number}}.",
     "importTitle": "Import a TOML document",
@@ -352,7 +372,35 @@
     "chooseFile": "Choose a file",
     "replace": "Replace the draft",
     "imported_one": "Imported. The draft now has {{count}} change.",
-    "imported_other": "Imported. The draft now has {{count}} changes."
+    "imported_other": "Imported. The draft now has {{count}} changes.",
+    "flow": "What moves",
+    "flowNote": "Where the requests that this publish touches go, before and after it.",
+    "show": "Show",
+    "sides": {
+      "difference": "Difference",
+      "before": "Before",
+      "after": "After"
+    },
+    "legendShare": "Another share",
+    "untouched": "Stays as it is",
+    "ways": {
+      "added": "New, {{percent}}% of requests",
+      "removed": "No longer goes this way",
+      "modified": "Share {{shares}}",
+      "same": "Unchanged"
+    },
+    "summary": {
+      "route": "route",
+      "cluster": "cluster",
+      "provider": "provider",
+      "added": "Add {{kind}} {{names}}",
+      "modified": "Change {{kind}} {{names}}",
+      "removed": "Remove {{kind}} {{names}}",
+      "join": "; ",
+      "names": ", ",
+      "more_one": "{{names}} and {{count}} more",
+      "more_other": "{{names}} and {{count}} more"
+    }
   },
   "revisions": {
     "description": "Every published configuration, newest first. Gateways run the active one.",
@@ -378,7 +426,11 @@
     "dirty": "The draft has unpublished changes. Discard them to roll back, or publish them first.",
     "dirtyNote_one": "The draft has unpublished changes. Rolling back replaces the draft, so they would be lost.",
     "dirtyNote_other": "The draft has {{count}} unpublished changes. Rolling back replaces the draft, so they would be lost.",
-    "force": "Discard the draft's changes"
+    "force": "Discard the draft's changes",
+    "flowNote": "Where the requests that this revision touched went, before and after it.",
+    "rollbackTo": "Roll back to revision {{number}}",
+    "willChange_one": "{{count}} change against the active revision:",
+    "willChange_other": "{{count}} changes against the active revision:"
   },
   "gateways": {
     "description": "The quay gateways that follow this control plane. Revision {{number}} is active.",
@@ -419,5 +471,74 @@
       "rollback": "Rolled back",
       "forget_node": "Forgot gateway"
     }
+  },
+  "graph": {
+    "label": "What leads where: hosts, routes, clusters and endpoints",
+    "hosts": "Hosts",
+    "endpoints": "Endpoints",
+    "address": "Address",
+    "policies": "Callers and limits",
+    "anyHost": "Any host",
+    "anyMethod": "Any method",
+    "routes_one": "{{count}} route",
+    "routes_other": "{{count}} routes",
+    "clusterLine_one": "{{protocol}}, {{count}} route",
+    "clusterLine_other": "{{protocol}}, {{count}} routes",
+    "undefined": "No such cluster",
+    "undefinedNote": "A route sends requests to this cluster, and nothing defines it. Add it, or send the route elsewhere.",
+    "removed": "Removed in the draft",
+    "discovered": "found by {{by}}",
+    "zone": "zone {{zone}}",
+    "share": "{{percent}}% of requests",
+    "canary": "When a canary rule matches",
+    "balanced": "Balanced across healthy endpoints",
+    "everything": "Every request",
+    "search": "Search, or paste an address",
+    "withProblems": "Problems",
+    "legendWidth": "Color is the cluster, width how many routes pass",
+    "hostNote_one": "{{count}} route takes requests for this host.",
+    "hostNote_other": "{{count}} routes take requests for this host.",
+    "unlimited": "No limit",
+    "unchecked": "Off",
+    "discoveryNote": "Gateways ask {{by}} for the addresses; the control plane does not know them.",
+    "endpointNote": "An endpoint of cluster {{cluster}}.",
+    "editRoute": "Edit route",
+    "openRoute": "View route",
+    "editCluster": "Edit cluster",
+    "openCluster": "View cluster",
+    "limit": "{{who}} {{rate}} per {{per}}",
+    "and": ", ",
+    "otherMethods": "No route takes {{address}}: this path accepts only {{methods}}.",
+    "noRoute": "No route matches {{address}}; gateways answer 404.",
+    "conditional": "With certain headers, {{names}} comes first.",
+    "emptyRoutes": "The clusters are ready. Add a route that points a host and path at one, and where each request goes is drawn here.",
+    "emptyClusters": "No routes yet. First add a cluster with the addresses it runs at, then a route that points a host and path at it.",
+    "request": "Request",
+    "on": "On",
+    "concurrency": "Concurrency limit",
+    "breaker": "Circuit breaker",
+    "cache": "Cache",
+    "transcode": "Transcoding to gRPC",
+    "rewrite": "Rewrite",
+    "retry": "Retry",
+    "noAuth": "No callers set",
+    "noAuthNote": "Pick how callers prove themselves, or make it public.",
+    "noLimit": "No rate limit",
+    "noTarget": "No cluster yet",
+    "noTargetNote": "Pick the cluster that answers.",
+    "way": "The way a request takes",
+    "wayNote": "Follows the settings below as you type. Press a node to change what it stands for.",
+    "wayView": "From the address, past authentication and limits, to the cluster and what is behind it.",
+    "edits": {
+      "match": "Change the match",
+      "auth": "Change authentication",
+      "rateLimits": "Change limits",
+      "target": "Change the target"
+    },
+    "legendShare": "Color is the cluster, width its share of requests",
+    "newHere": "New route at this host",
+    "newTo": "New route to it",
+    "newAt": "Make a route for it",
+    "other": "{{methods}} goes to {{name}}."
   }
 }

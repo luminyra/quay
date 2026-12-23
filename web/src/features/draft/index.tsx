@@ -11,23 +11,28 @@ import { Skeleton } from "@luminyra/console/ui/skeleton";
 import { Spinner } from "@luminyra/console/ui/spinner";
 import { Textarea } from "@luminyra/console/ui/textarea";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { Download, FileUp, Rocket, Undo2, Upload } from "lucide-react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { z } from "zod";
 
-import { ChangeBadge } from "@/components/badges";
 import { DiffView } from "@/components/diff-view";
 import { Problems } from "@/components/problems";
+import { ChangeFlow } from "@/features/changes/change-flow";
+import { ChangeList } from "@/features/changes/change-list";
+import { useSummary } from "@/features/changes/summary";
+import { Restore } from "@/features/resources/lists";
 import { useSession } from "@/context/session";
 import { api, ApiError, type Draft, type Revision } from "@/lib/api";
+import type { Named } from "@/lib/changes";
 import { download } from "@/lib/download";
 import { shortSHA } from "@/lib/format";
-import { kindPath } from "@/lib/kinds";
-import { draftQuery } from "@/lib/queries";
+import { draftQuery, resourcesQuery, revisionQuery } from "@/lib/queries";
+
+const none: Named[] = [];
 
 // DraftPage is the review before publishing: what the draft changes
 // against the active revision, the TOML diff gateways would see, and what
@@ -40,6 +45,12 @@ export function DraftPage() {
   const d = draft.data;
   const changes = d?.changes.length ?? 0;
   const problems = d?.problems.length ?? 0;
+  const items = useQuery(resourcesQuery());
+  const base = useQuery({ ...revisionQuery(d?.base ?? 0), enabled: !!d?.base });
+  const is = useMemo(() => (items.data ?? []).filter((i) => i.change !== "removed"), [items.data]);
+  const was = base.data?.resources ?? none;
+  // Without what it was, everything would look new.
+  const ready = !!items.data && (!d?.base || !!base.data);
   const exportDraft = useMutation({ mutationFn: () => api.text("/v1/export"), onSuccess: (text) => download(text, "quay-draft.toml") });
   return (
     <>
@@ -77,23 +88,14 @@ export function DraftPage() {
         d && (
           <div className="flex flex-col gap-5">
             {problems > 0 && <Problems problems={d.problems} title={t("draft.problems", { count: problems })} />}
+            {changes > 0 && ready && <ChangeFlow was={was} is={is} changes={d.changes} title={t("draft.flow")} description={t("draft.flowNote")} />}
             <Section flush={changes > 0} title={t("draft.changes")} description={changes === 0 ? t("draft.clean") : t("draft.changesNote", { count: changes })}>
               {changes > 0 && (
-                  <ul className="divide-y border-t">
-                    {d.changes.map((c) => (
-                      <li key={`${c.kind}/${c.name}`} className="flex items-center gap-3 px-4 py-3 sm:px-6">
-                        <span className="w-20 shrink-0 text-sm text-muted-foreground">{t(`kinds.${c.kind}`)}</span>
-                        {c.change === "removed" ? (
-                          <span className="min-w-0 flex-1 truncate font-mono text-[13px] text-muted-foreground line-through">{c.name}</span>
-                        ) : (
-                          <Link to={`${kindPath[c.kind]}/$name`} params={{ name: c.name }} className="min-w-0 flex-1 truncate font-mono text-[13px] font-medium text-link">
-                            {c.name}
-                          </Link>
-                        )}
-                        <ChangeBadge change={c.change} />
-                      </li>
-                    ))}
-                  </ul>
+                <ChangeList was={was} is={is} changes={d.changes} action={(c) => {
+                    const item = c.change === "removed" && can("editor") ? items.data?.find((i) => i.kind === c.kind && i.name === c.name) : undefined;
+                    return item && <Restore item={item} />;
+                  }}
+                />
               )}
             </Section>
             {changes > 0 && (
@@ -113,6 +115,7 @@ const publishSchema = z.object({ message: z.string().trim().min(1) });
 function PublishDialog({ draft, onStale }: { draft: Draft; onStale: () => void }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const summary = useSummary();
   const [open, setOpen] = useState(false);
   const form = useForm({ resolver: zodResolver(publishSchema), defaultValues: { message: "" } });
   const blocked = draft.changes.length === 0 || draft.problems.length > 0;
@@ -121,7 +124,7 @@ function PublishDialog({ draft, onStale }: { draft: Draft; onStale: () => void }
       form={form}
       open={open}
       onOpenChange={(next) => {
-        if (next) form.reset({ message: "" });
+        if (next) form.reset({ message: summary(draft.changes) });
         setOpen(next);
       }}
       trigger={

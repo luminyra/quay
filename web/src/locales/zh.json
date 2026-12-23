@@ -18,7 +18,11 @@
   "changes": {
     "added": "新增",
     "modified": "已修改",
-    "removed": "已移除"
+    "removed": "已移除",
+    "canary": "灰度规则",
+    "was": "原来",
+    "becomes": "改为",
+    "unset": "未设置"
   },
   "nav": {
     "tagline": "控制平面",
@@ -124,7 +128,22 @@
       "failing": "它们仍在使用之前的版本，原因见网关页面。",
       "behind": "它们仍在使用之前的版本。",
       "offline": "最近没有收到它们的消息。"
-    }
+    },
+    "standing": "配置到哪了",
+    "standingNote": "草稿发布成修订版本，网关几秒内取走生效的那个。",
+    "draftClean": "没有未发布的更改",
+    "draftSome_other": "{{count}} 处未发布的更改",
+    "afterPublish": "发布后生效",
+    "oldRevision": "之前的版本",
+    "takes": "正在使用这个版本",
+    "mirror": "Consul 镜像",
+    "openRevision": "查看修订版本",
+    "openDraft": "审阅草稿",
+    "emptyStanding": "发布第一个修订版本，并让网关指向这个控制平面后，每个网关在用哪个版本会画在这里。",
+    "where": "域名去向",
+    "whereNote": "粘贴一个网址，就能看到它由哪条路由接收。",
+    "allRoutes": "全部路由",
+    "lateNames": "{{names}}。"
   },
   "resources": {
     "change": "草稿中",
@@ -334,14 +353,41 @@
     "publishTitle": "发布草稿",
     "publishNote_other": "把 {{count}} 处更改发布为新的修订版本，内容与你审阅的草稿（{{sha}}）完全一致。网关几秒内即可生效。",
     "message": "说明",
-    "messageNote": "说明这个修订版本改了什么、为什么改；它会保留在修订历史中。",
+    "messageNote": "已按改动填好，可以改写成为什么改；它会保留在修订历史中。",
     "messagePlaceholder": "把 /v1/orders 切到 orders-next",
     "published": "已发布修订版本 {{number}}。",
     "importTitle": "导入 TOML 文档",
     "importNote": "用文档中的 auth.providers、clusters 和 routes（写法与 quay 配置相同）替换整个草稿。发布之前不会影响网关。",
     "chooseFile": "选择文件",
     "replace": "替换草稿",
-    "imported_other": "已导入。草稿现在有 {{count}} 处更改。"
+    "imported_other": "已导入。草稿现在有 {{count}} 处更改。",
+    "flow": "流转变化",
+    "flowNote": "这次发布影响到的请求，发布前后各去哪里。",
+    "show": "显示",
+    "sides": {
+      "difference": "差异",
+      "before": "发布前",
+      "after": "发布后"
+    },
+    "legendShare": "份额变化",
+    "untouched": "没有变化",
+    "ways": {
+      "added": "新增，{{percent}}% 的请求",
+      "removed": "不再走这里",
+      "modified": "份额 {{shares}}",
+      "same": "不变"
+    },
+    "summary": {
+      "route": "路由",
+      "cluster": "集群",
+      "provider": "认证方式",
+      "added": "新增{{kind}} {{names}}",
+      "modified": "修改{{kind}} {{names}}",
+      "removed": "移除{{kind}} {{names}}",
+      "join": "；",
+      "names": "、",
+      "more_other": "{{names}} 等另外 {{count}} 个"
+    }
   },
   "revisions": {
     "description": "所有已发布的配置，最新的在前。网关运行的是生效的版本。",
@@ -366,7 +412,10 @@
     "rolledBack": "已回滚：修订版本 {{number}} 已生效。",
     "dirty": "草稿有未发布的更改。放弃这些更改才能回滚，或先发布它们。",
     "dirtyNote_other": "草稿有 {{count}} 处未发布的更改。回滚会替换草稿，这些更改将丢失。",
-    "force": "放弃草稿中的更改"
+    "force": "放弃草稿中的更改",
+    "flowNote": "这个版本影响到的请求，发布前后各去哪里。",
+    "rollbackTo": "回滚到修订版本 {{number}}",
+    "willChange_other": "相对于生效版本，将有 {{count}} 处变化："
   },
   "gateways": {
     "description": "跟随此控制平面的 quay 网关。生效的是修订版本 {{number}}。",
@@ -407,5 +456,71 @@
       "rollback": "回滚",
       "forget_node": "移除网关"
     }
+  },
+  "graph": {
+    "label": "域名、路由、集群和后端之间的流转",
+    "hosts": "域名",
+    "endpoints": "后端",
+    "address": "地址",
+    "policies": "认证与限流",
+    "anyHost": "任意域名",
+    "anyMethod": "所有方法",
+    "routes_other": "{{count}} 条路由",
+    "clusterLine_other": "{{protocol}}，{{count}} 条路由",
+    "undefined": "集群不存在",
+    "undefinedNote": "有路由指向这个集群，但它没有定义。添加它，或让路由改指别的集群。",
+    "removed": "草稿中已移除",
+    "discovered": "由 {{by}} 发现",
+    "zone": "可用区 {{zone}}",
+    "share": "{{percent}}% 的请求",
+    "canary": "灰度规则命中时",
+    "balanced": "在健康的后端之间均衡",
+    "everything": "全部请求",
+    "search": "搜索，或粘贴一个网址",
+    "withProblems": "有问题",
+    "legendWidth": "颜色代表集群，粗细代表经过的路由数",
+    "hostNote_other": "有 {{count}} 条路由接收发往这个域名的请求。",
+    "unlimited": "不限",
+    "unchecked": "未开启",
+    "discoveryNote": "地址由网关通过 {{by}} 实时获取，控制平面不知道当前有哪些。",
+    "endpointNote": "集群 {{cluster}} 的一个端点。",
+    "editRoute": "编辑路由",
+    "openRoute": "查看路由",
+    "editCluster": "编辑集群",
+    "openCluster": "查看集群",
+    "limit": "{{who}} {{rate}} 次 / {{per}}",
+    "and": "，",
+    "otherMethods": "{{address}} 没有路由接收：这个路径只接受 {{methods}}。",
+    "noRoute": "没有路由匹配 {{address}}，网关会返回 404。",
+    "conditional": "带有特定请求头时会先匹配 {{names}}。",
+    "emptyRoutes": "集群已就绪。添加路由，把域名和路径指向它，每个请求的去向就会画在这里。",
+    "emptyClusters": "还没有路由。先添加集群，写明后端地址，再添加路由把域名和路径指向它。",
+    "request": "请求",
+    "on": "已开启",
+    "concurrency": "并发上限",
+    "breaker": "熔断",
+    "cache": "缓存",
+    "transcode": "转码为 gRPC",
+    "rewrite": "改写请求",
+    "retry": "重试",
+    "noAuth": "未设置谁可以调用",
+    "noAuthNote": "选择认证方式，或设为公开。",
+    "noLimit": "不限流",
+    "noTarget": "未选择集群",
+    "noTargetNote": "选择处理请求的集群。",
+    "way": "请求怎么走",
+    "wayNote": "随下面的设置实时变化。点一个节点，可直接去改那一项。",
+    "wayView": "从域名和路径，经过认证与限流，到集群和后端。",
+    "edits": {
+      "match": "修改匹配",
+      "auth": "修改认证",
+      "rateLimits": "修改限流",
+      "target": "修改目标"
+    },
+    "legendShare": "颜色代表集群，粗细代表请求份额",
+    "newHere": "在此域名下新建路由",
+    "newTo": "新建指向它的路由",
+    "newAt": "为它新建路由",
+    "other": "{{methods}} 请求由 {{name}} 接收。"
   }
 }

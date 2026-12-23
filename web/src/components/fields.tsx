@@ -45,10 +45,10 @@ export function SwitchField<T extends FieldValues>({ control, name, label, descr
   );
 }
 
-export function SelectField<T extends FieldValues>({ control, name, label, description, className, items, placeholder }: Common<T> & { items: Option[]; placeholder?: string }) {
+export function SelectField<T extends FieldValues>({ control, name, label, description, className, items, placeholder, ariaLabel }: Common<T> & { items: Option[]; placeholder?: string; ariaLabel?: string }) {
   return (
     <FormField control={control} name={name} label={label} description={description} className={className}>
-      {(field) => <SelectDropdown id={field.id} items={items} value={field.value ?? ""} onChange={field.onChange} placeholder={placeholder} disabled={field.disabled} aria-invalid={field["aria-invalid"]} />}
+      {(field) => <SelectDropdown id={field.id} aria-label={ariaLabel} items={items} value={field.value ?? ""} onChange={field.onChange} placeholder={placeholder} disabled={field.disabled} aria-invalid={field["aria-invalid"]} />}
     </FormField>
   );
 }

@@ -12,10 +12,10 @@ import { Tabs, TabsList, TabsTrigger } from "@luminyra/console/ui/tabs";
 import { Textarea } from "@luminyra/console/ui/textarea";
 import { When } from "@luminyra/console/when";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { Braces, FileDiff, ListChecks, RefreshCw, Save, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { type FieldValues, type Path, useForm } from "react-hook-form";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type DeepPartial, type FieldValues, type Path, useForm, useWatch } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
@@ -29,7 +29,7 @@ import { applyPatch, type Obj } from "@/lib/spec";
 import { specToTOML, tomlToSpec } from "@/lib/toml";
 
 import { clusterForm } from "./cluster-form";
-import { fieldOf, type FormDef } from "./form-def";
+import { type Asking, fieldOf, type FormDef } from "./form-def";
 import { providerForm } from "./provider-form";
 import { routeForm } from "./route-form";
 import { summary } from "./summary";
@@ -47,6 +47,7 @@ function ResourceEditor<V extends FieldValues>({ kind, def }: { kind: Kind; def:
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { name } = useParams({ strict: false }) as { name: string };
+  const asked = useSearch({ strict: false }) as Asking;
   const creating = name === newName;
   const editable = can("editor");
   const path = `/v1/resources/${kind}/${enc(name)}`;
@@ -73,7 +74,7 @@ function ResourceEditor<V extends FieldValues>({ kind, def }: { kind: Kind; def:
     if (creating) {
       if (loaded.current !== 0) {
         loaded.current = 0;
-        load({ name: "" });
+        load(def.start?.(asked) ?? { name: "" });
       }
     } else if (item.data && loaded.current !== item.data.version) {
       loaded.current = item.data.version;
@@ -84,6 +85,32 @@ function ResourceEditor<V extends FieldValues>({ kind, def }: { kind: Kind; def:
 
   // current is the spec as the open tab has it, or why it cannot be read.
   const fromForm = (v: V): Obj => applyPatch(base, def.patch(v, base));
+  const typed = useWatch({ control: form.control }) as DeepPartial<V>;
+  // shown is the same for the preview: of a TOML that cannot be read, what was
+  // last read.
+  const last = useRef<Obj>({});
+  const shown = useMemo(() => {
+    try {
+      last.current = tab === "toml" ? tomlToSpec(toml) : Object.keys(typed).length ? fromForm(form.getValues()) : base;
+    } catch {
+      // Half a line of TOML is on its way to a whole one.
+    }
+    return last.current;
+    // fromForm reads base, and the form holds what typed says.
+  }, [tab, toml, typed, base]);
+  const page = useRef<HTMLDivElement>(null);
+  const goTo = (section: string) => {
+    if (tab === "toml") {
+      switchTab("form");
+    }
+    // The popover that asked gives the focus back first.
+    setTimeout(() => focus(section), 50);
+  };
+  const focus = (section: string) => {
+    const at = [...(page.current?.querySelectorAll("section") ?? [])].find((s) => s.getAttribute("aria-label") === section);
+    at?.scrollIntoView({ block: "center" });
+    at?.querySelector<HTMLElement>("input, button")?.focus({ preventScroll: true });
+  };
   const switchTab = (next: Tab) => {
     if (next === tab) return;
     if (next === "toml") {
@@ -194,7 +221,8 @@ function ResourceEditor<V extends FieldValues>({ kind, def }: { kind: Kind; def:
           facts={
             item.data
               ? [
-                  [t(`${key}.summary`), <span key="summary" className="font-mono text-[13px] [overflow-wrap:anywhere]">{summary(item.data)}</span>],
+                  // The preview says it better.
+                  ...(def.Preview ? [] : [[t(`${key}.summary`), <span key="summary" className="font-mono text-[13px] [overflow-wrap:anywhere]">{summary(item.data)}</span>] satisfies [string, ReactNode]]),
                   [
                     t("resources.updated"),
                     <span key="updated" className="flex flex-col">
@@ -218,7 +246,7 @@ function ResourceEditor<V extends FieldValues>({ kind, def }: { kind: Kind; def:
           </AlertAction>
         </Alert>
       ) : (
-        <div className="flex flex-col gap-5">
+        <div ref={page} className="flex flex-col gap-5">
           <ErrorAlert error={item.error} />
           {conflict && (
             <Alert variant="destructive">
@@ -238,6 +266,8 @@ function ResourceEditor<V extends FieldValues>({ kind, def }: { kind: Kind; def:
           <Problems problems={serverProblems} title={t("resources.rejected")} own />
           {draftProblems.length > 0 && serverProblems.length === 0 && <Problems problems={draftProblems} title={t("resources.draftProblems")} own />}
           {!editable && <p className="text-sm text-muted-foreground">{t("resources.readOnly")}</p>}
+
+          {def.Preview && (creating || item.data) && <def.Preview spec={shown} others={others.data ?? []} edit={editable ? goTo : undefined} />}
 
           <Tabs value={tab} onValueChange={(v) => switchTab(v as Tab)}>
             <div className="flex flex-wrap items-center justify-between gap-3">

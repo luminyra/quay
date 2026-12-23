@@ -4,6 +4,7 @@ import { createHashHistory, createRootRouteWithContext, createRoute, createRoute
 
 import { AuthenticatedLayout } from "@/components/layout/authenticated-layout";
 import type { Session } from "@/context/session";
+import type { Asking } from "@/features/resources/form-def";
 import { newName } from "@/lib/kinds";
 
 interface RouterContext {
@@ -35,12 +36,14 @@ const editorsOnly = ({ context, params }: { context: RouterContext; params: { na
 const routesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/routes",
-  component: lazyRouteComponent(() => import("@/features/resources/lists"), "RoutesList"),
+  component: lazyRouteComponent(() => import("@/features/resources/routes"), "RoutesPage"),
 });
 
 const routeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/routes/$name",
+  // A new route may begin with what the link to it knew.
+  validateSearch: (s: Record<string, unknown>): Asking => Object.fromEntries((["host", "path", "cluster"] as const).filter((k) => typeof s[k] === "string" && s[k]).map((k) => [k, s[k]])),
   beforeLoad: editorsOnly,
   component: lazyRouteComponent(() => import("@/features/resources/pages"), "RoutePage"),
 });

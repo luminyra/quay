@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - The console's `config.json` takes a `look_domain`, such as `example.com`: the language, the scheme and the theme color picked in one console below it are then those of all, and so are the first two when picked on the login page of a ward with the same `look_domain`. Without it nothing changes. An older console ignores it.
+- The console draws where requests go: the routes page as a flow from hosts through routes and clusters to their endpoints, with a table of the same beside it; each route's page as the way of its requests, which follows the form as it is filled in and leads to the setting behind each step; the overview as how far the configuration got, and which host leads to which cluster.
+- The draft and each revision show what they do to the ways of requests, before and after, and each setting that changes with its old and new value, above the TOML diff.
+- An address pasted into a flow's search says which route takes it, by the gateway's own rules, and offers a new route where none does. A new route can begin with a host, a path or a cluster.
+- A revision can be rolled back from the list of revisions, and the dialog lists what that changes. The message of a publish is filled in from the changes.
 
 ### Changed
 
@@ -18,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The second and later shares of a split have names for screen readers.
 - The console takes over a language and a scheme from its address only when they come with the answer to its own sign-in.
 - What the console says about a sign-in at ward that failed is in the language of the page.
 

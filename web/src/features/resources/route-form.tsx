@@ -8,9 +8,11 @@ import { useTranslation } from "react-i18next";
 import { z } from "zod";
 
 import { ChoiceField, PickField, SelectField, SwitchField, TextField } from "@/components/fields";
-import { compact, get, mergeRows, num, objs, type Obj, splitList, str, strs } from "@/lib/spec";
+import type { Item } from "@/lib/api";
+import { applyPatch, compact, get, mergeRows, num, objs, type Obj, splitList, str, strs } from "@/lib/spec";
 
 import { type FormDef, type FormProps } from "./form-def";
+import { RouteWay, type Step } from "./route-way";
 import { duration, listText, nameField, number } from "./validators";
 
 const schema = (t: TFunction) =>
@@ -143,8 +145,8 @@ function RouteFields({ control, others, creating }: FormProps<RouteValues>) {
             <div className="flex flex-col gap-3">
               {split.fields.map((f, i) => (
                 <div key={f.id} className="grid grid-cols-[1fr_6rem_auto] items-start gap-2">
-                  <SelectField control={control} name={`split.${i}.cluster`} label={i === 0 ? t("routes.cluster") : undefined} items={clusterItems("")} placeholder={t("routes.pickCluster")} />
-                  <TextField control={control} name={`split.${i}.weight`} label={i === 0 ? t("routes.weight") : undefined} mono placeholder="50" />
+                  <SelectField control={control} name={`split.${i}.cluster`} label={i === 0 ? t("routes.cluster") : undefined} ariaLabel={i === 0 ? undefined : t("routes.cluster")} items={clusterItems("")} placeholder={t("routes.pickCluster")} />
+                  <TextField control={control} name={`split.${i}.weight`} label={i === 0 ? t("routes.weight") : undefined} ariaLabel={i === 0 ? undefined : t("routes.weight")} mono placeholder="50" />
                   <Button type="button" variant="ghost" size="icon" className={i === 0 ? "mt-7" : ""} aria-label={t("common.remove")} onClick={() => split.remove(i)}>
                     <X />
                   </Button>
@@ -224,7 +226,16 @@ function LimitRow({ label, control, rate, burst, per }: { label: string; control
   );
 }
 
+const sections = { match: "routes.match", target: "routes.target", auth: "routes.auth", rateLimits: "routes.rateLimits" } as const satisfies Record<Step, string>;
+
+function Preview({ spec, others, edit }: { spec: Obj; others: Item[]; edit?: (section: string) => void }) {
+  const { t } = useTranslation();
+  return <RouteWay spec={spec} others={others} edit={edit && ((step) => edit(t(sections[step])))} />;
+}
+
 export const routeForm: FormDef<RouteValues> = {
+  Preview,
+  start: ({ host, path, cluster }) => applyPatch({ name: "" }, { "match.hosts": host ? [host] : undefined, "match.prefix": path, cluster }),
   schema,
   values,
   patch,

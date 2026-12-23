@@ -24,10 +24,6 @@ function ResourceList({ kind }: { kind: Kind }) {
   const { t } = useTranslation();
   const { can } = useSession();
   const list = useQuery(resourcesQuery(kind));
-  const restore = useMutation({
-    mutationFn: (r: Item) => api.put(`/v1/resources/${kind}/${enc(r.name)}`, { spec: r.spec, version: 0 }),
-    onSuccess: (_, r) => toast.success(t("resources.restored", { name: r.name })),
-  });
   const key = kindKey[kind];
   const col = columns<Item>();
   const cols = col.columns([
@@ -60,10 +56,7 @@ function ResourceList({ kind }: { kind: Kind }) {
       cell: ({ row: { original: r } }) =>
         r.change === "removed" ? (
           can("editor") && (
-            <Button size="xs" variant="outline" disabled={restore.isPending} onClick={() => restore.mutate(r)}>
-              {restore.isPending && restore.variables?.name === r.name ? <Spinner /> : <Undo2 />}
-              {t("resources.restore")}
-            </Button>
+            <Restore item={r} />
           )
         ) : (
           <span className="flex flex-col text-xs">
@@ -94,8 +87,19 @@ function ResourceList({ kind }: { kind: Kind }) {
   );
 }
 
-export function RoutesList() {
-  return <ResourceList kind="route" />;
+// Restore puts back what the draft removed.
+export function Restore({ item: r }: { item: Item }) {
+  const { t } = useTranslation();
+  const restore = useMutation({
+    mutationFn: () => api.put(`/v1/resources/${r.kind}/${enc(r.name)}`, { spec: r.spec, version: 0 }),
+    onSuccess: () => toast.success(t("resources.restored", { name: r.name })),
+  });
+  return (
+    <Button size="xs" variant="outline" disabled={restore.isPending} onClick={() => restore.mutate()}>
+      {restore.isPending ? <Spinner /> : <Undo2 />}
+      {t("resources.restore")}
+    </Button>
+  );
 }
 
 export function ClustersList() {

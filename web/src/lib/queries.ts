@@ -37,3 +37,11 @@ export const recentRevisionsQuery = queryOptions({
   queryFn: () => api.get<Page<Revision>>("/v1/revisions", { limit: 6 }).then((r) => r.items ?? []),
   refetchInterval: 15_000,
 });
+
+// A revision never changes.
+export const revisionQuery = (number: number) =>
+  queryOptions({
+    queryKey: ["revision", number],
+    queryFn: () => api.get<Revision>(`/v1/revisions/${number}`),
+    staleTime: Infinity,
+  });

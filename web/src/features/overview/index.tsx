@@ -1,5 +1,7 @@
+import { StateBar } from "@luminyra/console/charts/state-bar";
 import { ErrorAlert } from "@luminyra/console/error-alert";
 import { Facts } from "@luminyra/console/facts";
+import { useMediaQuery } from "@luminyra/console/lib/use-media-query";
 import { Count, Counts, moreLink, overviewColumns, Picture, Todo, Todos } from "@luminyra/console/overview";
 import { PageHeader } from "@luminyra/console/page-header";
 import { List, ListItem, Section } from "@luminyra/console/section";
@@ -8,31 +10,55 @@ import { Button } from "@luminyra/console/ui/button";
 import { When } from "@luminyra/console/when";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
 import { FileDiff, Plus, Server, Unplug } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { StateBadge } from "@/components/badges";
 import { useSession } from "@/context/session";
-import { type NodeState, nodeStates, type Overview as Standing } from "@/lib/api";
+import { type NodeState, nodeStates, type Overview as Figures } from "@/lib/api";
 import { newName } from "@/lib/kinds";
-import { overviewQuery, recentRevisionsQuery } from "@/lib/queries";
+import { nodesQuery, overviewQuery, recentRevisionsQuery } from "@/lib/queries";
+
+import { Hosts } from "./hosts";
+import { Standing } from "./standing";
 
 const resources = ["routes", "clusters", "providers"] as const;
+const tones = { current: "ok", behind: "warn", failing: "bad", offline: "off" } as const;
 const late = ["failing", "behind", "offline"] as const satisfies NodeState[];
 
-// Overview is where the configuration stands: its figures in a line, what
-// waits for somebody, the latest revisions, and beside them what there is.
+// Overview is where the configuration stands: its figures in a line, how far it
+// got, which address goes where, the latest revisions, and beside them what
+// waits for somebody.
 // The control plane knows no traffic, and the page says where that is.
 export function Overview() {
   const { t } = useTranslation();
   const { can } = useSession();
   const o = useQuery(overviewQuery);
   const recent = useQuery(recentRevisionsQuery);
+  const nodes = useQuery(nodesQuery);
   const d = o.data;
   const changes = d?.draft.changes ?? 0;
   const states = d?.nodes.states;
   const waiting = late.filter((s) => states?.[s]);
+  // Where there is one column, what needs doing comes first in it.
+  const wide = useMediaQuery("(min-width: 80rem)");
+  const todos = (
+    <Todos title={t("overview.todo")} count={waiting.length + Number(changes > 0) + Number(!!d?.consul?.error)} done={t(d && !d.nodes.total ? "overview.noGateways" : "overview.todoNone")} loading={o.isPending} error={o.error}>
+      {waiting.map((s) => {
+        const names = nodes.data?.items.filter((n) => n.state === s).map((n) => n.name) ?? [];
+        return (
+          <Todo key={s} icon={s === "offline" ? <Unplug /> : <Server />} tone={s === "failing" ? "bad" : "warn"} title={t(`overview.late.${s}`, { count: states![s] })} action={<Link to="/gateways" className={moreLink}>{t("overview.allGateways")}</Link>}>
+            {names.length > 0 && names.length < 4 && <span className="font-medium">{t("overview.lateNames", { names: names.join(t("draft.summary.names")) })}</span>}{t(`overview.lateHint.${s}`)}
+          </Todo>
+        );
+      })}
+      {d?.consul?.error && <Todo tone="bad" title={t("overview.consulFailed")}>{d.consul.error}</Todo>}
+      {changes > 0 && (
+        <Todo icon={<FileDiff />} title={t("overview.draftChanges", { count: changes })} action={<Link to="/draft" className={moreLink}>{t("overview.review")}</Link>}>
+          {t("overview.draftWaiting")}
+        </Todo>
+      )}
+    </Todos>
+  );
   return (
     <>
       <PageHeader
@@ -58,19 +84,9 @@ export function Overview() {
       />
       <div className={overviewColumns}>
         <div>
-          <Todos title={t("overview.todo")} count={waiting.length + Number(changes > 0) + Number(!!d?.consul?.error)} done={t(d && !d.nodes.total ? "overview.noGateways" : "overview.todoNone")} loading={o.isPending} error={o.error}>
-            {waiting.map((s) => (
-              <Todo key={s} icon={s === "offline" ? <Unplug /> : <Server />} tone={s === "failing" ? "bad" : "warn"} title={t(`overview.late.${s}`, { count: states![s] })} action={<Link to="/gateways" className={moreLink}>{t("overview.allGateways")}</Link>}>
-                {t(`overview.lateHint.${s}`)}
-              </Todo>
-            ))}
-            {d?.consul?.error && <Todo tone="bad" title={t("overview.consulFailed")}>{d.consul.error}</Todo>}
-            {changes > 0 && (
-              <Todo icon={<FileDiff />} title={t("overview.draftChanges", { count: changes })} action={<Link to="/draft" className={moreLink}>{t("overview.review")}</Link>}>
-                {t("overview.draftWaiting")}
-              </Todo>
-            )}
-          </Todos>
+          {!wide && todos}
+          {!o.error && <Standing overview={d} />}
+          <Hosts />
           <Section flush title={t("overview.recent")} action={<Link to="/revisions" className={moreLink}>{t("overview.allRevisions")}</Link>}>
             <ErrorAlert error={recent.error} className="m-4 w-auto sm:m-5" />
             {!recent.error && (
@@ -90,21 +106,24 @@ export function Overview() {
             )}
           </Section>
         </div>
-        {!o.error && (
-          <div>
-            <Section title={t("overview.resourcesByKind")}>
-              <div className="flex items-center gap-4">
-                <Picture />
-                <p className="text-xs text-pretty text-muted-foreground">{t("overview.noTraffic")}</p>
-              </div>
-              <Facts align="end" items={resources.map((k) => [<Link to={`/${k}`} className="text-link">{t(`nav.pages.${k}`)}</Link>, <span className="font-medium tabular-nums">{d ? d.resources[k] : "—"}</span>])} />
-            </Section>
-            <Section title={t("overview.gateways")} action={<Link to="/gateways" className={moreLink}>{t("overview.allGateways")}</Link>}>
-              <Facts align="end" items={nodeStates.map((s) => [<StateBadge state={s} />, <span className={cn("tabular-nums", states?.[s] ? "font-medium" : "text-muted-foreground")}>{states ? states[s] : "—"}</span>])} />
-            </Section>
-            {d?.consul && <Consul consul={d.consul} />}
-          </div>
-        )}
+        <div>
+          {wide && todos}
+          {!o.error && (
+            <>
+              {!!d?.nodes.total && <Section title={t("overview.gateways")} action={<Link to="/gateways" className={moreLink}>{t("overview.allGateways")}</Link>}>
+                  <StateBar label={t("overview.gateways")} parts={nodeStates.map((s) => ({ key: s, label: t(`gateways.states.${s}`), count: states?.[s] ?? 0, tone: tones[s] }))} />
+              </Section>}
+              <Section title={t("overview.resourcesByKind")}>
+                <div className="flex items-center gap-4">
+                  <Picture />
+                  <p className="text-xs text-pretty text-muted-foreground">{t("overview.noTraffic")}</p>
+                </div>
+                <Facts align="end" items={resources.map((k) => [<Link to={`/${k}`} className="text-link">{t(`nav.pages.${k}`)}</Link>, <span className="font-medium tabular-nums">{d ? d.resources[k] : "—"}</span>])} />
+              </Section>
+              {d?.consul && <Consul consul={d.consul} />}
+            </>
+          )}
+        </div>
       </div>
     </>
   );
@@ -112,7 +131,7 @@ export function Overview() {
 
 // Consul is how far the mirror got; what went wrong with it is among what
 // needs doing.
-function Consul({ consul: c }: { consul: NonNullable<Standing["consul"]> }) {
+function Consul({ consul: c }: { consul: NonNullable<Figures["consul"]> }) {
   const { t } = useTranslation();
   return (
     <Section title={t("overview.consul")} description={t("overview.consulNote")}>
