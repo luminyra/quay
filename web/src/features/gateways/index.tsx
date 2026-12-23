@@ -38,6 +38,7 @@ export function Gateways() {
     col.accessor((n) => nodeStates.indexOf(n.state), {
       id: "state",
       header: ({ column }) => <DataTableColumnHeader column={column} title={t("gateways.state")} />,
+      meta: { aside: true },
       cell: ({ row: { original: n } }) => <StateBadge state={n.state} />,
     }),
     col.accessor("revision", {

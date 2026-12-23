@@ -8,7 +8,6 @@ import { cn } from "cn";
 import { StateBadge } from "@/components/badges";
 import { ErrorAlert } from "@/components/error-alert";
 import { Facts } from "@/components/facts";
-import { PageHeader } from "@/components/page-header";
 import { Section } from "@/components/section";
 import { When } from "@/components/when";
 import { Badge } from "@/components/ui/badge";
@@ -41,35 +40,39 @@ export function Overview() {
   const failing = nodes?.states.failing ?? 0;
   return (
     <>
-      <PageHeader
-        title={t("nav.pages.overview")}
-        description={t("overview.hello", { name: me.name.replace(/^key:/, "") })}
-        actions={
-          changes > 0 && (
-            <Button nativeButton={false} render={<Link to="/draft" />}>
-              <FileDiff data-icon="inline-start" />
-              {t("overview.review")}
-            </Button>
-          )
-        }
-      />
-      <ErrorAlert error={o.error} className="mb-4" />
-      <ul className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {o.isPending && Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-28 rounded-2xl" />)}
-        {data && (
-          <>
-            <Pass to={active ? `/revisions/${active.number}` : "/revisions"} stub={active ? `#${active.number}` : "—"} ink="blue" title={t("overview.active")} note={active ? active.message : t("overview.nothingPublished")} sub={active && <When value={active.created_at} ago />} />
-            <Pass to="/draft" stub={changes} ink={changes > 0 ? "amber" : "slate"} title={t("overview.unpublished")} note={changes === 0 ? t("overview.draftClean") : t("overview.draftWaiting")} />
-            <Pass
+      <title>{`${t("nav.pages.overview")} · quay`}</title>
+      <section className="ticket mb-6 grid overflow-hidden rounded-3xl bg-ticket [--art:17rem] [--notch:12px] [--stub:calc(100%-var(--art))] max-lg:mask-none lg:grid-cols-[1fr_var(--art)] xl:[--art:24rem]">
+        <div className="flex min-w-0 flex-col p-5 sm:p-8 xl:p-10">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h1 className="text-title">{t("nav.pages.overview")}</h1>
+              <p className="mt-1 max-w-xl text-pretty text-muted-foreground">{t("overview.hello", { name: me.name.replace(/^key:/, "") })}</p>
+            </div>
+            {changes > 0 && (
+              <Button nativeButton={false} render={<Link to="/draft" />}>
+                <FileDiff data-icon="inline-start" />
+                {t("overview.review")}
+              </Button>
+            )}
+          </div>
+          <ul className="mt-8 grid flex-1 content-end gap-x-8 sm:grid-cols-3">
+            <Stand to={active ? `/revisions/${active.number}` : "/revisions"} value={active ? `#${active.number}` : "—"} loading={o.isPending} title={t("overview.active")} note={active ? active.message : t("overview.nothingPublished")} sub={active && <When value={active.created_at} ago />} />
+            <Stand to="/draft" value={changes} tone={changes > 0 ? "text-warning" : undefined} loading={o.isPending} title={t("overview.unpublished")} note={changes === 0 ? t("overview.draftClean") : t("overview.draftWaiting")} />
+            <Stand
               to="/gateways"
-              stub={nodes?.total ? `${nodes.states.current}/${nodes.total}` : "—"}
-              ink={!nodes?.total ? "slate" : failing > 0 ? "red" : behind > 0 ? "amber" : "green"}
+              value={nodes?.total ? `${nodes.states.current}/${nodes.total}` : "—"}
+              tone={!nodes?.total ? undefined : failing > 0 ? "text-destructive" : behind > 0 ? "text-warning" : "text-success"}
+              loading={o.isPending}
               title={t("overview.onActive")}
               note={!nodes?.total ? t("overview.noGateways") : behind === 0 ? t("overview.allCurrent", { count: nodes.total }) : t("overview.notCurrent", { count: behind, total: nodes.total })}
             />
-          </>
-        )}
-      </ul>
+          </ul>
+        </div>
+        <div className="drawing hidden items-center border-l-2 border-dashed border-background lg:grid">
+          <img src={`${import.meta.env.BASE_URL}cover.webp`} alt="" width={640} height={480} className="w-full" />
+        </div>
+      </section>
+      <ErrorAlert error={o.error} className="mb-4" />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <Section
           className="lg:col-span-7 lg:self-start"
@@ -142,21 +145,25 @@ export function Overview() {
   );
 }
 
-// What a stub's color says, each dark enough for white on it.
-const inks = { blue: "bg-[#2558e8]", green: "bg-[#0e7a72]", amber: "bg-[#c2470f]", red: "bg-[#c0262d]", slate: "bg-[#5a6785]" } as const;
-
-// Pass is one thing to know at a glance: its figure on the stub, what it
-// means beside it, and the page that has more.
-function Pass({ to, stub, ink, title, note, sub }: { to: string; stub: ReactNode; ink: keyof typeof inks; title: string; note: string; sub?: ReactNode }) {
+// Stand is one thing to know at a glance: its figure, what it means, and
+// the page that has more behind it.
+function Stand({ to, value, tone, loading, title, note, sub }: { to: string; value: ReactNode; tone?: string; loading: boolean; title: string; note: string; sub?: ReactNode }) {
   return (
-    <li className="min-w-0">
-      <Link to={to as "/"} className="pass [--notch:7px] [--stub:5rem] group grid h-full min-h-28 grid-cols-[var(--stub)_1fr] overflow-hidden rounded-2xl bg-muted ring-ring outline-none ring-inset focus-visible:ring-2">
-        <span className={cn("grid place-items-center border-r-2 border-dashed border-card text-xl font-semibold text-white tabular-nums", inks[ink])}>{stub}</span>
-        <span className="flex min-w-0 flex-col justify-center gap-1 px-5 py-4">
-          <span className="truncate text-section transition-colors group-hover:text-brand-ink">{title}</span>
-          <span className="line-clamp-2 text-sm text-muted-foreground">{note}</span>
-          {sub && <span className="text-sm text-muted-foreground">{sub}</span>}
+    <li className="min-w-0 border-t border-ticket-line pt-3 pb-4">
+      <Link to={to as "/"} className="group flex flex-col gap-0.5 rounded-md outline-ring focus-visible:outline-2 focus-visible:outline-offset-4">
+        <span className="flex items-center gap-1 text-sm text-muted-foreground transition-colors group-hover:text-foreground">
+          <span className="truncate">{title}</span>
+          <ArrowRight className="size-3.5 shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
         </span>
+        {loading ? (
+          <Skeleton className="mt-1 h-9 w-20 bg-ticket-line/60" />
+        ) : (
+          <>
+            <span className={cn("mt-1 truncate text-[1.75rem] leading-9 font-bold font-stretch-semi-condensed tabular-nums", tone)}>{value}</span>
+            <span className="line-clamp-2 text-sm text-pretty text-muted-foreground">{note}</span>
+            {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
+          </>
+        )}
       </Link>
     </li>
   );

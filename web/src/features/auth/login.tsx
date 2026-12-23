@@ -7,9 +7,9 @@ import { z } from "zod";
 
 import { ErrorAlert } from "@/components/error-alert";
 import { FormField } from "@/components/form-field";
-import { PassPage } from "@/components/pass-page";
+import { passButton, passError, passForm, passHint, passInput, passOther, PassPage } from "@/components/pass-page";
 import { Button } from "@/components/ui/button";
-import { Field, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/field";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
@@ -27,27 +27,26 @@ export function Login({ ward, wardLoading, error, pending, onKey, onWard }: { wa
   return (
     <PassPage title={t("login.title")}>
       <div>
-        <h1 className="text-title">{t("login.title")}</h1>
-        <p className="mt-1.5 text-sm text-muted-foreground">{ward ? t("login.wardHint") : t("login.keyHint")}</p>
+        <h1 className="text-title md:text-[2.75rem] md:leading-tight">{t("login.title")}</h1>
+        <p className={`mt-2 ${passHint}`}>{ward ? t("login.wardHint") : t("login.keyHint")}</p>
       </div>
-      <div className="flex w-full flex-col gap-5">
+      <div className={`flex flex-col gap-5 ${passForm}`}>
         {wardLoading ? (
-          <Skeleton className="h-9 w-full" />
+          <Skeleton className="h-13 w-full rounded-xl bg-white/20" />
         ) : (
           ward && (
-            <Button size="lg" disabled={pending} onClick={onWard}>
+            <Button className={passButton} disabled={pending} onClick={onWard}>
               {pending && !keyOpen ? <Spinner data-icon="inline-start" /> : <LogIn data-icon="inline-start" />}
               {t("login.withWard")}
             </Button>
           )
         )}
-        {!showKey && <ErrorAlert error={error} />}
-        {ward && <FieldSeparator className="**:data-[slot=field-separator-content]:bg-card">{t("login.or")}</FieldSeparator>}
+        {!showKey && <ErrorAlert error={error} className={passError} />}
         {showKey ? (
           <form noValidate onSubmit={form.handleSubmit(onKey)}>
             <FieldGroup className="gap-5">
               <FormField control={form.control} name="token" label={t("login.key")} description={t("login.keyNote")}>
-                {(field) => <Input {...field} type="password" autoComplete="current-password" autoFocus={!ward || keyOpen} placeholder="qcp_…" />}
+                {(field) => <Input {...field} className={passInput} type="password" autoComplete="current-password" autoFocus={!ward || keyOpen} placeholder="qcp_…" />}
               </FormField>
               <FormField control={form.control} name="remember">
                 {({ value, onChange, id }) => (
@@ -57,15 +56,15 @@ export function Login({ ward, wardLoading, error, pending, onKey, onWard }: { wa
                   </Field>
                 )}
               </FormField>
-              <ErrorAlert error={error} />
-              <Button type="submit" variant={ward ? "outline" : "default"} disabled={pending}>
+              <ErrorAlert error={error} className={passError} />
+              <Button type="submit" variant={ward ? "outline" : "default"} className={ward ? passOther : passButton} disabled={pending}>
                 {pending ? <Spinner data-icon="inline-start" /> : <KeyRound data-icon="inline-start" />}
                 {t("login.withKey")}
               </Button>
             </FieldGroup>
           </form>
         ) : (
-          <Button variant="outline" onClick={() => setKeyOpen(true)}>
+          <Button variant="outline" className={passOther} onClick={() => setKeyOpen(true)}>
             <KeyRound data-icon="inline-start" />
             {t("login.useKey")}
           </Button>

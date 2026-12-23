@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Download, FileUp, Rocket, Undo2, Upload } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -17,7 +17,6 @@ import { FormField } from "@/components/form-field";
 import { PageHeader } from "@/components/page-header";
 import { Problems } from "@/components/problems";
 import { Section } from "@/components/section";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -82,10 +81,8 @@ export function DraftPage() {
               {changes > 0 && (
                   <ul className="divide-y border-t">
                     {d.changes.map((c) => (
-                      <li key={`${c.kind}/${c.name}`} className="flex items-center gap-3 px-6 py-3">
-                        <Badge variant="outline" className="w-20 justify-start">
-                          {t(`kinds.${c.kind}`)}
-                        </Badge>
+                      <li key={`${c.kind}/${c.name}`} className="flex items-center gap-3 px-4 py-3 sm:px-6">
+                        <span className="w-20 shrink-0 text-sm text-muted-foreground">{t(`kinds.${c.kind}`)}</span>
                         {c.change === "removed" ? (
                           <span className="min-w-0 flex-1 truncate font-mono text-[13px] text-muted-foreground line-through">{c.name}</span>
                         ) : (
@@ -162,6 +159,7 @@ function ImportDialog() {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
+  const file = useRef<HTMLInputElement>(null);
   const run = useMutation({
     meta: { inline: true },
     mutationFn: () => api.postText<Draft>("/v1/draft/import", text, "application/toml"),
@@ -196,20 +194,22 @@ function ImportDialog() {
           <DialogDescription>{t("draft.importNote")}</DialogDescription>
         </DialogHeader>
         <div className="-mx-6 flex flex-col gap-3 overflow-y-auto px-6 py-1">
-          <Button variant="outline" size="sm" className="w-fit" nativeButton={false} render={<label />}>
+          <Button variant="outline" size="sm" className="w-fit" onClick={() => file.current?.click()}>
             <FileUp data-icon="inline-start" />
             {t("draft.chooseFile")}
-            <input
-              type="file"
-              accept=".toml,application/toml,text/plain"
-              className="sr-only"
-              onChange={async (e) => {
-                const f = e.target.files?.[0];
-                if (f) setText(await f.text());
-                e.target.value = "";
-              }}
-            />
           </Button>
+          <input
+            ref={file}
+            type="file"
+            accept=".toml,application/toml,text/plain"
+            className="hidden"
+            aria-label={t("draft.chooseFile")}
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              if (f) setText(await f.text());
+              e.target.value = "";
+            }}
+          />
           <Textarea aria-label={t("draft.importTitle")} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} placeholder={'[[clusters]]\nname = "orders"\n…'} className="min-h-72 font-mono text-[13px] leading-5" />
           {problems.length > 0 ? <Problems problems={problems} /> : <ErrorAlert error={run.error} />}
         </div>

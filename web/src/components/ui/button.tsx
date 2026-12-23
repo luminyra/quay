@@ -21,7 +21,7 @@ const buttonVariants = cva(
         // quietDanger is a row's delete: muted until pointed at, then red.
         quietDanger: "text-muted-foreground hover:bg-destructive/10 hover:text-destructive",
         // danger confirms a destructive action, in its dialog only.
-        danger: "bg-destructive text-white shadow-soft hover:bg-destructive/90 focus-visible:ring-destructive/30",
+        danger: "bg-destructive text-[light-dark(#ffffff,#2b0d0a)] shadow-soft hover:bg-destructive/90 focus-visible:ring-destructive/30",
         link: "text-link underline-offset-4 hover:underline",
       },
       size: {

@@ -35,7 +35,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@luminyra/theme": "github:luminyra/theme#b73918af85a09f4ac65e9e965e1c9f89074e1ff9",
+    "@luminyra/theme": "github:luminyra/theme#7c3462d4f60b7bc217f2aaa51d482c5f336f24ed",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "24.19.5",
     "@types/react": "19.3.3",

@@ -13,6 +13,7 @@ import { CodeBlock, DiffView } from "@/components/diff-view";
 import { ErrorAlert } from "@/components/error-alert";
 import { FormDialog } from "@/components/form-dialog";
 import { FormField } from "@/components/form-field";
+import { IdTicket, IdTicketSkeleton } from "@/components/id-ticket";
 import { PageHeader } from "@/components/page-header";
 import { Section } from "@/components/section";
 import { When } from "@/components/when";
@@ -49,28 +50,14 @@ export function RevisionDetail() {
   const isActive = overview.data?.active?.number === n;
   return (
     <>
-      <PageHeader
-        title={t("revisions.title", { number: n })}
-        description={
-          r && (
-            <span className="flex flex-col gap-1">
-              <span className="text-foreground">{r.message}</span>
-              <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                {isActive && <Badge variant="success">{t("revisions.active")}</Badge>}
-                <span>{t("overview.by", { author: r.author })}</span>
-                <When value={r.created_at} />
-                <code className="font-mono">{shortSHA(r.sha256)}</code>
-                {r.restored_from ? (
-                  <Link to="/revisions/$number" params={{ number: String(r.restored_from) }} className="text-link">
-                    {t("revisions.restoredFrom", { number: r.restored_from })}
-                  </Link>
-                ) : null}
-              </span>
-            </span>
-          )
-        }
-        actions={
-          r && (
+      {r ? (
+        <IdTicket
+          name={t("revisions.title", { number: n })}
+          mark={<span className="text-3xl font-bold font-stretch-semi-condensed tabular-nums">#{n}</span>}
+          label={t("revisions.title", { number: n })}
+          status={isActive && <Badge variant="success">{t("revisions.active")}</Badge>}
+          description={<span className="text-foreground">{r.message}</span>}
+          actions={
             <>
               <Button variant="outline" onClick={() => download(r.document ?? "", `quay-revision-${n}.toml`)}>
                 <Download data-icon="inline-start" />
@@ -78,9 +65,25 @@ export function RevisionDetail() {
               </Button>
               {can("publisher") && !isActive && overview.data && <RollbackDialog number={n} />}
             </>
-          )
-        }
-      />
+          }
+          facts={[
+            [t("revisions.author"), r.author],
+            [t("common.time"), <When key="time" value={r.created_at} />],
+            ["SHA-256", <code key="sha" className="font-mono text-[13px]">{shortSHA(r.sha256)}</code>],
+          ]}
+          note={
+            r.restored_from ? (
+              <Link to="/revisions/$number" params={{ number: String(r.restored_from) }} className="text-link">
+                {t("revisions.restoredFrom", { number: r.restored_from })}
+              </Link>
+            ) : undefined
+          }
+        />
+      ) : rev.isPending ? (
+        <IdTicketSkeleton />
+      ) : (
+        <PageHeader title={t("revisions.title", { number: n })} />
+      )}
       <ErrorAlert error={rev.error ?? diff.error} className="mb-4" />
       <Tabs value={tab} onValueChange={(v) => setTab(v as "changes" | "document")} className="mb-6">
         <TabsList>
@@ -100,10 +103,8 @@ export function RevisionDetail() {
                 ) : (
                     <ul className="divide-y border-t">
                       {diff.data.changes.map((c) => (
-                        <li key={`${c.kind}/${c.name}`} className="flex items-center gap-3 px-6 py-3">
-                          <Badge variant="outline" className="w-20 justify-start">
-                            {t(`kinds.${c.kind}`)}
-                          </Badge>
+                        <li key={`${c.kind}/${c.name}`} className="flex items-center gap-3 px-4 py-3 sm:px-6">
+                          <span className="w-20 shrink-0 text-sm text-muted-foreground">{t(`kinds.${c.kind}`)}</span>
                           <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{c.name}</span>
                           <ChangeBadge change={c.change} />
                         </li>

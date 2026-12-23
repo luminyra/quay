@@ -5,7 +5,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ErrorAlert } from "@/components/error-alert";
-import { PassPage } from "@/components/pass-page";
+import { passButton, passHint, PassPage } from "@/components/pass-page";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { allows, type Credential, forgetCredential, replaceCredential, saveCredential, savedCredential, type Session, SessionContext, signedOut } from "@/context/session";
@@ -168,11 +168,11 @@ function NoRole({ message, onSignOut }: { message: string; onSignOut: () => void
   return (
     <PassPage title={t("noRole.title")}>
       <div>
-        <h1 className="text-title">{t("noRole.title")}</h1>
-        <p className="mt-2 text-sm text-muted-foreground">{t("noRole.description")}</p>
-        <p className="mt-2 text-xs text-muted-foreground">{message}</p>
+        <h1 className="text-title md:text-[2.75rem] md:leading-tight">{t("noRole.title")}</h1>
+        <p className={`mt-3 ${passHint}`}>{t("noRole.description")}</p>
+        <p className={`mt-3 text-sm ${passHint}`}>{message}</p>
       </div>
-      <Button size="lg" onClick={onSignOut}>
+      <Button className={passButton} onClick={onSignOut}>
         <LogOut data-icon="inline-start" />
         {t("noRole.signOut")}
       </Button>
@@ -185,22 +185,22 @@ function NoRole({ message, onSignOut }: { message: string; onSignOut: () => void
 function Booting() {
   const { t } = useTranslation();
   return (
-    <div className="min-h-svh bg-sidebar md:grid md:grid-cols-[16rem_1fr]" role="status" aria-label={t("common.loading")}>
+    <div className="grid min-h-svh bg-sidebar max-md:grid-rows-[4rem_1fr] md:grid-cols-[18rem_1fr]" role="status" aria-label={t("common.loading")}>
       <div className="hidden flex-col gap-4 px-7 py-5 md:flex">
-        <Skeleton className="mb-4 h-7 w-24" />
-        {Array.from({ length: 7 }, (_, i) => (
-          <Skeleton key={i} className="h-5 w-36" />
+        <Skeleton className="mb-4 h-7 w-24 bg-on-field/15" />
+        {Array.from({ length: 8 }, (_, i) => (
+          <Skeleton key={i} className="h-5 w-36 bg-on-field/15" />
         ))}
       </div>
-      <div className="mt-16 bg-background md:rounded-tl-3xl">
-        <div className="mx-auto w-full max-w-6xl p-4 sm:p-6 lg:px-10 lg:pt-8">
-          <Skeleton className="h-8 w-48" />
-          <Skeleton className="mt-2 h-4 w-80 max-w-full" />
-          <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {Array.from({ length: 3 }, (_, i) => (
-              <Skeleton key={i} className="h-28 rounded-2xl" />
-            ))}
-          </div>
+      <div className="bg-background max-md:row-start-2 md:torn">
+        <div className="mx-auto w-full max-w-[82rem] p-4 sm:p-6 lg:px-12 lg:pt-20">
+        <Skeleton className="h-64 rounded-3xl bg-ticket" />
+        <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {Array.from({ length: 4 }, (_, i) => (
+            <Skeleton key={i} className="h-24" />
+          ))}
+        </div>
+        <Skeleton className="mt-4 h-56" />
         </div>
       </div>
     </div>

@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { ChangeBadge } from "@/components/badges";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ErrorAlert } from "@/components/error-alert";
+import { IdTicket, IdTicketSkeleton } from "@/components/id-ticket";
 import { PageHeader } from "@/components/page-header";
 import { Problems } from "@/components/problems";
 import { When } from "@/components/when";
@@ -22,7 +23,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useSession } from "@/context/session";
 import { api, ApiError, enc, type Item, type Kind, type Problem } from "@/lib/api";
-import { kindKey, kindPath, newName } from "@/lib/kinds";
+import { kindIcon, kindKey, kindPath, newName } from "@/lib/kinds";
 import { draftQuery, resourcesQuery } from "@/lib/queries";
 import { applyPatch, type Obj } from "@/lib/spec";
 import { specToTOML, tomlToSpec } from "@/lib/toml";
@@ -31,6 +32,7 @@ import { clusterForm } from "./cluster-form";
 import { fieldOf, type FormDef } from "./form-def";
 import { providerForm } from "./provider-form";
 import { routeForm } from "./route-form";
+import { summary } from "./summary";
 
 type Tab = "form" | "toml";
 
@@ -144,48 +146,66 @@ function ResourceEditor<V extends FieldValues>({ kind, def }: { kind: Kind; def:
   const key = kindKey[kind];
   const notFound = item.error instanceof ApiError && item.error.status === 404;
 
+  const actions = editable &&
+  !notFound && (
+    <>
+      {!creating && item.data && (
+        <ConfirmDialog
+          trigger={
+            <Button variant="outline" className="text-destructive">
+              <Trash2 data-icon="inline-start" />
+              {t("common.delete")}
+            </Button>
+          }
+          description={t("resources.deleteConfirm", { name })}
+          onConfirm={() => api.del(path, { version: item.data!.version })}
+          onDone={() => void navigate({ to: kindPath[kind] })}
+        />
+      )}
+      <Button onClick={submit} disabled={save.isPending || (!creating && !item.data)}>
+        {save.isPending ? <Spinner data-icon="inline-start" /> : <Save data-icon="inline-start" />}
+        {t("resources.saveDraft")}
+      </Button>
+    </>
+  );
+
   return (
     <>
-      <PageHeader
-        title={creating ? t(`${key}.new`) : name}
-        description={
-          creating ? (
-            t(`${key}.newNote`)
-          ) : item.data ? (
-            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <ChangeBadge change={listed?.change} />
-              <span>{t("resources.version", { version: item.data.version })}</span>
-              <span>
-                {t("resources.updatedBy", { who: item.data.updated_by })} <When value={item.data.updated_at} ago />
-              </span>
-            </span>
-          ) : undefined
-        }
-        actions={
-          editable &&
-          !notFound && (
-            <>
-              {!creating && item.data && (
-                <ConfirmDialog
-                  trigger={
-                    <Button variant="outline" className="text-destructive">
-                      <Trash2 data-icon="inline-start" />
-                      {t("common.delete")}
-                    </Button>
-                  }
-                  description={t("resources.deleteConfirm", { name })}
-                  onConfirm={() => api.del(path, { version: item.data!.version })}
-                  onDone={() => void navigate({ to: kindPath[kind] })}
-                />
-              )}
-              <Button onClick={submit} disabled={save.isPending || (!creating && !item.data)}>
-                {save.isPending ? <Spinner data-icon="inline-start" /> : <Save data-icon="inline-start" />}
-                {t("resources.saveDraft")}
-              </Button>
-            </>
-          )
-        }
-      />
+      {creating || notFound ? (
+        <PageHeader title={creating ? t(`${key}.new`) : name} description={creating ? t(`${key}.newNote`) : undefined} actions={notFound ? undefined : actions} />
+      ) : item.isPending ? (
+        <IdTicketSkeleton />
+      ) : (
+        <IdTicket
+          name={name}
+          icon={kindIcon[kind]}
+          label={t(`kinds.${kind}`)}
+          status={listed?.change && <ChangeBadge change={listed.change} />}
+          description={
+            item.data && (
+              <>
+                <span>{t(`kinds.${kind}`)}</span>
+                <span>{t("resources.version", { version: item.data.version })}</span>
+              </>
+            )
+          }
+          actions={actions}
+          facts={
+            item.data
+              ? [
+                  [t(`${key}.summary`), <span key="summary" className="font-mono text-[13px] [overflow-wrap:anywhere]">{summary(item.data)}</span>],
+                  [
+                    t("resources.updated"),
+                    <span key="updated" className="flex flex-col">
+                      <When value={item.data.updated_at} ago />
+                      <span className="text-xs font-normal text-muted-foreground">{t("resources.updatedBy", { who: item.data.updated_by })}</span>
+                    </span>,
+                  ],
+                ]
+              : []
+          }
+        />
+      )}
       {notFound ? (
         <Alert className="max-w-2xl">
           <AlertTitle>{t("resources.notFound")}</AlertTitle>

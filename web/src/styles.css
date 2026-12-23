@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@luminyra/theme";
+@import "@luminyra/theme/ticket.css";
 @import "@fontsource-variable/ibm-plex-sans/wdth.css";
 
 @source "./";
@@ -11,110 +12,61 @@
    for Chinese. Monospace is kept for configuration: TOML, diffs, names and digests. */
 @theme {
   --font-sans: "IBM Plex Sans Variable", "Noto Sans SC Variable", "Noto Sans SC", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
-
-  /* A scale of about 1.25: figures, page titles, section titles, body
-     and small print. */
-  --text-figure: 2.5rem;
-  --text-figure--line-height: 1;
-  --text-figure--letter-spacing: -0.02em;
-  --text-figure--font-weight: 500;
-  --text-title: 1.75rem;
-  --text-title--line-height: 2.125rem;
-  --text-title--letter-spacing: -0.015em;
-  --text-title--font-weight: 600;
-  --text-section: 1rem;
-  --text-section--line-height: 1.5rem;
-  --text-section--letter-spacing: -0.005em;
-  --text-section--font-weight: 600;
 }
 
-/* The console is one blue thing with ward's login page: chrome in a pale
-   blue tint, on it one white sheet that holds the page, and a clear blue
-   for what is to be pressed or is selected. The river stays for what is
-   healthy and the maple leaf for what is broken. Each color is a
-   light-dark() pair, declared on every scope the theme declares its own
-   on.
-
-     light                dark
-     chrome  #eaf0fd      chrome  #0c142a
-     sheet   #ffffff      sheet   #131d36
-     ink     #16213d      ink     #e8edf9
-     slate   #5a6785      slate   #9aa8c7
-     blue    #2558e8      blue    #3a6cf4
-     as text #1f4fd6      as text #9dbcff
-
-   White on the blue is above 4.5:1, and so are slate and the blue as text
-   on sheet, chrome and wash.
-   shadcn's accent and muted are surfaces; Luminyra's names for those
-   mean its accent and its secondary text, so the console uses shadcn's. */
+/* The console has the ticket look of ward's: the field holds the way around, a
+   white sheet torn along a perforation holds the page, and what quay is
+   about, a gateway or a revision, is a ticket on the warm paper of its
+   drawing. The brand color is for what is pressed or selected. The colors
+   are the theme's (ticket.css); this names them as shadcn's components do.
+   shadcn's accent and muted are surfaces; Luminyra's names for those mean
+   its accent and its secondary text, so the console uses shadcn's. */
 @layer theme {
   :root,
   .light,
   .dark {
-    --quay-paper: light-dark(#ffffff, #131d36);
-    --quay-chrome: light-dark(#eaf0fd, #0c142a);
-    --quay-field: light-dark(#2558e8, #0e1730);
-    --quay-surface: light-dark(#ffffff, #131d36);
-    --quay-raised: light-dark(#f1f4fb, #1c2847);
-    --quay-ink: light-dark(#16213d, #e8edf9);
-    --quay-slate: light-dark(#5a6785, #9aa8c7);
-    --quay-stone: light-dark(#e0e6f2, #26345a);
-    --quay-stone-strong: light-dark(#c8d1e4, #3a4a75);
-    --quay-blue: light-dark(#2558e8, #3a6cf4);
-    --quay-blue-hover: light-dark(#1b46c4, #2b5ce6);
-    --quay-blue-wash: light-dark(#e6eeff, #1b2c58);
-    --quay-blue-ink: light-dark(#1f4fd6, #9dbcff);
-    --quay-glow: light-dark(#5a87f7, #6b96ff);
-    --quay-river: light-dark(#0e6f68, #4dbfb0);
-    --quay-river-wash: light-dark(#e1efec, #183a3a);
-    --quay-maple: light-dark(#d92d20, #f97066);
-    --quay-ochre: light-dark(#b54708, #fdb022);
-
     --radius: 0.75rem;
-    --background: var(--quay-paper);
-    --foreground: var(--quay-ink);
-    --card: var(--quay-surface);
-    --card-foreground: var(--quay-ink);
-    --popover: light-dark(#ffffff, #1a2543);
-    --popover-foreground: var(--quay-ink);
-    --primary: var(--quay-blue);
-    --primary-hover: var(--quay-blue-hover);
-    --primary-foreground: #ffffff;
-    --brand-wash: var(--quay-blue-wash);
-    --brand-ink: var(--quay-blue-ink);
-    --secondary: var(--quay-raised);
-    --secondary-foreground: var(--quay-ink);
-    --muted: var(--quay-raised);
-    --muted-foreground: var(--quay-slate);
-    --accent: var(--quay-raised);
-    --accent-foreground: var(--quay-ink);
-    --destructive: var(--quay-maple);
-    --success: var(--quay-river);
-    --warning: var(--quay-ochre);
-    --link: var(--quay-ink);
-    --border: var(--quay-stone);
-    --input: var(--quay-stone-strong);
-    --ring: var(--quay-glow);
-    --sidebar: var(--quay-chrome);
-    --sidebar-foreground: var(--quay-ink);
-    --sidebar-primary: var(--quay-blue);
-    --sidebar-primary-foreground: #ffffff;
-    --sidebar-accent: var(--quay-raised);
-    --sidebar-accent-foreground: var(--quay-ink);
+    --background: var(--lm-sheet);
+    --foreground: var(--lm-sheet-ink);
+    --card: var(--lm-sheet-raised);
+    --card-foreground: var(--lm-sheet-ink);
+    --popover: var(--lm-sheet-float);
+    --popover-foreground: var(--lm-sheet-ink);
+    --primary: var(--lm-brand);
+    --primary-hover: var(--lm-brand-hover);
+    --primary-foreground: var(--lm-on-brand);
+    --secondary: var(--lm-sheet-sunk);
+    --secondary-foreground: var(--lm-sheet-ink);
+    --muted: var(--lm-sheet-sunk);
+    --muted-foreground: var(--lm-sheet-muted);
+    --accent: var(--lm-sheet-sunk);
+    --accent-foreground: var(--lm-sheet-ink);
+    --destructive: var(--lm-bad);
+    --success: var(--lm-ok);
+    --warning: var(--lm-warn);
+    /* What waits to be published, and the diff view: lines added wash
+       green, lines removed red, and the hunk headers blue. */
+    --waiting-wash: light-dark(#fff6e5, #33291a);
+    --diff-add: light-dark(#e1efec, #183a3a);
+    --diff-add-ink: var(--lm-ok);
+    --diff-del: light-dark(#fdeceb, #3a2024);
+    --diff-del-ink: var(--lm-bad);
+    --diff-hunk: var(--lm-brand-wash);
+    --link: var(--lm-sheet-ink);
+    --border: var(--lm-sheet-line);
+    --input: var(--lm-sheet-line-strong);
+    --ring: var(--lm-brand-ring);
+    --sidebar: var(--lm-field);
+    --sidebar-foreground: var(--lm-on-field);
+    --sidebar-muted: var(--lm-on-field-muted);
+    --sidebar-ring: var(--lm-field-ring);
+    --sidebar-primary: var(--lm-brand);
+    --sidebar-primary-foreground: var(--lm-on-brand);
+    --sidebar-accent: var(--lm-sheet-sunk);
+    --sidebar-accent-foreground: var(--lm-sheet-ink);
     --sidebar-border: transparent;
-    --sidebar-ring: var(--quay-glow);
     --quay-shade: light-dark(rgb(16 32 80 / 0.06), rgb(0 0 0 / 0.3));
     --quay-lift: light-dark(rgb(16 24 40 / 0.1), rgb(0 0 0 / 0.45));
-
-    /* What waits to be published, and the diff view: lines added wash
-       in the river's green, lines removed in the maple's red, and hunk
-       headers in the theme color. */
-    --waiting-wash: light-dark(#fff6e5, #33291a);
-    --diff-add: var(--quay-river-wash);
-    --diff-add-ink: var(--quay-river);
-    --diff-del: light-dark(#fdeceb, #3a2024);
-    --diff-del-ink: var(--quay-maple);
-    --diff-hunk: var(--brand-wash);
   }
 }
 
@@ -128,18 +80,15 @@
    bg-(--accent-fill): a rule here would lose to the buttons' reset. */
 @layer theme {
   :root[data-accent] {
-    --primary: var(--accent-fill);
-    --primary-hover: var(--accent-hover);
-    --primary-foreground: var(--accent-on);
-    --brand-wash: var(--accent-wash);
-    --brand-ink: var(--accent-ink);
-    --ring: var(--accent-ring);
-    --sidebar-primary: var(--accent-fill);
-    --sidebar-primary-foreground: var(--accent-on);
-    --sidebar-ring: var(--accent-ring);
+    --lm-brand: var(--accent-fill);
+    --lm-brand-hover: var(--accent-hover);
+    --lm-on-brand: var(--accent-on);
+    --lm-brand-wash: var(--accent-wash);
+    --lm-brand-ink: var(--accent-ink);
+    --lm-brand-ring: var(--accent-ring);
   }
   [data-swatch="blue"] {
-    --accent-fill: var(--quay-blue);
+    --accent-fill: light-dark(#2558e8, #3a6cf4);
     --accent-on: #ffffff;
   }
   /* Yellow is too light to be text: a deep amber stands in for it. */
@@ -218,7 +167,7 @@
 }
 
 @theme inline {
-  --color-field: var(--quay-field);
+  --color-sidebar-muted: var(--sidebar-muted);
   /* TailAdmin's shadow-theme-xs, under buttons and inputs. */
   --shadow-soft: 0 1px 2px 0 var(--quay-shade);
   --color-background: var(--background);
@@ -230,8 +179,6 @@
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary-hover: var(--primary-hover);
-  --color-brand-wash: var(--brand-wash);
-  --color-brand-ink: var(--brand-ink);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -241,13 +188,13 @@
   --color-destructive: var(--destructive);
   --color-success: var(--success);
   --color-warning: var(--warning);
-  --color-link: var(--link);
   --color-waiting-wash: var(--waiting-wash);
   --color-diff-add: var(--diff-add);
   --color-diff-add-ink: var(--diff-add-ink);
   --color-diff-del: var(--diff-del);
   --color-diff-del-ink: var(--diff-del-ink);
   --color-diff-hunk: var(--diff-hunk);
+  --color-link: var(--link);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -348,7 +295,7 @@
   }
 }
 
-@keyframes quay-shimmer {
+@keyframes quay-sweep {
   from {
     background-position: 150% 0;
   }
@@ -360,7 +307,7 @@
 /* The blocks of a page, and the cards of a grid, rise in turn. */
 .page-enter > *,
 .stagger > * {
-  animation: quay-rise 0.5s var(--ease-out-quint) both;
+  animation: quay-rise 0.5s var(--ease-out-quint) backwards;
 }
 .page-enter > :nth-child(2) { animation-delay: 40ms; }
 .page-enter > :nth-child(3) { animation-delay: 80ms; }
@@ -389,20 +336,12 @@
     0 4px 8px -4px var(--quay-lift);
 }
 
-/* A pass: ward's login page is one, and so are the figures on the overview
-   and the sign-in page. The notches, of radius --notch, show what
-   is behind where the perforation, --stub from the left, meets the edges. */
-.pass {
-  mask:
-    radial-gradient(circle var(--notch) at var(--stub) 0, #0000 96%, #000) 0 0 / 100% 51% no-repeat,
-    radial-gradient(circle var(--notch) at var(--stub) 100%, #0000 96%, #000) 0 100% / 100% 51% no-repeat;
-}
-
-/* A placeholder: a band of light that sweeps across it. */
-.shimmer {
-  background-image: linear-gradient(100deg, var(--muted) 30%, color-mix(in oklch, var(--muted), var(--card) 70%) 50%, var(--muted) 70%);
+/* A placeholder: a band of light that sweeps across it. It is not called
+   shimmer, which is a utility of shadcn's that clips to text. */
+.sweep {
+  background-image: linear-gradient(100deg, transparent 30%, color-mix(in oklch, var(--card), transparent 45%) 50%, transparent 70%);
   background-size: 200% 100%;
-  animation: quay-shimmer 1.4s linear infinite;
+  animation: quay-sweep 1.4s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

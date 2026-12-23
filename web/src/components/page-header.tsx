@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 // app's mark, stands before the title.
 export function PageHeader({ title, description, actions, icon }: { title: string; description?: ReactNode; actions?: ReactNode; icon?: ReactNode }) {
   return (
-    <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+    <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
       <title>{`${title} · quay`}</title>
       <div className="flex min-w-0 items-center gap-4">
         {icon}

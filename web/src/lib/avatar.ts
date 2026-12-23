@@ -6,24 +6,16 @@ export function initials(name: string): string {
   return letters.toUpperCase();
 }
 
-// Tints that tell people and apps apart; their letters do too.
-const tints = [
-  "bg-[light-dark(#e9f0ff,#1b2a4d)] text-[light-dark(#1f54de,#8fb4ff)]",
-  "bg-[light-dark(#e1efec,#183a3a)] text-[light-dark(#0e6f68,#4dbfb0)]",
-  "bg-[light-dark(#f3effe,#271f45)] text-[light-dark(#6d28d9,#c4b5fd)]",
-  "bg-[light-dark(#fff2e8,#3a2416)] text-[light-dark(#b93f0b,#fdba74)]",
-  "bg-[light-dark(#fdeef6,#3a1830)] text-[light-dark(#be185d,#f9a8d4)]",
-];
+// The tints of ward's drawing, and four more beside them, tell people and
+// apps apart; their letters do too.
+const tints = ["tint-1", "tint-2", "tint-3", "tint-4", "tint-5", "tint-6", "tint-7", "tint-8"];
 
-// The same hues, full, with white letters on them: for where there is room.
-const inks = ["bg-[#2558e8]", "bg-[#0e7a72]", "bg-[#7040d8]", "bg-[#c2470f]", "bg-[#c0266b]"];
-
-function pick(of: string[], key: string): string {
-  const n = [...key].reduce((sum, c) => sum + c.charCodeAt(0), 0);
-  return of[n % of.length];
+// tintOf is the tint of whatever the key names, always the same one. Names
+// are many, so two of them may share one.
+export function tintOf(key: string): string {
+  const n = [...key].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+  return tints[n % tints.length];
 }
 
-// tintOf is the tint of whatever the key names, always the same one, and
-// inkOf the full color of the same hue.
-export const tintOf = (key: string) => pick(tints, key);
-export const inkOf = (key: string) => pick(inks, key);
+// tintAt is the tint of the item in a place, no two alike within eight.
+export const tintAt = (place: number) => tints[((place % tints.length) + tints.length) % tints.length];

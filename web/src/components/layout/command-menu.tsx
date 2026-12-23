@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Command } from "cmdk";
 import { cn } from "cn";
-import { Boxes, Clock, CornerDownLeft, KeyRound, Languages, LogOut, type LucideIcon, Monitor, Moon, Palette, Plus, Route as RouteIcon, Search, Sun } from "lucide-react";
+import { Clock, CornerDownLeft, Languages, LogOut, type LucideIcon, Monitor, Moon, Palette, Plus, Search, Sun } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -15,10 +15,9 @@ import { type Language, languages } from "@/i18n";
 import { accents } from "@/lib/accent";
 import type { Kind } from "@/lib/api";
 import { match } from "@/lib/finder";
-import { kindKey, kindPath, newName } from "@/lib/kinds";
+import { kindIcon, kindKey, kindPath, newName } from "@/lib/kinds";
 import { resourcesQuery } from "@/lib/queries";
 
-const icons: Record<Kind, LucideIcon> = { route: RouteIcon, cluster: Boxes, provider: KeyRound };
 const order: Kind[] = ["route", "cluster", "provider"];
 
 // A Hit is a place the menu can open that is kept as opened recently.
@@ -112,7 +111,7 @@ export default function CommandMenu({ open, onOpenChange }: { open: boolean; onO
                 <Command.Group key={kind} heading={t(`nav.pages.${key}`)}>
                   {items.map((r) => {
                     const path = `${kindPath[kind]}/${encodeURIComponent(r.name)}`;
-                    return <Row key={r.name} value={`${kind} ${r.name}`} keywords={[r.name, t(`kinds.${kind}`)]} icon={icons[kind]} title={r.name} sub={t(`kinds.${kind}`)} onSelect={() => go({ title: r.name, sub: t(`kinds.${kind}`), path })} />;
+                    return <Row key={r.name} value={`${kind} ${r.name}`} keywords={[r.name, t(`kinds.${kind}`)]} icon={kindIcon[kind]} title={r.name} sub={t(`kinds.${kind}`)} onSelect={() => go({ title: r.name, sub: t(`kinds.${kind}`), path })} />;
                   })}
                   {can("editor") && <Row value={`action new ${kind}`} keywords={[t(`${key}.new`), "new", kind]} icon={Plus} title={t(`${key}.new`)} onSelect={() => run(() => navigate({ to: `${kindPath[kind]}/$name`, params: { name: newName } }))} />}
                 </Command.Group>

@@ -20,7 +20,7 @@ export function SchemeToggle() {
     <Button
       variant="ghost"
       size="icon"
-      className="relative overflow-hidden rounded-full text-muted-foreground"
+      className="relative overflow-hidden rounded-full text-muted-foreground max-md:text-sidebar-foreground max-md:hover:bg-white/10 max-md:[&_svg]:text-sidebar-foreground"
       aria-label={dark ? t("nav.light") : t("nav.dark")}
       onClick={(e) => {
         const box = e.currentTarget.getBoundingClientRect();
@@ -68,9 +68,9 @@ export function NavUser() {
   ];
   return (
         <DropdownMenu>
-          <DropdownMenuTrigger className="flex items-center gap-3 rounded-full py-0.5 pr-1 pl-0.5 text-foreground outline-ring hover:opacity-90 focus-visible:outline-2">
+          <DropdownMenuTrigger className="flex items-center gap-3 rounded-full py-0.5 pr-1 pl-0.5 text-foreground outline-ring hover:opacity-90 max-md:text-sidebar-foreground max-md:outline-sidebar-ring focus-visible:outline-2">
             {who}
-            <ChevronDown className="size-4 text-muted-foreground" />
+            <ChevronDown className="size-4 text-muted-foreground max-md:text-sidebar-foreground" />
           </DropdownMenuTrigger>
           <DropdownMenuContent className="min-w-60 rounded-2xl p-3" side="bottom" align="end" sideOffset={14}>
             <DropdownMenuGroup>

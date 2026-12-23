@@ -6,9 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The web console has the ticket look of ward's console, from `ticket.css` of `@luminyra/theme`: the way around it on a blue field, the page on a white sheet torn along the perforation, and tickets for the overview, routes, clusters, auth providers and revisions. The sign-in page is the same ticket, with quay's lighthouse on its stub. Pages, fields and permissions are the same.
+
 ### Fixed
 
-- Line numbers in the web console's diffs and documents are legible, a diff scrolls from the keyboard, and screen readers get a name for every endpoint and key field.
+- The web console's loading placeholders show again.
+- Line numbers in the web console's diffs and documents are legible, a diff scrolls from the keyboard, and screen readers get one main landmark and a name for every endpoint and key field.
 
 ## [0.15.0] - 2026-12-23
 

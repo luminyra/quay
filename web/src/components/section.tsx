@@ -34,6 +34,17 @@ export function Row({ title, description, aside, children }: { title: string; de
   );
 }
 
+// Aside is something short beside a page's main list, without a frame.
+export function Aside({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="min-w-0">
+      <h2 className="text-section">{title}</h2>
+      {description && <p className="mt-0.5 text-sm text-pretty text-muted-foreground">{description}</p>}
+      <div className="mt-2">{children}</div>
+    </section>
+  );
+}
+
 // Section is a block of a page: a card with a title, an optional note and
 // action, and its content.
 export function Section({ title, description, action, children, className, id, flush }: { title: ReactNode; description?: ReactNode; action?: ReactNode; children: ReactNode; className?: string; id?: string; flush?: boolean }) {
@@ -41,14 +52,14 @@ export function Section({ title, description, action, children, className, id, f
     <section id={id} aria-label={typeof title === "string" ? title : undefined} className={cn("flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-card", className)}>
       {/* A title alone sits on its action's middle; with a note it lines up
           with the action's top, the note under it. */}
-      <div className={cn("flex flex-col gap-3 px-6 pt-6 sm:flex-row sm:justify-between", description ? "sm:items-start" : "sm:min-h-14 sm:items-center sm:pt-4")}>
+      <div className={cn("flex flex-col gap-3 px-4 pt-5 sm:flex-row sm:px-6 sm:pt-6 sm:justify-between", description ? "sm:items-start" : "sm:min-h-14 sm:items-center sm:pt-4")}>
         <div className="min-w-0">
           <h2 className="text-section">{title}</h2>
           {description && <p className="mt-0.5 text-sm text-pretty text-muted-foreground">{description}</p>}
         </div>
         {action && <div className="flex shrink-0 flex-wrap items-center gap-2 [&>[data-variant=ghost]:last-child]:-mr-2.5">{action}</div>}
       </div>
-      <div className={cn("flex min-w-0 flex-1 flex-col gap-4 pt-5", !flush && "px-6 pb-6")}>{children}</div>
+      <div className={cn("flex min-w-0 flex-1 flex-col gap-4 pt-5", !flush && "px-4 pb-5 sm:px-6 sm:pb-6")}>{children}</div>
     </section>
   );
 }

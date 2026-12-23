@@ -1,3 +1,5 @@
+import { Boxes, KeyRound, type LucideIcon, Route } from "lucide-react";
+
 import type { Kind } from "@/lib/api";
 
 // newName stands in a page's path for a resource not created yet; no
@@ -7,3 +9,6 @@ export const newName = "~new";
 // The page of each kind of resource, and the key of its strings.
 export const kindPath = { route: "/routes", cluster: "/clusters", provider: "/providers" } as const satisfies Record<Kind, string>;
 export const kindKey = { route: "routes", cluster: "clusters", provider: "providers" } as const satisfies Record<Kind, string>;
+
+// kindIcon stands for a kind in the menu, the search and on a ticket.
+export const kindIcon: Record<Kind, LucideIcon> = { route: Route, cluster: Boxes, provider: KeyRound };

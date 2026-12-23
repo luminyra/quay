@@ -4,12 +4,14 @@ import * as React from "react"
 import { cn } from "cn"
 
 // The console hides scrollbars, so a table wider than its card shades
-// the edge it scrolls towards (styles.css).
+// the edge it scrolls towards (styles.css). It is the container its columns
+// measure themselves against: @max-3xl/table:hidden leaves one out where the
+// table, not the window, is narrow.
 function Table({ className, ...props }: React.ComponentProps<"table">) {
   return (
     <div
       data-slot="table-container"
-      className="relative w-full overflow-x-auto overscroll-x-contain"
+      className="@container/table relative w-full overflow-x-auto overscroll-x-contain"
     >
       <table
         data-slot="table"

@@ -153,7 +153,8 @@ export function DataTable<T extends RowData>({ columns, rowId, data, cursor, loa
             <AnimatePresence initial={false}>
               {shown.map((row, i) => {
                 const cells = row.getAllCells().filter((c) => !/max-(sm|md):hidden/.test(c.column.columnDef.meta?.className ?? ""));
-                const [lead, ...rest] = cells.filter((c) => c.column.id !== "actions");
+                const aside = cells.filter((c) => c.column.columnDef.meta?.aside);
+                const [lead, ...rest] = cells.filter((c) => c.column.id !== "actions" && !c.column.columnDef.meta?.aside);
                 const actions = cells.find((c) => c.column.id === "actions");
                 return (
                   <motion.li
@@ -168,6 +169,11 @@ export function DataTable<T extends RowData>({ columns, rowId, data, cursor, loa
                     <div className="flex min-w-0 items-center gap-3">
                       {selecting && (!selectable || selectable(row.original)) && <Checkbox aria-label={t("table.selectRow")} checked={picked.has(row.id)} onCheckedChange={(on) => toggle([row.id], !!on)} />}
                       <div className="min-w-0 flex-1 font-medium">{lead && <table.FlexRender cell={lead} />}</div>
+                      {aside.map((c) => (
+                        <div key={c.id} className="shrink-0">
+                          <table.FlexRender cell={c} />
+                        </div>
+                      ))}
                       {actions && (
                         <div className="shrink-0">
                           <table.FlexRender cell={actions} />
@@ -208,8 +214,8 @@ export function DataTable<T extends RowData>({ columns, rowId, data, cursor, loa
                     </TableHead>
                   )}
                   {group.headers.map((header) => (
-                    <TableHead key={header.id} className={cn("h-11 px-3 text-xs font-medium whitespace-nowrap text-muted-foreground first:pl-6 last:pr-6 max-sm:first:pl-4 max-sm:last:pr-4", header.column.columnDef.meta?.align === "right" && "text-right", header.column.columnDef.meta?.className)}>
-                      {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                    <TableHead key={header.id} className={cn("h-11 px-3 @max-[60rem]/table:px-2 text-xs font-medium whitespace-nowrap text-muted-foreground first:pl-6 last:pr-6 max-sm:first:pl-4 max-sm:last:pr-4 @max-md/table:first:pl-4 @max-md/table:last:pr-4", header.column.columnDef.meta?.align === "right" && "text-right", header.column.columnDef.meta?.className)}>
+                      {header.isPlaceholder ? null : header.column.id === "actions" ? <span className="sr-only">{t("table.actions")}</span> : <table.FlexRender header={header} />}
                     </TableHead>
                   ))}
                 </TableRow>
@@ -235,7 +241,7 @@ export function DataTable<T extends RowData>({ columns, rowId, data, cursor, loa
                     {row.getAllCells().map((cell, i) => {
                       const meta = cell.column.columnDef.meta;
                       return (
-                        <TableCell key={cell.id} className={cn("px-3 py-3 whitespace-normal [overflow-wrap:normal] first:pl-6 last:pr-6 max-sm:first:pl-4 max-sm:last:pr-4", meta?.align === "right" && "text-right tabular-nums", cell.column.id === "actions" && "w-px whitespace-nowrap", i === 0 && "min-w-32", meta?.className)}>
+                        <TableCell key={cell.id} className={cn("px-3 py-3 @max-[60rem]/table:px-2 whitespace-normal [overflow-wrap:normal] first:pl-6 last:pr-6 max-sm:first:pl-4 max-sm:last:pr-4 @max-md/table:first:pl-4 @max-md/table:last:pr-4", meta?.align === "right" && "text-right tabular-nums", cell.column.id === "actions" && "w-px whitespace-nowrap", i === 0 && "min-w-32", meta?.className)}>
                           <table.FlexRender cell={cell} />
                         </TableCell>
                       );

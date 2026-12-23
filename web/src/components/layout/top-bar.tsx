@@ -19,8 +19,8 @@ const CommandMenu = lazy(() => import("@/components/layout/command-menu"));
 // anywhere, the color scheme and who is signed in.
 export function TopBar() {
   return (
-    <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 bg-sidebar px-3 sm:px-6">
-      <SidebarTrigger variant="ghost" className="-ml-2 size-9 rounded-lg text-muted-foreground" />
+    <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 bg-background/95 px-3 backdrop-blur-sm max-md:bg-sidebar max-md:text-sidebar-foreground sm:px-6 lg:px-12">
+      <SidebarTrigger variant="ghost" className="-ml-2 size-9 rounded-lg text-muted-foreground max-md:text-sidebar-foreground max-md:hover:bg-white/10 max-md:[&_svg]:text-sidebar-foreground" />
       <div className="md:hidden">
         <Brand compact />
       </div>
@@ -86,7 +86,7 @@ function Finder() {
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   return (
     <>
-      <Button variant="outline" className="h-9 gap-2.5 rounded-lg border-transparent bg-card font-normal text-muted-foreground max-sm:ml-auto max-sm:size-9 max-sm:bg-transparent max-sm:px-0! max-sm:shadow-none sm:w-64 sm:justify-start xl:w-[26rem]" onClick={() => show(true)} aria-label={t("finder.open")}>
+      <Button variant="outline" className="h-9 gap-2.5 rounded-lg border-transparent bg-muted font-normal text-muted-foreground shadow-none max-md:text-sidebar-foreground max-md:hover:bg-white/10 max-md:[&_svg]:text-sidebar-foreground max-sm:ml-auto max-sm:size-9 max-sm:bg-transparent max-sm:px-0 max-sm:shadow-none sm:w-64 sm:justify-start xl:w-[26rem]" onClick={() => show(true)} aria-label={t("finder.open")}>
         <Search data-icon="inline-start" />
         <span className="hidden sm:inline">{t("finder.button")}</span>
         <Kbd className="ml-auto hidden lg:inline-flex">{mac ? "⌘K" : "Ctrl K"}</Kbd>

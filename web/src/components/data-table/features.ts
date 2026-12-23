@@ -51,5 +51,8 @@ declare module "@tanstack/react-table" {
     // wide lays the column under its label on a phone's card, at full
     // width, as for meters.
     wide?: boolean;
+    // aside sets the cell beside the title on a phone's card, without its
+    // label, as for a state.
+    aside?: boolean;
   }
 }

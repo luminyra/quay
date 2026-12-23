@@ -81,6 +81,7 @@
     "close": "关闭"
   },
   "table": {
+    "actions": "操作",
     "pageOf": "第 {{page}} / {{pages}} 页",
     "pageOfMore": "第 {{page}} / {{pages}}+ 页",
     "previous": "上一页",
