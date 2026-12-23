@@ -175,6 +175,19 @@ describe("what people come to do", () => {
     await close();
   });
 
+  test("the flow of routes cuts no name on a small laptop", async () => {
+    const { page, close } = await open("routes");
+    for (const width of [1024, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await node(page, /^auth\.harbor\.example\.com/).waitFor();
+      // The columns settle once what stands beside the names is measured.
+      await page.waitForTimeout(200);
+      const cut = await page.locator("[data-tone] > span > span:first-child").evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight).map((e) => e.textContent));
+      assert.deepEqual(cut, [], `${width}`);
+    }
+    await close();
+  });
+
   test("the flow of routes goes by the arrows, and a node gives the focus back", async () => {
     const { page, close } = await open("routes");
     await node(page, /^auth\.harbor\.example\.com/).focus();
