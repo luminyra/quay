@@ -1,3 +1,7 @@
+import { Row, Settings } from "@luminyra/console/section";
+import { Alert, AlertDescription, AlertTitle } from "@luminyra/console/ui/alert";
+import { Button } from "@luminyra/console/ui/button";
+import { FieldGroup } from "@luminyra/console/ui/field";
 import type { TFunction } from "i18next";
 import { KeySquare, Plus, X } from "lucide-react";
 import { useFieldArray, useWatch } from "react-hook-form";
@@ -5,10 +9,6 @@ import { Trans, useTranslation } from "react-i18next";
 import { z } from "zod";
 
 import { ChoiceField, SwitchField, TextField } from "@/components/fields";
-import { Row, Settings } from "@/components/section";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { FieldGroup } from "@/components/ui/field";
 import { compact, get, mergeRows, objs, type Obj, splitList, str, strs } from "@/lib/spec";
 
 import type { FormDef, FormProps } from "./form-def";

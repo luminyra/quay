@@ -1,16 +1,16 @@
+import { Booting, Leaving } from "@luminyra/console/booting";
+import { ErrorAlert } from "@luminyra/console/error-alert";
+import { needsRefresh } from "@luminyra/console/lib/oidc";
+import { passButton, PassPage } from "@luminyra/console/pass-page";
+import { Button } from "@luminyra/console/ui/button";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { LogOut } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ErrorAlert } from "@/components/error-alert";
-import { passButton, passHint, PassPage } from "@/components/pass-page";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { allows, type Credential, forgetCredential, replaceCredential, saveCredential, savedCredential, type Session, SessionContext, signedOut } from "@/context/session";
 import { api, ApiError, config as loadConfig, type LoginInfo, type Me, request, setBearer } from "@/lib/api";
-import { needsRefresh } from "@/lib/oidc";
 import { callback, finish, refresh, signIn, signOutURL } from "@/lib/ward";
 import { router } from "@/router";
 
@@ -128,7 +128,7 @@ export function App() {
   if (config.isPending || back.isLoading) return <Booting />;
   if (config.isError) return <ErrorAlert error={config.error} className="mx-auto mt-24 max-w-md" />;
   if (cred && me.error instanceof ApiError && me.error.status === 403) return <NoRole message={me.error.message} onSignOut={() => void signOut()} />;
-  if (leave) return <div className="min-h-svh bg-field" role="status" aria-label={t("login.leaving")} />;
+  if (leave) return <Leaving />;
   if (!cred && login.isPending) return <Booting />;
   if (!cred || me.isError) {
     // Ward signed the user in, and the control plane then refused the token.
@@ -166,43 +166,11 @@ export function App() {
 function NoRole({ message, onSignOut }: { message: string; onSignOut: () => void }) {
   const { t } = useTranslation();
   return (
-    <PassPage title={t("noRole.title")}>
-      <div>
-        <h1 className="text-title md:text-[2.75rem] md:leading-tight">{t("noRole.title")}</h1>
-        <p className={`mt-3 ${passHint}`}>{t("noRole.description")}</p>
-        <p className={`mt-3 text-sm ${passHint}`}>{message}</p>
-      </div>
+    <PassPage title={t("noRole.title")} hint={t("noRole.description")} detail={message}>
       <Button className={passButton} onClick={onSignOut}>
         <LogOut data-icon="inline-start" />
         {t("noRole.signOut")}
       </Button>
     </PassPage>
-  );
-}
-
-// Booting stands in for the shell while the configuration and a saved
-// credential are checked.
-function Booting() {
-  const { t } = useTranslation();
-  return (
-    <div className="grid min-h-svh bg-sidebar max-md:grid-rows-[4rem_1fr] md:grid-cols-[18rem_1fr]" role="status" aria-label={t("common.loading")}>
-      <div className="hidden flex-col gap-4 px-7 py-5 md:flex">
-        <Skeleton className="mb-4 h-7 w-24 bg-on-field/15" />
-        {Array.from({ length: 8 }, (_, i) => (
-          <Skeleton key={i} className="h-5 w-36 bg-on-field/15" />
-        ))}
-      </div>
-      <div className="bg-background max-md:row-start-2 md:torn">
-        <div className="mx-auto w-full max-w-[82rem] p-4 sm:p-6 lg:px-12 lg:pt-20">
-        <Skeleton className="h-64 rounded-3xl bg-ticket" />
-        <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {Array.from({ length: 4 }, (_, i) => (
-            <Skeleton key={i} className="h-24" />
-          ))}
-        </div>
-        <Skeleton className="mt-4 h-56" />
-        </div>
-      </div>
-    </div>
   );
 }

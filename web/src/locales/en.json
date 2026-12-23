@@ -1,24 +1,9 @@
 {
   "common": {
     "areYouSure": "Are you sure?",
-    "cancel": "Cancel",
-    "close": "Close",
-    "copied": "Copied",
-    "copiedToClipboard": "Copied to the clipboard",
-    "copy": "Copy",
-    "copyRefused": "The browser did not allow copying.",
-    "delete": "Delete",
     "done": "Done",
-    "loading": "Loading",
-    "name": "Name",
     "new": "New",
-    "noMatches": "No matches.",
-    "nothingHere": "Nothing here yet.",
-    "remove": "Remove",
-    "save": "Save",
-    "saved": "Saved",
-    "search": "Search",
-    "time": "Time"
+    "nothingHere": "Nothing here yet."
   },
   "roles": {
     "viewer": "Viewer",
@@ -38,7 +23,6 @@
   "nav": {
     "tagline": "control plane",
     "toggleSidebar": "Toggle sidebar",
-    "menu": "Menu",
     "groups": {
       "configuration": "Configuration",
       "publishing": "Publishing",
@@ -54,11 +38,6 @@
       "gateways": "Gateways",
       "audit": "Audit log"
     },
-    "language": "Language",
-    "appearance": "Appearance",
-    "system": "System",
-    "light": "Light",
-    "dark": "Dark",
     "signOut": "Sign out",
     "breadcrumb": "Breadcrumb",
     "viaWard": "{{role}}, signed in with ward",
@@ -66,37 +45,13 @@
   },
   "finder": {
     "open": "Search pages and resources",
-    "button": "Search",
     "title": "Go to",
     "description": "Jump to a page, a route, a cluster or a provider, or change a preference.",
     "placeholder": "Type a page or a resource name…",
-    "empty": "Nothing matches “{{query}}”.",
-    "pages": "Pages",
-    "preferences": "Preferences",
-    "scheme": "Use the {{name}} scheme",
-    "language": "Switch to {{name}}",
-    "recent": "Recent",
-    "move": "Move",
-    "openHint": "Open",
-    "close": "Close"
-  },
-  "table": {
-    "actions": "Actions",
-    "pageOf": "Page {{page}} of {{pages}}",
-    "pageOfMore": "Page {{page}} of {{pages}}+",
-    "previous": "Previous page",
-    "next": "Next page",
-    "bulk": "Bulk actions",
-    "selected_one": "{{count}} selected",
-    "selected_other": "{{count}} selected",
-    "clear": "Clear",
-    "selectPage": "Select this page",
-    "selectRow": "Select row"
+    "pages": "Pages"
   },
   "notFound": {
-    "title": "Page not found",
-    "description": "There is no page at this address.",
-    "home": "Go to the overview"
+    "description": "There is no page at this address."
   },
   "login": {
     "title": "Sign in to quay",
@@ -452,21 +407,6 @@
       "publish": "Published",
       "rollback": "Rolled back",
       "forget_node": "Forgot gateway"
-    }
-  },
-  "accent": {
-    "label": "Theme color",
-    "use": "Use the {{name}} theme color",
-    "names": {
-      "blue": "Blue (default)",
-      "butter": "Butter",
-      "violet": "Violet",
-      "teal": "Teal",
-      "emerald": "Emerald",
-      "orange": "Orange",
-      "pink": "Pink",
-      "graphite": "Graphite",
-      "custom": "Custom color…"
     }
   }
 }

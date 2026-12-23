@@ -1,14 +1,13 @@
+import { DataTable } from "@luminyra/console/data-table/data-table";
+import { columns } from "@luminyra/console/lib/table";
+import { PageHeader } from "@luminyra/console/page-header";
+import { Badge } from "@luminyra/console/ui/badge";
+import { Card } from "@luminyra/console/ui/card";
+import { When } from "@luminyra/console/when";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
-import { DataTable } from "@/components/data-table/data-table";
-import { columns } from "@/components/data-table/features";
-import { ErrorAlert } from "@/components/error-alert";
-import { PageHeader } from "@/components/page-header";
-import { When } from "@/components/when";
-import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
 import { api, type Page, type Revision } from "@/lib/api";
 import { shortSHA } from "@/lib/format";
 
@@ -55,9 +54,9 @@ export function Revisions() {
   return (
     <>
       <PageHeader title={t("nav.pages.revisions")} description={t("revisions.description")} />
-      <ErrorAlert error={list.error} className="mb-4" />
       <Card className="py-0">
         <DataTable
+          error={list.error}
           columns={cols}
           rowId={(r) => String(r.number)}
           loading={list.isPending}

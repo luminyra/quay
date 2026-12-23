@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The console's shell, tables, forms, dialogs and tickets come from `@luminyra/console`, the package Luminyra's consoles share, in place of its own copies. Pages, fields and permissions are the same.
+
+### Fixed
+
+- A list that could not be read says why in place of its rows, and no longer also says that it is empty.
+- In the user menu, the arrow keys reach the theme colors.
+- A detail page has its heading while it loads.
+- A quick second click on the button of a dialog or a form no longer sends it twice.
+
 ## [0.16.0] - 2026-12-23
 
 Released as `v0.16.0`. Deploy the console again; the control plane's schema is unchanged.

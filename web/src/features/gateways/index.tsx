@@ -1,18 +1,17 @@
+import { ConfirmDialog } from "@luminyra/console/confirm-dialog";
+import { DataTableColumnHeader } from "@luminyra/console/data-table/column-header";
+import { DataTable } from "@luminyra/console/data-table/data-table";
+import { columns } from "@luminyra/console/lib/table";
+import { PageHeader } from "@luminyra/console/page-header";
+import { Button } from "@luminyra/console/ui/button";
+import { Card } from "@luminyra/console/ui/card";
+import { Hint, When } from "@luminyra/console/when";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { StateBadge } from "@/components/badges";
-import { ConfirmDialog } from "@/components/confirm-dialog";
-import { DataTableColumnHeader } from "@/components/data-table/column-header";
-import { DataTable } from "@/components/data-table/data-table";
-import { columns } from "@/components/data-table/features";
-import { ErrorAlert } from "@/components/error-alert";
-import { PageHeader } from "@/components/page-header";
-import { Hint, When } from "@/components/when";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { useSession } from "@/context/session";
 import { api, enc, type GatewayNode, nodeStates } from "@/lib/api";
 import { nodesQuery } from "@/lib/queries";
@@ -101,9 +100,8 @@ export function Gateways() {
   return (
     <>
       <PageHeader title={t("nav.pages.gateways")} description={active ? t("gateways.description", { number: active }) : t("gateways.descriptionNone")} />
-      <ErrorAlert error={nodes.error} className="mb-4" />
       <Card className="py-0">
-        <DataTable columns={cols} rowId={(n) => n.name} data={nodes.data?.items} loading={nodes.isPending} search={t("common.search")} empty={t("gateways.empty")} sorting={[{ id: "name", desc: false }]} />
+        <DataTable error={nodes.error} columns={cols} rowId={(n) => n.name} data={nodes.data?.items} loading={nodes.isPending} search={t("common.search")} empty={t("gateways.empty")} sorting={[{ id: "name", desc: false }]} />
       </Card>
     </>
   );

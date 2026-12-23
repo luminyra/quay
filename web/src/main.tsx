@@ -1,15 +1,10 @@
 import "@/zod";
-import { CSPProvider } from "@base-ui/react/csp-provider";
-import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
+import { renderConsole } from "@luminyra/console/console";
+import { startTheme } from "@luminyra/console/theme-provider";
+import { MutationCache, QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { App } from "@/app";
-import { MotionProvider } from "@/components/motion";
-import { Toaster } from "@/components/ui/sonner";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import { ThemeProvider } from "@/context/theme-provider";
 import { ready } from "@/i18n";
 import "sonner/dist/styles.css";
 import "@/styles.css";
@@ -37,25 +32,8 @@ const queryClient: QueryClient = new QueryClient({
   }),
 });
 
-// The console runs under a CSP without inline <style> or eval: Base UI
-// injects no style (styles.css holds the one rule it would), and neither
-// does sonner; zod validates without compiling code.
+startTheme("quay");
 // The active language is loaded before the first render, so no raw keys
 // show while its chunk arrives.
 await ready;
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <CSPProvider disableStyleElements>
-      <QueryClientProvider client={queryClient}>
-        <ThemeProvider>
-          <MotionProvider>
-            <TooltipProvider delay={300}>
-              <App />
-              <Toaster position="bottom-right" />
-            </TooltipProvider>
-          </MotionProvider>
-        </ThemeProvider>
-      </QueryClientProvider>
-    </CSPProvider>
-  </StrictMode>,
-);
+renderConsole(<App />, { product: { name: "quay" }, queryClient });

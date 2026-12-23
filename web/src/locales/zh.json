@@ -1,24 +1,9 @@
 {
   "common": {
     "areYouSure": "确定吗？",
-    "cancel": "取消",
-    "close": "关闭",
-    "copied": "已复制",
-    "copiedToClipboard": "已复制到剪贴板",
-    "copy": "复制",
-    "copyRefused": "浏览器不允许复制。",
-    "delete": "删除",
     "done": "完成",
-    "loading": "加载中",
-    "name": "名称",
     "new": "新建",
-    "noMatches": "没有匹配项。",
-    "nothingHere": "还没有内容。",
-    "remove": "移除",
-    "save": "保存",
-    "saved": "已保存",
-    "search": "搜索",
-    "time": "时间"
+    "nothingHere": "还没有内容。"
   },
   "roles": {
     "viewer": "查看者",
@@ -38,7 +23,6 @@
   "nav": {
     "tagline": "控制平面",
     "toggleSidebar": "展开或收起侧栏",
-    "menu": "菜单",
     "groups": {
       "configuration": "配置",
       "publishing": "发布",
@@ -54,11 +38,6 @@
       "gateways": "网关",
       "audit": "审计日志"
     },
-    "language": "语言",
-    "appearance": "外观",
-    "system": "跟随系统",
-    "light": "浅色",
-    "dark": "深色",
     "signOut": "退出登录",
     "breadcrumb": "面包屑导航",
     "viaWard": "{{role}}，通过 ward 登录",
@@ -66,37 +45,13 @@
   },
   "finder": {
     "open": "搜索页面和资源",
-    "button": "搜索",
     "title": "前往",
     "description": "跳转到页面、路由、集群或认证方式，或修改偏好设置。",
     "placeholder": "输入页面或资源名称…",
-    "empty": "没有找到「{{query}}」相关的内容。",
-    "pages": "页面",
-    "preferences": "偏好设置",
-    "scheme": "使用{{name}}配色",
-    "language": "切换到{{name}}",
-    "recent": "最近访问",
-    "move": "选择",
-    "openHint": "打开",
-    "close": "关闭"
-  },
-  "table": {
-    "actions": "操作",
-    "pageOf": "第 {{page}} / {{pages}} 页",
-    "pageOfMore": "第 {{page}} / {{pages}}+ 页",
-    "previous": "上一页",
-    "next": "下一页",
-    "bulk": "批量操作",
-    "selected_one": "已选 {{count}} 项",
-    "selected_other": "已选 {{count}} 项",
-    "clear": "取消选择",
-    "selectPage": "选择本页",
-    "selectRow": "选择这一行"
+    "pages": "页面"
   },
   "notFound": {
-    "title": "页面不存在",
-    "description": "这个地址没有页面。",
-    "home": "返回概览"
+    "description": "这个地址没有页面。"
   },
   "login": {
     "title": "登录 quay",
@@ -441,21 +396,6 @@
       "publish": "发布",
       "rollback": "回滚",
       "forget_node": "移除网关"
-    }
-  },
-  "accent": {
-    "label": "主题色",
-    "use": "使用「{{name}}」主题色",
-    "names": {
-      "blue": "蓝（默认）",
-      "butter": "奶油黄",
-      "violet": "紫罗兰",
-      "teal": "青绿",
-      "emerald": "翠绿",
-      "orange": "橙",
-      "pink": "粉",
-      "graphite": "石墨",
-      "custom": "自定义颜色…"
     }
   }
 }

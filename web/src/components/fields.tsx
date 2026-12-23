@@ -1,13 +1,12 @@
+import { FormField } from "@luminyra/console/form-field";
+import { SelectDropdown, type Option } from "@luminyra/console/select-dropdown";
+import { Field, FieldContent, FieldDescription, FieldLabel } from "@luminyra/console/ui/field";
+import { Input } from "@luminyra/console/ui/input";
+import { Switch } from "@luminyra/console/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@luminyra/console/ui/toggle-group";
+import { cn } from "cn";
 import type { ReactNode } from "react";
 import type { Control, FieldPath, FieldValues } from "react-hook-form";
-import { cn } from "cn";
-
-import { FormField } from "@/components/form-field";
-import { SelectDropdown, type Option } from "@/components/select-dropdown";
-import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 // The fields of the resource editors, each a FormField over one value of
 // a react-hook-form form.

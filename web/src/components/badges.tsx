@@ -1,6 +1,6 @@
+import { Badge } from "@luminyra/console/ui/badge";
 import { useTranslation } from "react-i18next";
 
-import { Badge } from "@/components/ui/badge";
 import type { Change, NodeState } from "@/lib/api";
 
 const changeVariant = { added: "success", modified: "warning", removed: "destructive" } as const;

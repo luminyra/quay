@@ -1,18 +1,19 @@
+import { DocumentTitle } from "@luminyra/console/console";
+import { ErrorAlert } from "@luminyra/console/error-alert";
+import { Facts } from "@luminyra/console/facts";
+import { Section } from "@luminyra/console/section";
+import { Badge } from "@luminyra/console/ui/badge";
+import { Button } from "@luminyra/console/ui/button";
+import { Skeleton } from "@luminyra/console/ui/skeleton";
+import { When } from "@luminyra/console/when";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import { ArrowRight, Boxes, CircleAlert, CircleCheck, FileDiff, KeyRound, type LucideIcon, Route as RouteIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { cn } from "cn";
 
 import { StateBadge } from "@/components/badges";
-import { ErrorAlert } from "@/components/error-alert";
-import { Facts } from "@/components/facts";
-import { Section } from "@/components/section";
-import { When } from "@/components/when";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { useSession } from "@/context/session";
 import { nodeStates, type Revision } from "@/lib/api";
 import { shortSHA } from "@/lib/format";
@@ -40,7 +41,7 @@ export function Overview() {
   const failing = nodes?.states.failing ?? 0;
   return (
     <>
-      <title>{`${t("nav.pages.overview")} · quay`}</title>
+      <DocumentTitle>{t("nav.pages.overview")}</DocumentTitle>
       <section className="ticket mb-6 grid overflow-hidden rounded-3xl bg-ticket [--art:17rem] [--notch:12px] [--stub:calc(100%-var(--art))] max-lg:mask-none lg:grid-cols-[1fr_var(--art)] xl:[--art:24rem]">
         <div className="flex min-w-0 flex-col p-5 sm:p-8 xl:p-10">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -107,7 +108,7 @@ export function Overview() {
               </Button>
             }
           >
-            <Facts items={nodeStates.map((s) => ({ key: s, label: <StateBadge state={s} />, value: <span className={cn("tabular-nums", nodes?.states[s] ? "font-medium" : "text-muted-foreground")}>{nodes?.states[s] ?? 0}</span> }))} />
+            <Facts align="end" items={nodeStates.map((s) => [<StateBadge state={s} />, <span className={cn("tabular-nums", nodes?.states[s] ? "font-medium" : "text-muted-foreground")}>{nodes?.states[s] ?? 0}</span>])} />
           </Section>
           <Section title={t("overview.resourcesByKind")}>
             <ul className="flex flex-col gap-2">

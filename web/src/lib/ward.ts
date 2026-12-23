@@ -1,4 +1,4 @@
-import { authorizeURL, type Callback, challenge, checkDiscovery, checkIDToken, type Discovery, discoveryURL, endSessionURL, parseCallback, randomToken, redirectURI, tokenRequest, tokensFrom, type Tokens } from "./oidc";
+import { authorizeURL, type Callback, challenge, checkDiscovery, checkIDToken, type Discovery, discoveryURL, endSessionURL, parseCallback, randomToken, redirectURI, tokenRequest, tokensFrom, type Tokens } from "@luminyra/console/lib/oidc";
 
 // Signing in at ward in the browser: the console sends the browser to
 // ward's authorization endpoint and, back at the redirect URI with a code,

@@ -1,4 +1,4 @@
-import { serverURL } from "./server";
+import { serverURL } from "@luminyra/console/lib/server";
 
 // The console is deployed apart from the control plane. config.json,
 // beside index.html, names the control plane it talks to; without it, or

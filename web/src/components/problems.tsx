@@ -1,8 +1,8 @@
+import { Alert, AlertDescription, AlertTitle } from "@luminyra/console/ui/alert";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import type { Problem } from "@/lib/api";
 import { kindPath } from "@/lib/kinds";
 
