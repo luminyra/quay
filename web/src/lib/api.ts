@@ -1,3 +1,4 @@
+import { shareLook } from "@luminyra/console/lib/look";
 import { serverURL } from "@luminyra/console/lib/server";
 
 // The console is deployed apart from the control plane. config.json,
@@ -49,9 +50,13 @@ export async function config(): Promise<ConsoleConfig> {
   // every path with index.html, as single-page hosts and the dev server
   // do, says so with an HTML page rather than a 404.
   const json = res.headers.get("content-type")?.includes("json") ?? false;
-  if (res.status === 404 || (res.ok && !json)) return { server: root.href };
+  if (res.status === 404 || (res.ok && !json)) {
+    shareLook();
+    return { server: root.href };
+  }
   if (!res.ok) throw new ApiError(res.status, res.statusText);
-  const cfg: Partial<ConsoleConfig> = await res.json();
+  const cfg: Partial<ConsoleConfig & { look_domain: string }> = await res.json();
+  shareLook(cfg.look_domain);
   if (cfg.server) root = serverURL(cfg.server, window.location.href);
   return { server: root.href };
 }
