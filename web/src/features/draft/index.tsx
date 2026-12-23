@@ -210,7 +210,7 @@ function ImportDialog() {
               e.target.value = "";
             }}
           />
-          <Textarea aria-label={t("draft.importTitle")} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} placeholder={'[[clusters]]\nname = "orders"\n…'} className="min-h-72 font-mono text-[13px] leading-5" />
+          <Textarea aria-label={t("draft.importTitle")} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} placeholder={'[[clusters]]\nname = "orders"\n…'} className="min-h-72 font-mono leading-5" />
           {problems.length > 0 ? <Problems problems={problems} /> : <ErrorAlert error={run.error} />}
         </div>
         <DialogFooter>
