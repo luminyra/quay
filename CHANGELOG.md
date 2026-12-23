@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-23
+
+Released as `v0.17.0`. The control plane's schema is unchanged. Only the console changes; deploy it again.
+
 ### Changed
 
 - The console has a new look, shared with ward's: white cards on a cool page, in place of tickets on paper. The overview shows, in place of a large drawing, what waits for somebody, such as a gateway that refused the revision, and the latest revisions; it says where to read the traffic, which the control plane does not know. The sign-in at ward keeps the language and the scheme picked here, and brings back what is picked there.
