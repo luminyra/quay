@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `examples/platform` configures atoll as its next release needs it: without a template of its own, with the ward app whose users it serves, and with the settings that confirm what atoll no longer assumes. atoll's schema is new, too: in a platform that ran before, drop its database with `docker compose exec postgres psql -U luminyra -d postgres -c 'DROP DATABASE atoll WITH (FORCE)'`, and `up.sh` makes it again.
 - The edges of fields and buttons in the web console are lighter and alike, and darken when pointed at or when the system asks for more contrast; a field, its label and the button beside it line up.
 - The language, the theme color and the scheme are three buttons in the console's top bar. The user menu no longer has them, and on a phone it shows the picture alone.
 

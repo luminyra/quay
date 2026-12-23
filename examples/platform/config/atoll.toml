@@ -1,14 +1,29 @@
-# atoll, which leases sandboxes to delegated agents. up.sh fills the @...@
-# values. No sandbox provider runs here: atoll registers, checks its
-# callers with ward and serves its API, and its leases fail to start.
+# atoll, which leases sandboxes to the users and machines of ward's apps.
+# up.sh fills the @...@ values. No OpenSandbox runs here: atoll registers,
+# checks its callers with ward and serves its API, and answers every request
+# for a sandbox with 503, because nobody verified a backend. This is no sample
+# of a deployment: that is atoll's deploy/README.md, on a Linux machine with
+# nothing else on it.
 addr = ":8080"
 ward_origin = "disc:///ward-http"
 backend_id = "local"
 provider = "opensandbox"
-origin = "https://opensandbox.invalid"
 provider_key = "unused"
-template = "default"
-image = "debian:trixie-slim"
+# Nothing answers there. One that is not on loopback needs https, and this:
+origin = "https://opensandbox.invalid"
+allow_remote_origin = true
+# Whose code runs: atoll supports no other value.
+users = "internal"
+
+[auth]
+issuer = "http://auth.localhost:8080"
+jwks_url = "https://ward:8080/.well-known/jwks.json"
+apps = ["@APP_ID@"]
+
+[network]
+# The addresses of the sandboxes' machine, of which there is none here.
+hosts = ["127.0.0.1"]
+no_public_address = true
 
 [database]
 url = "postgres://luminyra@postgres:5432/atoll?sslmode=disable"

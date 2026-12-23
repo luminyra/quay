@@ -150,7 +150,7 @@ services:
       - "127.0.0.1:18083:8080" # the credential API, for check.sh, with mutual TLS
     depends_on: *infra
 
-  # Leases sandboxes to delegated agents; no sandbox provider runs here.
+  # Leases sandboxes to ward's users and machines; no OpenSandbox runs here.
   atoll:
     build: { <<: *build, dockerfile: atoll/Dockerfile }
     volumes:
