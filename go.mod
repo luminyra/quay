@@ -4,32 +4,33 @@ go 1.27.0
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/luminyra/cask v0.7.0
-	github.com/luminyra/codec v0.6.0
-	github.com/luminyra/conf v0.5.1
-	github.com/luminyra/conf/consul v0.5.2
-	github.com/luminyra/disc v0.5.2
-	github.com/luminyra/disc/consul v0.5.2
-	github.com/luminyra/disc/k8s v0.2.2
-	github.com/luminyra/glot v0.1.1
-	github.com/luminyra/ioc v0.4.0
-	github.com/luminyra/lane v0.7.1
+	github.com/luminyra/cask v0.8.0
+	github.com/luminyra/cask/casktest v0.1.0
+	github.com/luminyra/codec v0.7.0
+	github.com/luminyra/conf v0.6.0
+	github.com/luminyra/conf/consul v0.6.0
+	github.com/luminyra/disc v0.6.0
+	github.com/luminyra/disc/consul v0.6.0
+	github.com/luminyra/disc/k8s v0.2.3
+	github.com/luminyra/glot v0.2.0
+	github.com/luminyra/ioc v0.4.1
+	github.com/luminyra/lane v0.7.2
 	github.com/luminyra/memo v0.9.2
 	github.com/luminyra/mint v0.2.1
 	github.com/luminyra/obs/otelmemo v0.4.1
 	github.com/luminyra/obs/otelresil v0.3.1
-	github.com/luminyra/obs/telemetry v0.9.0
-	github.com/luminyra/resil v0.7.2
+	github.com/luminyra/obs/telemetry v0.10.0
+	github.com/luminyra/resil v0.8.0
 	github.com/luminyra/resil/nats v0.1.1
-	github.com/luminyra/seal v0.9.2
+	github.com/luminyra/seal v0.10.0
 	github.com/luminyra/sl v0.7.1
-	github.com/luminyra/srv v0.8.2
-	github.com/luminyra/trans v0.7.1
-	github.com/luminyra/trans/rest v0.6.1
-	github.com/luminyra/trans/rpc v0.7.1
+	github.com/luminyra/srv v0.9.0
+	github.com/luminyra/trans v0.8.0
+	github.com/luminyra/trans/rest v0.7.0
+	github.com/luminyra/trans/rpc v0.8.0
 	github.com/luminyra/trans/sse v0.3.1
 	github.com/luminyra/trans/ws v0.5.1
-	github.com/luminyra/veto v0.3.3
+	github.com/luminyra/veto v0.4.0
 	github.com/luminyra/writ v0.5.0
 	github.com/luminyra/writ/otelwrit v0.3.0
 	github.com/nats-io/nats.go v1.56.0
@@ -58,7 +59,7 @@ require (
 	github.com/jackc/puddle/v2 v2.2.3 // indirect
 	github.com/klauspost/compress v1.21.0 // indirect
 	github.com/luminyra/coll v0.1.2 // indirect
-	github.com/luminyra/conc v0.5.1 // indirect
+	github.com/luminyra/conc v0.6.0 // indirect
 	github.com/luminyra/errs v0.2.0 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
 	github.com/luminyra/obs v0.1.3 // indirect
