@@ -1,6 +1,6 @@
 # The Luminyra platform on one machine: quay in front of ward, lark, pier,
-# bell, weir and till, with coffer and atoll beside ward, each registered in
-# Consul while it is ready, with traces in Jaeger. ward, bell, weir, till,
+# bell, weir, till and mast, with coffer and atoll beside ward, each registered in
+# Consul while it is ready, with traces in Jaeger. ward, bell, weir, till, mast,
 # coffer, atoll and quay call each other with mutual TLS, with certificates
 # that up.sh issues from an authority of its own. till pays through a fake Stripe, or Stripe's test mode
 # with STRIPE_SECRET_KEY. up.sh writes the configurations under local/ and starts it; see
@@ -137,6 +137,18 @@ services:
     depends_on:
       <<: *infra
       stripe: { condition: service_started }
+
+  # Feature flags and product events; it reads till's events too.
+  mast:
+    build: { <<: *build, dockerfile: mast/Dockerfile }
+    volumes:
+      - ./local/mast.toml:/etc/mast/mast.toml:ro
+      - ./local/certs/ca.pem:/run/certs/ca.pem:ro
+      - ./local/certs/mast.pem:/run/certs/cert.pem:ro
+      - ./local/certs/mast.key:/run/certs/key.pem:ro
+    ports:
+      - "127.0.0.1:18084:8080" # the management and backend API, with mutual TLS
+    depends_on: *infra
 
   # The credential vault of delegations, which ward and atoll check with.
   coffer:

@@ -1,8 +1,8 @@
 # quay, the public entry of the local platform. up.sh fills the @...@
 # values. The gRPC services, pier's WebSocket and weir come from Consul,
 # where each registers itself while it is ready; the HTTP/JSON listeners of
-# ward, lark and till, which Consul does not know, by their Compose names.
-# quay calls ward, till and weir with mutual TLS, presenting the certificate
+# ward, lark, till and mast, which Consul does not know, by their Compose names.
+# quay calls ward, till, mast and weir with mutual TLS, presenting the certificate
 # spiffe://luminyra.internal/quay that up.sh issued, and fetches ward's keys
 # with it too. Inside the network quay also answers to auth.localhost and
 # pay.localhost, for lark and pier, which reach ward through it, and for
@@ -11,6 +11,7 @@
 #   auth.localhost:8080    ward
 #   api.localhost:8080     lark
 #   pay.localhost:8080     till
+#   flags.localhost:8080   mast, its edge API
 #   ws.localhost:8080      pier, WebSocket
 #   models.localhost:8080  weir
 #   localhost:7000         pier, raw TCP
@@ -82,6 +83,12 @@ server_name = "till"
 upstream_tls = { ca_file = "/run/certs/ca.pem", cert_file = "/run/certs/cert.pem", key_file = "/run/certs/key.pem" }
 
 [[clusters]]
+name = "mast-http"
+endpoints = [{ address = "mast:8080" }]
+server_name = "mast"
+upstream_tls = { ca_file = "/run/certs/ca.pem", cert_file = "/run/certs/cert.pem", key_file = "/run/certs/key.pem" }
+
+[[clusters]]
 name = "pier-ws"
 discovery = { discoverer = "consul", service = "pier" }
 
@@ -145,6 +152,14 @@ name = "till-grpc"
 match = { hosts = ["pay.localhost"], prefix = "/till.payment.v1." }
 cluster = "till-grpc"
 timeout = "30s"
+plugins.auth.providers = ["ward"]
+
+# What clients ask of mast; its management API stays off the public entry.
+[[routes]]
+name = "mast"
+match = { hosts = ["flags.localhost"], prefix = "/v1/edge" }
+cluster = "mast-http"
+timeout = "15s"
 plugins.auth.providers = ["ward"]
 
 [[routes]]

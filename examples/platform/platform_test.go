@@ -31,7 +31,7 @@ func TestConfig(t *testing.T) {
 // mutual TLS.
 func TestLocal(t *testing.T) {
 	cfg := load(t, "config/quay.toml")
-	if len(cfg.Routes) != 9 || cfg.Discovery["consul"].Consul == nil || cfg.Auth.Providers[0].Ward.JWKSTLS == nil {
+	if len(cfg.Routes) != 10 || cfg.Discovery["consul"].Consul == nil || cfg.Auth.Providers[0].Ward.JWKSTLS == nil {
 		t.Errorf("unexpected configuration: %+v", cfg)
 	}
 }

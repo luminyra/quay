@@ -14,7 +14,9 @@
 #   7. the services call each other with mutual TLS and service tokens:
 #      a caller without a certificate is refused, ward issues service
 #      tokens, lets only coffer and atoll call its delegation API, and
-#      coffer reaches ward through disc:///ward-http.
+#      coffer reaches ward through disc:///ward-http;
+#   8. mast releases a flag, serves it to the app's key, which can change
+#      nothing, and has till's payments as events.
 set -eu
 
 cd "$(dirname "$0")"
@@ -53,7 +55,7 @@ registered() { [ "$(passing "$1")" -ge 1 ]; }
 withdrawn() { [ "$(passing "$1")" -eq 0 ]; }
 
 echo "1. Consul"
-for s in ward ward-http bell lark pier weir till coffer atoll; do
+for s in ward ward-http bell lark pier weir till mast coffer atoll; do
     eventually registered "$s" || fail "$s is not registered in Consul"
     echo "   $s: $(passing "$s") instance(s) passing"
 done
@@ -68,6 +70,9 @@ echo "   api.localhost -> lark, which wants a token (401)"
 code=$(curl -s -o /dev/null -w '%{http_code}' http://pay.localhost:8080/v1/payments)
 [ "$code" = 401 ] || fail "till's route answered $code without a token, not 401"
 echo "   pay.localhost -> till, which wants a token (401)"
+code=$(curl -s -o /dev/null -w '%{http_code}' "http://flags.localhost:8080/v1/edge/apps/$APP_ID/envs/prod/snapshot")
+[ "$code" = 401 ] || fail "mast's route answered $code without a token, not 401"
+echo "   flags.localhost -> mast, which wants a token (401)"
 status=$(curl -sf http://127.0.0.1:9901/status)
 for c in ward-grpc lark-grpc till-grpc pier-ws weir; do
     echo "$status" | grep -q "\"$c\"" || fail "quay has no cluster $c"
@@ -255,5 +260,23 @@ cofferward() {
 }
 eventually cofferward || fail "no trace of coffer's has a span of ward's"
 echo "   coffer asked ward over disc:///ward-http with mutual TLS, in one trace across both"
+
+echo "8. mast"
+# mast calls mast's API with key $1; $3 is a JSON body to post. It prints
+# the answer and then its status.
+mast() {
+    mtls -s -w '\n%{http_code}' "https://127.0.0.1:18084/v1/apps/$APP_ID$2" -H "Authorization: Bearer $1" ${3:+-H 'Content-Type: application/json' -d "$3"}
+}
+base=$(mast "$MAST_OPERATOR" /envs/prod/releases | grep -o '"version":"[0-9]*"' | head -n 1 | tr -dc 0-9)
+release='{"documentJson":"{\"flags\":{\"new-page\":{\"default\":\"on\"}}}","comment":"check.sh","expectedBaseVersion":"'"${base:-0}"'"}'
+mast "$MAST_KEY" /envs/prod/releases "$release" | grep -q '^403$' || fail "mast let the app's read-only key publish"
+published=$(mast "$MAST_OPERATOR" /envs/prod/releases "$release")
+echo "$published" | grep -q '^200$' || fail "mast did not publish: $published"
+mast "$MAST_KEY" /envs/prod:evaluate '{"flagKey":"new-page","caller":{"subject":"'"$customer"'"}}' | grep -q '"variant":"on"' ||
+    fail "the flag is not on for the app"
+echo "   a release turned a flag on for the app; its read-only key may read it and not publish"
+arrived() { mast "$MAST_OPERATOR" "/events?env=prod&name=till.payment.succeeded&subject_id=$customer" | grep -q '"till.payment.succeeded"'; }
+eventually arrived || fail "mast has no event of the customer's payment"
+echo "   mast has till's event of the customer's payment"
 
 echo "OK"

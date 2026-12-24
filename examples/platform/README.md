@@ -14,7 +14,7 @@
 
 ## The whole platform on one machine
 
-[`compose.yaml`](compose.yaml) runs quay in front of ward, lark, pier, bell, weir and till, with coffer and atoll beside ward, Consul, PostgreSQL, NATS, Mailpit, an OpenTelemetry Collector and Jaeger, and a fake Stripe for till. Each service registers its address in Consul while it is ready, through the `[discovery]` section of its configuration and [disc/consul](https://github.com/luminyra/disc); bell and weir call ward at `disc:///ward`, coffer and atoll at `disc:///ward-http`, ward calls coffer at `disc:///coffer`, and quay's gRPC, WebSocket and weir clusters follow Consul. The services call each other with mutual TLS and [service identities](#service-identity). Every call carries its trace to Jaeger. The images build from the Luminyra workspace root, so they run the local code of every library.
+[`compose.yaml`](compose.yaml) runs quay in front of ward, lark, pier, bell, weir, till and mast, with coffer and atoll beside ward, Consul, PostgreSQL, NATS, Mailpit, an OpenTelemetry Collector and Jaeger, and a fake Stripe for till. Each service registers its address in Consul while it is ready, through the `[discovery]` section of its configuration and [disc/consul](https://github.com/luminyra/disc); bell and weir call ward at `disc:///ward`, coffer and atoll at `disc:///ward-http`, ward calls coffer at `disc:///coffer`, and quay's gRPC, WebSocket and weir clusters follow Consul. The services call each other with mutual TLS and [service identities](#service-identity). Every call carries its trace to Jaeger. The images build from the Luminyra workspace root, so they run the local code of every library.
 
 ```sh
 ./up.sh      # secrets, certificates, a ward app named Demo, the configurations under local/, then everything
@@ -32,6 +32,8 @@
 | `https://127.0.0.1:18081` | bell's API for backends, with `Authorization: Bearer $BELL_KEY` |
 | `https://127.0.0.1:18082` | till's API for backends, with `Authorization: Bearer $TILL_KEY` |
 | `https://127.0.0.1:18083` | coffer's credential API |
+| `http://flags.localhost:8080` | mast's edge API, for the users of the Demo app |
+| `https://127.0.0.1:18084` | mast's API, with `Authorization: Bearer $MAST_OPERATOR`, or `$MAST_KEY`, the app's, which changes nothing |
 | `http://127.0.0.1:12111` | the fake Stripe: its payment and Checkout pages and its control API |
 | `http://127.0.0.1:8500` | Consul: the services and their checks |
 | `http://127.0.0.1:16686` | Jaeger: the traces |
@@ -42,6 +44,8 @@
 The `https` addresses serve mutual TLS: give curl `--cacert local/certs/ca.pem --cert local/certs/check.pem --key local/certs/check.key`.
 
 [`config/`](config) holds the configurations, with `@NAME@` where `up.sh` puts the secrets it made (`local/secrets.env`) and the app it created (`local/app.env`). Running `up.sh` again after pulling a newer `compose.yaml` adds the secrets and databases of new services to what `local/` and the volumes already hold. `docker compose --profile stripe down -v && rm -rf local` starts over.
+
+[`examples/chain`](../chain) checks the same services from an app's side: signing in, calling models, being charged and told, and what happens when each of them stops.
 
 ### Payments: a fake Stripe, or Stripe's test mode
 
@@ -71,21 +75,22 @@ STRIPE_SECRET_KEY=sk_test_... ./up.sh
 
 `check.sh` shows:
 
-1. ward, bell, lark, pier, weir, till, coffer and atoll each pass their Consul check, and so does `ward-http`, ward's HTTP listener;
-2. quay routes `auth.localhost` to ward, `api.localhost` to lark and `pay.localhost` to till, and its `ward-grpc` and `till-grpc` clusters hold the `ward:9090` and `till:9090` that Consul reports;
+1. ward, bell, lark, pier, weir, till, mast, coffer and atoll each pass their Consul check, and so does `ward-http`, ward's HTTP listener;
+2. quay routes `auth.localhost` to ward, `api.localhost` to lark, `pay.localhost` to till and `flags.localhost` to mast, and its `ward-grpc` and `till-grpc` clusters hold the `ward:9090` and `till:9090` that Consul reports;
 3. a notification sent to bell is planned with a call to ward, and Jaeger has one trace with the spans of both;
 4. a top-up made with till's backend key for a ward user is paid on the fake's payment page, succeeds through Stripe's webhook and credits the customer, and bell, which reads till's events with its `[till]` section, puts the receipt in the customer's inbox and mails it to Mailpit; another is paid on its Checkout page, which sends the customer on to `success_url`; a Pro subscription becomes active once its first invoice is paid, and its renewal is billed and paid. With Stripe's test mode, one top-up is paid with a test card;
 5. `docker compose stop bell` takes bell out of Consul before it stops, and `start` brings it back;
 6. while ward is stopped, bell's breaker for ward opens and its plans fail fast, and once ward is back in Consul bell plans notifications again; `resil_breaker_transitions_total` at `:8889` counts the changes;
-7. ward answers plain HTTP with 400 and refuses a TLS caller without a certificate; it issues coffer a service token for `spiffe://luminyra.internal/coffer` by the client credentials grant, and none for a wrong secret; its delegation API refuses check's certificate (403), passes coffer's to the user check (401 for a token it does not know), and refuses atoll's certificate with coffer's token; and coffer, asked with a token ward does not know, asks ward over `disc:///ward-http` and refuses (403, not 503), in one trace across both.
+7. ward answers plain HTTP with 400 and refuses a TLS caller without a certificate; it issues coffer a service token for `spiffe://luminyra.internal/coffer` by the client credentials grant, and none for a wrong secret; its delegation API refuses check's certificate (403), passes coffer's to the user check (401 for a token it does not know), and refuses atoll's certificate with coffer's token; and coffer, asked with a token ward does not know, asks ward over `disc:///ward-http` and refuses (403, not 503), in one trace across both;
+8. a release at mast turns a flag on for the app, whose read-only key reads it and is refused a release (403), and the payment of step 4 is among mast's events.
 
 ### Service identity
 
-`up.sh` makes a certificate authority of the platform's own in `local/certs`, for local runs only, and issues ward, bell, weir, till, coffer, atoll and quay each a certificate whose URI is `spiffe://luminyra.internal/<service>` and whose DNS name is the service's, plus one for `check.sh`. Compose mounts each service's own at `/run/certs`, and the `[identity]` section of its configuration ([seal/workload](https://github.com/luminyra/seal/tree/main/workload)) turns it on:
+`up.sh` makes a certificate authority of the platform's own in `local/certs`, for local runs only, and issues ward, bell, weir, till, mast, coffer, atoll and quay each a certificate whose URI is `spiffe://luminyra.internal/<service>` and whose DNS name is the service's, plus one for `check.sh`. Compose mounts each service's own at `/run/certs`, and the `[identity]` section of its configuration ([seal/workload](https://github.com/luminyra/seal/tree/main/workload)) turns it on:
 
 - Their listeners serve mutual TLS only, and know the calling service by its certificate. Clients reach them by service name, through Consul or Compose, and check that the certificate names that service.
 - ward also issues service tokens: coffer and atoll trade their names and secrets, `COFFER_SERVICE_SECRET` and `ATOLL_SERVICE_SECRET` in `local/secrets.env`, for short-lived tokens at `/oauth2/token`, which they send in `Service-Authorization`, beside the user's `Authorization`; ward keeps only the secrets' SHA-256. Only coffer and atoll may call ward's delegation API, `/v1/authz/`, and a certificate and token must name the same service.
-- quay presents its certificate to ward, till and weir (`upstream_tls`) and fetches ward's keys with it (`ward.jwks_tls`). Inside the network quay also answers to `auth.localhost` and `pay.localhost`, through which Stripe's events reach till.
+- quay presents its certificate to ward, till, mast and weir (`upstream_tls`) and fetches ward's keys with it (`ward.jwks_tls`). Inside the network quay also answers to `auth.localhost` and `pay.localhost`, through which Stripe's events reach till.
 - lark has no `[identity]` yet, and pier keeps none here, because it would also ask the clients of its WebSocket and TCP listeners for certificates: both fetch ward's keys through quay at the issuer, and lark calls ward's gRPC API through quay too.
 
 ## Running it in your own network

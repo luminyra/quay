@@ -1,0 +1,44 @@
+# mast, feature flags and product events. up.sh fills the @...@ values.
+node_id = 1
+operators = { ops = "@MAST_OPERATOR@" }
+
+[[apps]]
+id = "@APP_ID@"
+# The key of the app's backend: it syncs flags and reports events, and
+# publishes nothing.
+read_keys = { prod = ["@MAST_KEY@"] }
+
+[auth]
+issuer = "http://auth.localhost:8080"
+jwks_url = "https://ward:8080/.well-known/jwks.json"
+gateway_secrets = ["@IDENTITY@"]
+
+[database]
+url = "postgres://luminyra@postgres:5432/mast?sslmode=disable"
+password = "@POSTGRES_PASSWORD@"
+
+[nats]
+url = "nats://nats:4222"
+
+# till's payments, as events of the app's.
+[[platform]]
+name = "till"
+stream = "TILL_EVENTS"
+env = "prod"
+
+[telemetry]
+otlp_endpoint = "otel-collector:4317"
+otlp_insecure = true
+
+[discovery]
+enabled = true
+address = "mast:9090"
+consul = { addr = "http://consul:8500" }
+
+# mast's certificate, spiffe://luminyra.internal/mast: mutual TLS with
+# the other services of the platform.
+[identity]
+enabled = true
+cert_file = "/run/certs/cert.pem"
+key_file = "/run/certs/key.pem"
+ca_file = "/run/certs/ca.pem"

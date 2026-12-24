@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `examples/chain`: an example app on ward, weir, till, bell, mast and quay, and a program that checks the chain from signing in to being charged, told and switched, also while services are killed. `examples/chain/run.sh` builds, runs, checks and removes it all. The app charges for model calls with till's `sdk/usage`: it holds what the prompt and the longest answer may cost, takes what weir says the call did cost, and nothing for an answer that weir withheld.
+- `examples/platform` has mast, behind quay at `flags.localhost`, with till's payments among its events. `up.sh` adds its secrets, certificate and database to a platform that ran before.
+
 ## [0.18.0] - 2026-12-24
 
 Released as `v0.18.0`.

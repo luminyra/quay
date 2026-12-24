@@ -978,7 +978,7 @@ discovery = { discoverer = "consul", service = "orders" }
 
 Only instances that pass their checks are used. The token needs `service:read` and `node:read`.
 
-ward, bell, lark, pier, till and weir register themselves in Consul while they are ready through their `[discovery]` section. [`examples/platform`](examples/platform) runs quay in front of them on one machine, with Consul, and checks that they find each other.
+ward, bell, lark, pier, till and weir register themselves in Consul while they are ready through their `[discovery]` section. [`examples/platform`](examples/platform) runs quay in front of them on one machine, with Consul, and checks that they find each other. [`examples/chain`](examples/chain) runs an app on them, with mast too, and checks what its users get, pay and hear, also while services are killed.
 
 The configuration itself can also live in Consul KV, and quay reloads when the key changes:
 

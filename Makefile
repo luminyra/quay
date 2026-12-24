@@ -4,7 +4,8 @@ GO ?= go
 # Docker or QUAY_TEST_DATABASE_URL.
 COVER_MIN ?= 92
 COUNT ?= 10
-MODULES := .
+# examples/chain is a module of its own, which ../go.work does not list.
+MODULES := . examples/chain
 
 # Inside the Luminyra workspace, build against the local libraries in
 # ../go.work; a standalone checkout uses the versions in go.mod.
@@ -18,7 +19,7 @@ help: ## List targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-z-]+:.*## / { printf "  %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
 define in_modules
-	@set -e; for module in $(MODULES); do (cd "$$module" && $(1)); done
+	@set -e; for module in $(MODULES); do (cd "$$module" && if [ "$$module" != . ]; then export GOWORK=off; fi && $(1)); done
 endef
 
 fmt: ## Format Go files
@@ -38,7 +39,7 @@ vet: ## Run static analysis in every module, integration tests included
 
 fix: ## Fail if go fix would change a file in any module (the CI gate)
 	@status=0; for mod in $$(find . -name go.mod -not -path './.git/*' | sort); do \
-		dir=$$(dirname "$$mod"); out=$$(cd "$$dir" && $(GO) fix -diff ./...); \
+		dir=$$(dirname "$$mod"); out=$$(cd "$$dir" && if [ "$$dir" != . ]; then export GOWORK=off; fi && $(GO) fix -diff ./...); \
 		if [ -n "$$out" ]; then printf '%s\n' "$$out"; status=1; fi; \
 	done; exit $$status
 

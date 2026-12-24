@@ -1,0 +1,24 @@
+# PostgreSQL, NATS and Mailpit of ../platform, on ports of the chain's own.
+# The services run as processes, for the checks to kill them and to move
+# their clocks. cmd/chain runs this file and sets CHAIN_DIR.
+name: luminyra-chain
+
+services:
+  postgres:
+    extends: { file: ../platform/compose.yaml, service: postgres }
+    command: ["-c", "fsync=off", "-c", "max_connections=300"]
+    ports: ["127.0.0.1:27032:5432"]
+  nats:
+    extends: { file: ../platform/compose.yaml, service: nats }
+    ports: ["127.0.0.1:27042:4222"]
+  mailpit:
+    extends: { file: ../platform/compose.yaml, service: mailpit }
+    ports: !override ["127.0.0.1:27025:1025", "127.0.0.1:27026:8025"]
+
+secrets:
+  postgres_password:
+    file: ${CHAIN_DIR}/state/postgres-password
+
+volumes:
+  postgres:
+  nats:

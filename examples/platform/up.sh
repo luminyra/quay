@@ -56,6 +56,12 @@ if ! grep -q '^COFFER_SERVICE_SECRET=' local/secrets.env; then
         echo "COFFER_DIGEST_KEY=$(openssl rand -base64 32)"
     } >> local/secrets.env
 fi
+if ! grep -q '^MAST_KEY=' local/secrets.env; then
+    {
+        echo "MAST_OPERATOR=mo_$(openssl rand -hex 24)"
+        echo "MAST_KEY=mr_$(openssl rand -hex 24)"
+    } >> local/secrets.env
+fi
 set -a
 . ./local/secrets.env
 [ -e local/app.env ] && . ./local/app.env
@@ -84,7 +90,7 @@ if [ ! -e "$certs/ca.pem" ]; then
     rm "$certs/ca.cnf"
     echo "made the platform's certificate authority, local/certs/ca.pem"
 fi
-for name in ward bell weir till coffer atoll quay check; do
+for name in ward bell weir till mast coffer atoll quay check; do
     [ -e "$certs/$name.pem" ] && continue
     openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$certs/$name.key" 2>/dev/null
     chmod 644 "$certs/$name.key"
@@ -148,7 +154,7 @@ if [ ! -e local/app.env ]; then
 fi
 
 # A volume made before a service was added has no database for it.
-for db in ward bell lark weir till coffer atoll; do
+for db in ward bell lark weir till coffer atoll mast; do
     if ! docker compose exec -T postgres psql -U luminyra -d postgres -tAc \
         "SELECT 1 FROM pg_database WHERE datname = '$db'" | grep -q 1; then
         docker compose exec -T postgres psql -U luminyra -d postgres -qc "CREATE DATABASE $db"
@@ -204,7 +210,7 @@ fi
 export STRIPE_BASE_URL STRIPE_KEY STRIPE_WEBHOOK_SECRET PRICE_PRO PRICE_TEAM
 printf 'STRIPE_MODE=%s\nPRICE_PRO=%s\nPRICE_TEAM=%s\n' "$STRIPE_MODE" "$PRICE_PRO" "$PRICE_TEAM" > local/stripe.env
 
-for f in bell.toml lark.toml pier.toml weir.toml till.toml coffer.toml atoll.toml stripe-fake.env quay.toml; do
+for f in bell.toml lark.toml pier.toml weir.toml till.toml mast.toml coffer.toml atoll.toml stripe-fake.env quay.toml; do
     render "$f"
 done
 # shellcheck disable=SC2086 # profiles is empty or one flag and its value
@@ -219,6 +225,8 @@ The platform is up:
   ws://ws.localhost:8080        pier
   http://models.localhost:8080  weir
   http://pay.localhost:8080     till, for ward's users (Stripe: $STRIPE_MODE)
+  http://flags.localhost:8080   mast's edge API, for ward's users
+  https://127.0.0.1:18084       mast, with local/certs/check.pem
   http://127.0.0.1:12111        the fake Stripe's pages, such as till's Checkout URLs
   https://127.0.0.1:18083       coffer, with local/certs/check.pem
   http://127.0.0.1:8500         Consul, where the services register
