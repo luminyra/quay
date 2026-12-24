@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-24
+
+Released as `v0.18.0`.
+
 ### Added
 
 - Client policies: `[[client_policies]]` gives each platform of an app, such as `ios` or `web`, a minimum version, a recommended one and an upgrade URL, and a route names the policy in `plugins.client_policy`. A client names itself in `X-Client-Platform` and `X-Client-Version`, or in the query for WebSocket and event streams; the names can be changed. Below the minimum it gets 426 as `application/problem+json`, or `FAILED_PRECONDITION` over gRPC and gRPC-Web, with the reason `CLIENT_OUTDATED`, the versions and the URL, before authentication and limits; below the recommended version the response says so in `X-Client-Update-Available` and `X-Client-Upgrade-Url`. Requests that name no version or an unknown platform pass unless `unversioned` or `unknown_platform` is `refuse`. The metric `quay_client_refusals_total` counts refusals by route, platform and reason. Routes without a policy are as before.
