@@ -20,6 +20,9 @@ func same[T comparable](what string, got, want T) error {
 
 func (s *suite) id(prefix string) string { s.seq++; return fmt.Sprintf("%s-%d", prefix, s.seq) }
 
+// last is the ID of the request before.
+func (s *suite) last() string { return fmt.Sprintf("chat-%d", s.seq) }
+
 // chat asks the app's model through quay.
 func (s *suite) chat(u *user, id, prompt string, stream bool) (answer, error) {
 	return u.as(s.ctx, "POST", appURL+"/api/chat", map[string]any{"id": id, "prompt": prompt, "stream": stream})

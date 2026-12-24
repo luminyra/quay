@@ -121,6 +121,27 @@ func (p *platform) makeSecrets() error {
 	return nil
 }
 
+// lockFile is this user's on this machine, whatever directory a run is of:
+// its ports and containers are the same.
+func lockFile() string { return filepath.Join(os.TempDir(), "luminyra-chain.lock") }
+
+// claim locks path until the process ends, and fails when another run has.
+func claim(path string) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		return fmt.Errorf("another run is under way (%s is locked)", path)
+	}
+	held = f
+	return nil
+}
+
+// held is the lock: a file that nobody refers to is closed.
+var held *os.File
+
 // checkPorts fails when anything listens on a port of the chain.
 func checkPorts() error {
 	var busy []string

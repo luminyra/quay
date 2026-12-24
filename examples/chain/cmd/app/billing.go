@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -21,22 +22,65 @@ const currency = "MCU"
 // charging is how the app charges. Its times are short for the checks to
 // see their ends; till/sdk/usage has defaults for an app that people use.
 func (a *app) charging() usage.Config {
-	return usage.Config{CallTimeout: 20 * time.Second, Grace: 10 * time.Second, Settled: a.tell}
+	return usage.Config{CallTimeout: 20 * time.Second, Grace: 10 * time.Second, Settled: a.settled}
 }
 
 func chargeID(user, request string) string { return user + ":" + request }
 
+// What is held for a request before weir is asked: the most it may cost. A
+// prompt has no more tokens than bytes, but for the few that frame a message,
+// and an answer no more than it was allowed. The prices are those of the
+// dearest model that weir may choose, in MCU a token, and go up with it.
+//
+// What a request costs beyond its hold is taken too, but only while the
+// customer has it, so an app that holds too little gives some away.
+const (
+	inputPrice  = 6
+	outputPrice = 30
+	framing     = 100
+	maxTokens   = 500
+	maxPrompt   = 64 << 10 // bytes
+)
+
+func maxCost(prompt string) int64 {
+	return int64(len(prompt)+framing)*inputPrice + maxTokens*outputPrice
+}
+
+// withheld is weir's error kind of a request that weir could not account
+// for and therefore did not let end. That is no fault of the customer's, who
+// got no whole answer, so it is free, whatever the vendor took.
+const withheld = "usage_unavailable"
+
+// checkCosts fails when weir cannot say what requests cost: then it would
+// know of none, and all would be free. A weir that is away may still.
+func (a *app) checkCosts(ctx context.Context) error {
+	t, err := a.billing.Token(ctx)
+	if err == nil {
+		err = a.weir(ctx, "GET", "/weir/v1/app/usage", "Bearer "+t, nil, new(any))
+	}
+	if refused, ok := errors.AsType[*weirError](err); ok && (refused.status == 403 || refused.status == 404) {
+		return fmt.Errorf("weir does not tell the app its costs; it takes a weir with /weir/v1/app/costs and the role weir.usage.read: %w", err)
+	}
+	if err != nil {
+		slog.Warn("weir cannot be asked for costs yet", slog.Any("error", err))
+	}
+	return nil
+}
+
 // cost is the app's meter: what weir says of the request with the charge's
-// trace ID.
+// trace ID, but for what it withheld.
 func (a *app) cost(ctx context.Context, c usage.Charge) (usage.Reading, error) {
 	t, err := a.billing.Token(ctx)
 	if err != nil {
 		return usage.Reading{}, err
 	}
 	var trace struct {
-		Status  string      `json:"status"`
-		Settled bool        `json:"settled"`
-		Cost    toll.Amount `json:"cost"` // nano-dollars
+		Status   string `json:"status"`
+		Settled  bool   `json:"settled"`
+		Requests []struct {
+			ErrorKind string      `json:"error_kind"`
+			Cost      toll.Amount `json:"cost"` // nano-dollars
+		} `json:"requests"`
 	}
 	err = a.weir(ctx, "GET", "/weir/v1/app/costs/"+c.Ref, "Bearer "+t, nil, &trace)
 	var refused *weirError
@@ -46,7 +90,13 @@ func (a *app) cost(ctx context.Context, c usage.Charge) (usage.Reading, error) {
 	case err != nil:
 		return usage.Reading{}, err
 	case trace.Settled:
-		return usage.Reading{Status: usage.Final, Cost: (int64(trace.Cost) + 999) / 1000}, nil // rounded up
+		var cost int64
+		for _, r := range trace.Requests {
+			if r.ErrorKind != withheld {
+				cost += int64(r.Cost)
+			}
+		}
+		return usage.Reading{Status: usage.Final, Cost: (cost + 999) / 1000}, nil // rounded up
 	case trace.Status == "unknown":
 		return usage.Reading{Status: usage.Unknown}, nil
 	}
@@ -60,11 +110,31 @@ func (a *app) left(ctx context.Context, user string) (string, error) {
 	return usd(b.GetAvailable()), err
 }
 
+// settled hears of every charge that ended.
+func (a *app) settled(ctx context.Context, c usage.Charge) error {
+	if err := a.tell(ctx, c); err != nil {
+		return err // and is called again
+	}
+	a.mu.Lock()
+	answered := a.answered[c.ID]
+	delete(a.answered, c.ID)
+	a.mu.Unlock()
+	log := slog.With(slog.String("charge", c.ID), slog.String("trace", c.Ref))
+	switch {
+	case c.State == usage.Unpriced:
+		log.Warn("the cost is not known: look into it")
+	case c.State == usage.Unmetered && answered:
+		log.Error("an answer was free, since weir knows nothing of it: does the application there still have durable_usage?")
+	case c.State == usage.Unmetered:
+		log.Warn("weir knows nothing of a request")
+	case c.State == usage.Short:
+		log.Warn("a request cost more than was held, and than the customer had left", slog.Int64("cost", c.Cost), slog.Int64("paid", c.Paid))
+	}
+	return nil
+}
+
 // tell has bell tell the customer what a request cost, once.
 func (a *app) tell(ctx context.Context, c usage.Charge) error {
-	if c.State == usage.Unpriced {
-		slog.Warn("the cost is not known: look into it", slog.String("charge", c.ID), slog.String("trace", c.Ref))
-	}
 	if c.Paid == 0 {
 		return nil
 	}

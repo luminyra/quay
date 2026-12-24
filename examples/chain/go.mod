@@ -7,9 +7,9 @@ require (
 	github.com/luminyra/bell/sdk v0.4.0
 	github.com/luminyra/mast/sdk v0.1.0
 	github.com/luminyra/seal v0.10.0
-	github.com/luminyra/till/api v0.5.0
+	github.com/luminyra/till/api v0.5.1-0.20261224040350-6f7b2a30516e
 	github.com/luminyra/till/event v0.1.0
-	github.com/luminyra/till/sdk v0.7.1-0.20261224040855-cbcfe79645fd
+	github.com/luminyra/till/sdk v0.7.1-0.20261224051157-63becc64ee5d
 	github.com/luminyra/toll v0.5.0
 	github.com/luminyra/vane v0.2.2
 	github.com/luminyra/ward/sdk v0.9.0

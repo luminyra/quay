@@ -7,7 +7,12 @@
 //
 // weir knows what a request cost and till keeps the credit, but neither
 // knows of the other. The app connects them with till/sdk/usage: billing.go
-// says what a request cost, and the package does the rest.
+// says what a request may cost and what it did, and the package does the
+// rest.
+//
+// All of it runs on one machine, where the app talks to till, bell and mast
+// without TLS (Insecure) and to ward and weir over HTTP. Between machines,
+// leave Insecure out and use https URLs.
 package main
 
 import (
@@ -54,13 +59,16 @@ type app struct {
 	syncer      *mast.Syncer
 	reporter    *mast.Reporter
 	charges     *usage.Charges
-	http        *http.Client
+	http        *http.Client // for calls that answer at once
+	streams     *http.Client // for models, which take their time
 
-	mu     sync.Mutex
-	logins map[string]login    // pending sign-ins by state
-	keys   map[string]string   // each user's weir key
-	paid   map[string][]string // payment ID -> IDs of till's events about it
-	dir    string
+	mu       sync.Mutex
+	logins   map[string]login       // pending sign-ins by state
+	keys     map[string]string      // each user's weir key
+	making   map[string]*sync.Mutex // held while a user's key is made
+	answered map[string]bool        // charges of requests that got an answer
+	paid     map[string][]string    // payment ID -> IDs of till's events about it
+	dir      string
 }
 
 func env(name string) string {
@@ -83,8 +91,8 @@ func main() {
 
 func run(ctx context.Context) error {
 	a := &app{ward: env("WARD_ISSUER"), appID: env("WARD_APP"), secret: env("WARD_SECRET_KEY"), self: env("APP_URL"),
-		models: env("MODELS_URL"), dir: env("STATE_DIR"), http: &http.Client{},
-		logins: map[string]login{}, keys: map[string]string{}, paid: map[string][]string{}}
+		models: env("MODELS_URL"), dir: env("STATE_DIR"), http: &http.Client{Timeout: 10 * time.Second}, streams: &http.Client{},
+		logins: map[string]login{}, keys: map[string]string{}, making: map[string]*sync.Mutex{}, answered: map[string]bool{}, paid: map[string][]string{}}
 	var err error
 	if a.verifier, err = ward.NewVerifier(ward.VerifierConfig{Issuer: a.ward, Apps: []string{a.appID}, GatewaySecrets: []string{env("IDENTITY_SECRET")},
 		JWKS: seal.JWKSConfig{AllowHTTP: true}}); err != nil {
@@ -92,6 +100,9 @@ func run(ctx context.Context) error {
 	}
 	if a.billing, err = a.identify(ctx, "billing", env("BILLING_CODE")); err != nil {
 		return fmt.Errorf("the backend's own identity: %w", err)
+	}
+	if err := a.checkCosts(ctx); err != nil {
+		return err
 	}
 	if a.provisioner, err = a.identify(ctx, "keys", env("KEYS_CODE")); err != nil {
 		return fmt.Errorf("the backend's own identity: %w", err)
@@ -211,19 +222,15 @@ type chatRequest struct {
 	ID string `json:"id"`
 }
 
-// maxCost is the most one request may cost, in MCU, millionths of a US
-// dollar: what is held before weir is asked. It covers maxTokens of output
-// at the dearest model's price.
-const (
-	maxCost   = 30_000
-	maxTokens = 500
-)
-
 func (a *app) chat(w http.ResponseWriter, r *http.Request) {
 	who, _ := ward.FromContext(r.Context())
 	var in chatRequest
 	if json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in) != nil || in.Prompt == "" || in.ID == "" {
 		refuse(w, 400, "bad_request")
+		return
+	}
+	if len(in.Prompt) > maxPrompt {
+		refuse(w, 413, "prompt_too_long")
 		return
 	}
 	model := "standard"
@@ -238,7 +245,7 @@ func (a *app) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	trace := hex.EncodeToString(random(16))
 	c, err := a.charges.Hold(r.Context(), usage.Request{ID: chargeID(who.UserID, in.ID), Customer: who.UserID, Currency: currency,
-		Max: maxCost, Ref: trace, Note: "Model request " + in.ID})
+		Max: maxCost(in.Prompt), Ref: trace, Note: "Model request " + in.ID})
 	switch {
 	case errors.Is(err, usage.ErrNoCredit):
 		a.lowCredit(r.Context(), who.UserID)
@@ -246,6 +253,9 @@ func (a *app) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, usage.ErrExists):
 		refuse(w, 409, "already_asked")
+		return
+	case errors.Is(err, usage.ErrInvalid): // the ID, which the caller chose
+		refuse(w, 400, "bad_request_id")
 		return
 	case err != nil:
 		slog.Error("no hold", slog.String("user", who.UserID), slog.Any("error", err))
@@ -263,12 +273,17 @@ func (a *app) chat(w http.ResponseWriter, r *http.Request) {
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Traceparent", "00-"+trace+"-"+trace[:16]+"-01")
-	resp, err := a.http.Do(req)
+	resp, err := a.streams.Do(req)
 	if err != nil {
 		refuse(w, 502, "models_unavailable")
 		return
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == 200 {
+		a.mu.Lock()
+		a.answered[c.ID] = true
+		a.mu.Unlock()
+	}
 	h := w.Header()
 	h.Set("X-Charge-Id", c.ID)
 	h.Set("X-Model", model)

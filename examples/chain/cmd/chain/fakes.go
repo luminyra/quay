@@ -13,8 +13,9 @@ import (
 )
 
 // vendor is a fake model vendor with OpenAI's Chat Completions API. A
-// message asks for its token counts, "in=1200 out=300", or gets the
-// defaults, so that what a call must cost is known beforehand.
+// message asks for its token counts, "in=1200 out=300" and, of those in,
+// "cached=100", or gets the defaults, so that what a call must cost is known
+// beforehand.
 type vendor struct {
 	name string
 	mu   sync.Mutex
@@ -71,7 +72,7 @@ func (v *vendor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "slow":
 		time.Sleep(3 * time.Second)
 	}
-	input, output := int64(defaultInput), int64(defaultOutput)
+	input, output, cached := int64(defaultInput), int64(defaultOutput), int64(0)
 	if n := len(in.Messages); n > 0 {
 		for f := range strings.FieldsSeq(fmt.Sprint(in.Messages[n-1].Content)) {
 			if s, ok := strings.CutPrefix(f, "in="); ok {
@@ -80,9 +81,13 @@ func (v *vendor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if s, ok := strings.CutPrefix(f, "out="); ok {
 				output, _ = strconv.ParseInt(s, 10, 64)
 			}
+			if s, ok := strings.CutPrefix(f, "cached="); ok {
+				cached, _ = strconv.ParseInt(s, 10, 64)
+			}
 		}
 	}
-	usage := map[string]any{"prompt_tokens": input, "completion_tokens": output, "total_tokens": input + output}
+	usage := map[string]any{"prompt_tokens": input, "completion_tokens": output, "total_tokens": input + output,
+		"prompt_tokens_details": map[string]any{"cached_tokens": cached}}
 	id := "chatcmpl-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	if !in.Stream {
 		w.Header().Set("Content-Type", "application/json")

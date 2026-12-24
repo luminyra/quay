@@ -11,18 +11,30 @@ An example app, Scribe, on the whole platform, and a program that checks the cha
 
 It needs Go, a running Docker and a C compiler, and about 1 GB of memory. It builds ward, weir, till, bell, mast and quay from the repositories beside quay's, with the libraries that the `go.work` there lists; `LUMINYRA_WORKSPACE` names a workspace whose repositories stand in for those that are not beside it. Run it before releasing any of them.
 
-It runs beside [`../platform`](../platform) and anything else: its ports are 27025 to 27173, and its secrets, databases and containers (Compose project `luminyra-chain`) are its own and new each time. Models, Stripe, mail and the chat robot are fakes on this machine; nothing reaches a vendor.
+One run at a time: a second one, from any directory, ends before it touches anything. It runs beside [`../platform`](../platform) and anything else: its ports are 27025 to 27173, and its secrets, databases and containers (Compose project `luminyra-chain`) are its own and new each time. Models, Stripe, mail and the chat robot are fakes on this machine; nothing reaches a vendor.
 
 | | |
 | --- | --- |
 | [`cmd/app`](cmd/app) | The example app. It uses the services' SDKs and public APIs alone. |
-| [`cmd/app/billing.go`](cmd/app/billing.go) | How it charges for model calls: [`till/sdk/usage`](https://github.com/luminyra/till/tree/main/sdk#charging-for-usage) holds, takes, retries and recovers, and the app says what weir says a call cost. |
+| [`cmd/app/billing.go`](cmd/app/billing.go) | How it charges for model calls: [`till/sdk/usage`](https://github.com/luminyra/till/tree/main/sdk#charging-for-usage) holds, takes, retries and recovers, and the app says what a call may cost and what weir says it did. |
 | [`cmd/chain`](cmd/chain) | Starts everything and checks it. `config.go` has every service's configuration, `normal.go` the checks of the working chain, `faults.go` those with services stopped, events repeated and clocks moved. |
 | [`compose.yaml`](compose.yaml) | PostgreSQL, NATS and Mailpit, those of `../platform`. |
 
 The services run as processes rather than in the containers of `../platform`, because the checks kill them in the middle of a request and move their clocks over midnight, without touching the machine's. `clock/clock.c` does that on macOS; elsewhere the check of midnight is skipped, and says so.
 
 Logs are in `.run/logs` and the results in `.run/results.json`. Neither is for the repository.
+
+## What a request is charged
+
+- **Before it**, the most it may cost is held: the prompt's bytes as tokens, since a token is at least a byte, and the longest answer, at the dearest model's prices. A prompt over 64 KiB is refused.
+- **After it**, what weir says it cost is taken, rounded up to a millionth of a dollar, also what is over the hold.
+- **A user who leaves**, or a stream that breaks off, is charged weir's estimate of what was used.
+- **An answer that weir withheld** because it could not store the usage, `error_kind` `usage_unavailable`, is free.
+- **A cost that weir does not know**, as after a crash, is not charged, and logged. An answer that weir knows nothing of is logged as an error, and the app does not start on a weir without the costs API.
+
+## To do otherwise in production
+
+The app runs as one process on one machine, and says so where that shows: it calls till, bell and mast without TLS, and keeps sign-ins under way and its users' weir keys in memory and a file rather than in its database, encrypted.
 
 ## How the app is allowed in
 

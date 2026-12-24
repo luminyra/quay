@@ -77,6 +77,11 @@ func (s *suite) run(group string, f func()) {
 func main() {
 	root, _ := os.Getwd()
 	p := &platform{root: root, dir: filepath.Join(root, ".run"), procs: map[string]*process{}}
+	// Until the platform is this run's alone, it touches and removes nothing.
+	if err := claim(lockFile()); err != nil {
+		fmt.Fprintln(os.Stderr, "chain:", err)
+		os.Exit(2)
+	}
 	if len(os.Args) > 1 && os.Args[1] == "clean" {
 		if err := os.MkdirAll(p.path("state"), 0o700); err == nil {
 			p.clean()
@@ -86,6 +91,10 @@ func main() {
 	keep := flag.Bool("keep", false, "leave the platform running until Ctrl-C")
 	only := flag.String("only", "", "groups to run, separated by commas")
 	flag.Parse()
+	if err := checkPorts(); err != nil {
+		fmt.Fprintf(os.Stderr, "chain: %v; ./run.sh clean stops what an interrupted run left\n", err)
+		os.Exit(2)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	s := &suite{platform: p, ctx: ctx, only: map[string]bool{}}
@@ -100,10 +109,6 @@ func main() {
 }
 
 func (s *suite) main(keep bool) int {
-	if err := checkPorts(); err != nil {
-		fmt.Fprintln(os.Stderr, "chain:", err)
-		return 2
-	}
 	for _, d := range []string{"config/templates", "state", "home", "pids", "logs"} {
 		os.RemoveAll(s.path(d))
 		if err := os.MkdirAll(s.path(d), 0o700); err != nil {

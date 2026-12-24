@@ -25,6 +25,10 @@ const (
 const standard = 1200*3 + 300*15 // MCU of the usual prompt at vendor A
 const usual = "in=1200 out=300"
 
+// withheld is weir's error kind of a request whose answer it did not let end,
+// since it could not store the usage. The app does not charge for those.
+const withheld = "usage_unavailable"
+
 type reply struct {
 	id  string
 	a   answer
@@ -50,7 +54,9 @@ func (s *suite) agreed(u *user, id string) (usage.Charge, error) {
 	rec, err := s.usage("trace_id=" + c.Ref)
 	var cost int64
 	for _, r := range rec {
-		cost += mcu(r["cost"])
+		if r["error_kind"] != withheld {
+			cost += mcu(r["cost"])
+		}
 	}
 	return c, errors.Join(err, same("till's charge and weir's cost of "+id, c.Paid, cost))
 }
@@ -241,6 +247,30 @@ func (s *suite) faults() {
 			}
 		}
 		return fmt.Sprintf("3 answers of 200, %d MCU", 3*standard), nil
+	})
+	s.check("weir withholds an answer it cannot account for: free", func() (string, error) {
+		before, err := s.balance(s.ada)
+		if err != nil {
+			return "", err
+		}
+		s.a.set("slow")
+		r := s.background(s.ada, false)
+		time.Sleep(time.Second)
+		_, err = s.sql("weir", "ALTER TABLE usage_logs RENAME TO usage_logs_away")
+		s.a.set("")
+		got := <-r
+		_, err2 := s.sql("weir", "ALTER TABLE usage_logs_away RENAME TO usage_logs")
+		if err := errors.Join(err, got.err, err2, same("the answer", got.a.status, 503)); err != nil {
+			return "", err
+		}
+		c, err := s.settled(s.ada, got.id)
+		rec, err2 := s.usage("trace_id=" + c.Ref)
+		after, err3 := s.balance(s.ada)
+		if len(rec) != 1 {
+			return "", errors.Join(err, err2, err3, fmt.Errorf("weir has %d records", len(rec)))
+		}
+		return fmt.Sprintf("the user got 503; weir: %v, cost %v; till: %s", rec[0]["error_kind"], rec[0]["cost"], c.State),
+			errors.Join(err, err2, err3, same("weir's cost", mcu(rec[0]["cost"]), standard), same("the kind", fmt.Sprint(rec[0]["error_kind"]), withheld), same("state", c.State, usage.Free), same("balance", after, before))
 	})
 	// weir needs over a minute to say that nobody knows what it cost.
 	var lost reply
@@ -573,7 +603,7 @@ func (s *suite) books() {
 			})
 			charged, traces, _, err1 := s.chargesOf(u)
 			sums, _, err2 := s.ledger(u)
-			traced, err3 := s.sql("weir", "SELECT coalesce(sum((cost + 999) / 1000), 0) FROM usage_logs WHERE trace_id IN ('"+strings.Join(traces, "','")+"')")
+			traced, err3 := s.sql("weir", "SELECT coalesce(sum((cost + 999) / 1000), 0) FROM usage_logs WHERE trace_id IN ('"+strings.Join(traces, "','")+"') AND error_kind <> '"+withheld+"'")
 			weir := number(strings.TrimSpace(traced))
 			if err := errors.Join(err, err1, err2, err3, same(name+": till's spends", -sums["spend"], charged), same(name+": weir's cost", weir, charged)); err != nil {
 				return fmt.Sprint(sums), err

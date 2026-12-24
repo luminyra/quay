@@ -374,10 +374,25 @@ func (s *suite) models() {
 		return e, err
 	})
 	s.check("a fraction of an MCU is rounded up", func() (string, error) {
-		// 1 token in at next-a's price is 1 MCU; at 3 and 15 none is a fraction,
-		// so this is an answer of a few tokens.
-		e, _, err := s.asked(s.ada, "in=1 out=1", false, 200, 18)
-		return e, err
+		// A cached token is 0.3 MCU: 3 + 0.3 + 15.
+		e, r, err := s.asked(s.ada, "in=2 cached=1 out=1", false, 200, 19)
+		return e, errors.Join(err, same("weir's cost", fmt.Sprint(r["cost"]), "0.0000183"))
+	})
+	s.check("a cost over the hold is taken whole", func() (string, error) {
+		// More tokens than the prompt has bytes, as no vendor should count.
+		e, _, err := s.asked(s.ada, "in=5000 out=300", false, 200, priced(5000, 300, 3, 15))
+		c, err2 := s.settled(s.ada, s.last())
+		return fmt.Sprintf("held %d; %s", c.Max, e), errors.Join(err, err2, same("a cost over the hold", c.Cost > c.Max, true))
+	})
+	s.check("a request ID that cannot be is the caller's mistake", func() (string, error) {
+		n := s.a.count()
+		for _, id := range []string{"a b", "é", "x:rest", strings.Repeat("a", 200)} {
+			a, err := s.chat(s.ada, id, "hello", false)
+			if err := errors.Join(err, same(id, a.status, 400)); err != nil {
+				return "", err
+			}
+		}
+		return "400, and none reached the vendor", same("requests to A", s.a.count(), n)
 	})
 	for _, mode := range []string{"500", "429"} {
 		for _, stream := range []bool{false, true} {
@@ -554,6 +569,26 @@ func (s *suite) credit() {
 		return fmt.Sprintf("%d served, %d refused with 402, 50000 − %d = %d MCU; a refund of the spent pack: %d %s", served, 10-served, cost, b.balance, r.status, r.str("detail")),
 			errors.Join(err, err2, same("balance", b, balance{50_000 - cost, 50_000 - cost, 0}), same("the refund", r.status, 400))
 	})
+	s.check("a long prompt is held for, and one too long refused", func() (string, error) {
+		before, err := s.balance(s.bob)
+		n := s.a.count()
+		poor, err2 := s.chat(s.bob, s.id("chat"), long(30_000), false)
+		huge, err3 := s.chat(s.ada, s.id("chat"), long(300_000), false)
+		if err := errors.Join(err, err2, err3, same("bob's request", poor.status, 402), same("a prompt of 300 kB", huge.status, 413), same("requests to A", s.a.count(), n)); err != nil {
+			return "", err
+		}
+		after, err := s.balance(s.bob)
+		e, _, err2 := s.asked(s.ada, long(30_000), false, 200, priced(30_000, 300, 3, 15))
+		c, err3 := s.settled(s.ada, s.last())
+		return fmt.Sprintf("30000 tokens for bob, who has %d MCU: 402; for ada, held %d: %s", before.available, c.Max, e),
+			errors.Join(err, err2, err3, same("bob's balance", after, before), same("a cost within the hold", c.Cost <= c.Max, true))
+	})
+}
+
+// long is a prompt of n bytes, and as many tokens.
+func long(n int) string {
+	head := fmt.Sprintf("in=%d out=300 ", n)
+	return head + strings.Repeat("x", n-len(head))
 }
 
 func (s *suite) prefer(u *user, p map[string]any) error {

@@ -10,28 +10,67 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/luminyra/seal"
 	ward "github.com/luminyra/ward/sdk"
 )
 
 // login is a sign-in between /auth/login and /auth/callback.
-type login struct{ verifier, nonce, cookie string }
+type login struct {
+	verifier, nonce, cookie string
+	until                   time.Time
+}
+
+// A sign-in may take loginTime, and maxLogins may be under way at once:
+// anybody can begin one, so they must not pile up. They are in memory, so an
+// app of several processes keeps them elsewhere, such as in its database.
+const (
+	loginTime = 10 * time.Minute
+	maxLogins = 10_000
+)
+
+// remember keeps a sign-in, unless too many are under way.
+func (a *app) remember(state string, l login) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.logins) >= maxLogins {
+		maps.DeleteFunc(a.logins, func(_ string, l login) bool { return time.Now().After(l.until) })
+	}
+	if len(a.logins) >= maxLogins {
+		return false
+	}
+	a.logins[state] = l
+	return true
+}
+
+// recall forgets a sign-in and returns it, if it is still good.
+func (a *app) recall(state string) (login, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	l, ok := a.logins[state]
+	delete(a.logins, state)
+	return l, ok && time.Now().Before(l.until)
+}
 
 func token() string { return base64.RawURLEncoding.EncodeToString([]byte(rand.Text())) }
 
 // login sends the browser to ward's login page.
 func (a *app) login(w http.ResponseWriter, r *http.Request) {
-	state, l := token(), login{verifier: token() + token(), nonce: token(), cookie: token()}
-	a.mu.Lock()
-	a.logins[state] = l
-	a.mu.Unlock()
-	http.SetCookie(w, &http.Cookie{Name: "scribe_login", Value: l.cookie, Path: "/auth", HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 600})
+	state, l := token(), login{verifier: token() + token(), nonce: token(), cookie: token(), until: time.Now().Add(loginTime)}
+	if !a.remember(state, l) {
+		refuse(w, 503, "too_many_sign_ins")
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: "scribe_login", Value: l.cookie, Path: "/auth", HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		Secure: strings.HasPrefix(a.self, "https:"), MaxAge: int(loginTime.Seconds())})
 	sum := sha256.Sum256([]byte(l.verifier))
 	q := url.Values{"response_type": {"code"}, "client_id": {a.appID}, "redirect_uri": {a.self + "/auth/callback"},
 		"scope": {"openid email profile"}, "state": {state}, "nonce": {l.nonce},
@@ -66,10 +105,7 @@ func (a *app) token(ctx context.Context, form url.Values) (tokens, int, error) {
 // whose client is a program keeps them there.
 func (a *app) callback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	a.mu.Lock()
-	l, ok := a.logins[q.Get("state")]
-	delete(a.logins, q.Get("state"))
-	a.mu.Unlock()
+	l, ok := a.recall(q.Get("state"))
 	cookie, err := r.Cookie("scribe_login")
 	if !ok || err != nil || cookie.Value != l.cookie {
 		refuse(w, 400, "bad_state")
@@ -131,7 +167,7 @@ func (a *app) identify(ctx context.Context, name, code string) (*ward.MachineTok
 		if err := os.WriteFile(keyFile, pem, 0o600); err != nil {
 			return nil, err
 		}
-		enrolled, err := ward.EnrollMachine(ctx, nil, a.ward, code, key, "scribe-"+name)
+		enrolled, err := ward.EnrollMachine(ctx, a.http, a.ward, code, key, "scribe-"+name)
 		if err != nil {
 			return nil, err
 		}
@@ -189,11 +225,22 @@ func (e *weirError) Error() string { return fmt.Sprintf("weir: %d %s", e.status,
 // makes the member of a ward user when they first call it, so the app calls
 // it with their token, then makes the member a key in its application and
 // project, for usage to be told apart. That takes weir.admin, which the
-// identity that reads costs does not have.
+// identity that reads costs does not have. While it is made, only the same
+// user's requests wait.
 func (a *app) modelKey(ctx context.Context, who ward.Identity, bearer string) (string, error) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	if k := a.keys[who.UserID]; k != "" {
+	making := a.making[who.UserID]
+	if making == nil {
+		making = &sync.Mutex{}
+		a.making[who.UserID] = making
+	}
+	a.mu.Unlock()
+	making.Lock()
+	defer making.Unlock()
+	a.mu.Lock()
+	k := a.keys[who.UserID]
+	a.mu.Unlock()
+	if k != "" {
 		return k, nil
 	}
 	var me struct {
@@ -215,6 +262,8 @@ func (a *app) modelKey(ctx context.Context, who ward.Identity, bearer string) (s
 		"member": me.Member.ID, "application": "scribe", "project": "scribe-prod", "name": "scribe"}, &made); err != nil {
 		return "", err
 	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	a.keys[who.UserID] = made.Key
 	b, _ := json.Marshal(a.keys)
 	return made.Key, os.WriteFile(filepath.Join(a.dir, "keys.json"), b, 0o600)

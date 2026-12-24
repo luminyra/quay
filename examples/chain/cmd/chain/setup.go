@@ -179,7 +179,7 @@ func (s *suite) setupWeir() (string, error) {
 	}{
 		{"POST", "/providers", 201, obj{"name": "vendor-a", "preset": "openai-compatible", "endpoints": obj{"openai": local(portVendorA, "/v1")}, "credential": "sk-vendor-a"}},
 		{"POST", "/providers", 201, obj{"name": "vendor-b", "preset": "openai-compatible", "endpoints": obj{"openai": local(portVendorB, "/v1")}, "credential": "sk-vendor-b"}},
-		{"PUT", "/models/std-a", 200, obj{"price": obj{"rates": obj{"input_tokens": "3", "output_tokens": "15"}}}},
+		{"PUT", "/models/std-a", 200, obj{"price": obj{"rates": obj{"input_tokens": "3", "cache_read_tokens": "0.3", "output_tokens": "15"}}}},
 		{"PUT", "/models/std-b", 200, obj{"price": obj{"rates": obj{"input_tokens": "6", "output_tokens": "30"}}}},
 		{"PUT", "/models/next-a", 200, obj{"price": obj{"rates": obj{"input_tokens": "1", "output_tokens": "5"}}}},
 		{"POST", "/routes", 201, obj{"name": "standard", "strategy": "priority", "stickiness": "off", "targets": []obj{
