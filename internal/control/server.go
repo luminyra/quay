@@ -344,7 +344,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) error {
 	out := map[string]any{
 		"active":    summary(rev),
 		"draft":     map[string]any{"changes": len(Changes(resourcesOf(rev), Resources(items)))},
-		"resources": map[string]int{"providers": counts[KindProvider], "clusters": counts[KindCluster], "routes": counts[KindRoute]},
+		"resources": map[string]int{"providers": counts[KindProvider], "client_policies": counts[KindClientPolicy], "clusters": counts[KindCluster], "routes": counts[KindRoute]},
 		"nodes":     map[string]any{"total": len(nodes), "states": states},
 		"consul":    nil,
 	}
@@ -369,7 +369,7 @@ func (s *Server) listResources(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	kind := Kind(r.URL.Query().Get("kind"))
 	if kind != "" && !kind.Valid() {
-		return badRequest("kind must be provider, cluster or route")
+		return badRequest("kind must be provider, client_policy, cluster or route")
 	}
 	rev, err := s.published(ctx)
 	if err != nil {
@@ -401,7 +401,7 @@ func (s *Server) listResources(w http.ResponseWriter, r *http.Request) error {
 func pathKind(r *http.Request) (Kind, string, error) {
 	k, name := Kind(r.PathValue("kind")), r.PathValue("name")
 	if !k.Valid() {
-		return "", "", apiError{http.StatusNotFound, "kind must be provider, cluster or route"}
+		return "", "", apiError{http.StatusNotFound, "kind must be provider, client_policy, cluster or route"}
 	}
 	return k, name, nil
 }

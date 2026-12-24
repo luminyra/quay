@@ -1,11 +1,11 @@
 -- The schema of quay's control plane. Until 1.0 this migration changes in
 -- place instead of gaining new ones.
 
--- The draft: every provider, cluster and route as editors left it, published
--- or not. version rises with each change, so that two editors cannot
--- overwrite each other unawares.
+-- The draft: every provider, client policy, cluster and route as editors left
+-- it, published or not. version rises with each change, so that two editors
+-- cannot overwrite each other unawares.
 CREATE TABLE quay_resources (
-	kind TEXT NOT NULL CHECK (kind IN ('provider', 'cluster', 'route')),
+	kind TEXT NOT NULL CHECK (kind IN ('provider', 'client_policy', 'cluster', 'route')),
 	name TEXT NOT NULL,
 	spec JSONB NOT NULL,
 	version BIGINT NOT NULL CHECK (version > 0),

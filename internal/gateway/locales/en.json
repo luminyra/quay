@@ -27,5 +27,8 @@
   "lane/INVALID_RESPONSE": "the upstream sent an invalid response",
   "quay/RATE_LIMITED": "too many requests",
   "quay/CIRCUIT_OPEN": "the upstream is failing; retry later",
-  "quay/AUTHORIZATION_UNAVAILABLE": "the request cannot be authorized now; retry"
+  "quay/AUTHORIZATION_UNAVAILABLE": "the request cannot be authorized now; retry",
+  "quay/CLIENT_OUTDATED": "this version is no longer supported; update to continue",
+  "quay/CLIENT_VERSION_REQUIRED": "the client must name its platform and version; update to continue",
+  "quay/CLIENT_PLATFORM_UNSUPPORTED": "this platform is not supported"
 }

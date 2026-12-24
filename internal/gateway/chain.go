@@ -133,8 +133,10 @@ type grpcWriter struct {
 	http.ResponseWriter
 	request     *http.Request
 	contentType string
-	message     string // of quay's own rejection, translated
-	reached     bool   // the request passed quay's middleware
+	message     string     // of quay's own rejection, translated
+	code        trans.Code // of quay's own rejection, or OK to tell it from the status
+	details     string     // the value of grpc-status-details-bin, or ""
+	reached     bool       // the request passed quay's middleware
 	replaced    bool
 }
 
@@ -187,6 +189,12 @@ func (w *grpcWriter) WriteHeader(status int) {
 		code = trans.DeadlineExceeded
 	case http.StatusNotFound:
 		code = trans.Unimplemented
+	}
+	if w.code != trans.OK {
+		code = w.code
+	}
+	if w.details != "" {
+		h.Set("Grpc-Status-Details-Bin", w.details)
 	}
 	h.Del("Content-Length")
 	h.Set("Content-Type", w.contentType)

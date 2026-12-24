@@ -1,7 +1,7 @@
-// Package control is quay's control plane: it keeps the routes, clusters and
-// authentication providers of a fleet of gateways in PostgreSQL, publishes
-// them as numbered revisions, and hands each revision to the gateways that
-// ask for it.
+// Package control is quay's control plane: it keeps the routes, clusters,
+// client policies and authentication providers of a fleet of gateways in
+// PostgreSQL, publishes them as numbered revisions, and hands each revision to
+// the gateways that ask for it.
 package control
 
 import (
@@ -28,13 +28,14 @@ type Kind string
 
 // The kinds of resource, in the order a document lists them.
 const (
-	KindProvider Kind = "provider"
-	KindCluster  Kind = "cluster"
-	KindRoute    Kind = "route"
+	KindProvider     Kind = "provider"
+	KindClientPolicy Kind = "client_policy"
+	KindCluster      Kind = "cluster"
+	KindRoute        Kind = "route"
 )
 
 // Kinds lists every kind in document order.
-var Kinds = []Kind{KindProvider, KindCluster, KindRoute}
+var Kinds = []Kind{KindProvider, KindClientPolicy, KindCluster, KindRoute}
 
 // Valid reports whether k is a kind of resource.
 func (k Kind) Valid() bool { return slices.Contains(Kinds, k) }
@@ -44,6 +45,8 @@ func (k Kind) list() string {
 	switch k {
 	case KindProvider:
 		return "auth.providers"
+	case KindClientPolicy:
+		return "client_policies"
 	case KindCluster:
 		return "clusters"
 	}
@@ -54,7 +57,7 @@ func (k Kind) list() string {
 // file's keys and durations are strings such as "5s".
 type Spec = map[string]any
 
-// Resource is one provider, cluster or route.
+// Resource is one provider, client policy, cluster or route.
 type Resource struct {
 	Kind Kind   `json:"kind"`
 	Name string `json:"name"`
@@ -99,17 +102,18 @@ type managed struct {
 	Auth struct {
 		Providers []any `toml:"providers"`
 	} `toml:"auth"`
-	Clusters []any `toml:"clusters"`
-	Routes   []any `toml:"routes"`
+	ClientPolicies []any `toml:"client_policies"`
+	Clusters       []any `toml:"clusters"`
+	Routes         []any `toml:"routes"`
 }
 
-// Parse reads a document that holds [[auth.providers]], [[clusters]] and
-// [[routes]] alone, as a gateway's configuration file writes them, and
-// returns its resources, each checked as the file would be.
+// Parse reads a document that holds [[auth.providers]], [[client_policies]],
+// [[clusters]] and [[routes]] alone, as a gateway's configuration file writes
+// them, and returns its resources, each checked as the file would be.
 func Parse(data []byte) ([]Resource, error) {
 	var m managed
 	if err := toml.Unmarshal(data, &m); err != nil {
-		return nil, Problems{{Message: "the document holds auth.providers, clusters and routes alone: " + err.Error()}}
+		return nil, Problems{{Message: "the document holds auth.providers, client_policies, clusters and routes alone: " + err.Error()}}
 	}
 	var out []Resource
 	var problems Problems
@@ -120,6 +124,8 @@ func Parse(data []byte) ([]Resource, error) {
 		switch k {
 		case KindProvider:
 			items = m.Auth.Providers
+		case KindClientPolicy:
+			items = m.ClientPolicies
 		case KindCluster:
 			items = m.Clusters
 		}
@@ -296,7 +302,7 @@ func Validate(rs []Resource, v Validation) Problems {
 	return problems
 }
 
-var itemField = regexp.MustCompile(`^(auth\.providers|clusters|routes)\[(\d+)\]\.?`)
+var itemField = regexp.MustCompile(`^(auth\.providers|client_policies|clusters|routes)\[(\d+)\]\.?`)
 
 // locate names the resource that a violation of the rendered document is
 // about.

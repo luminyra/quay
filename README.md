@@ -8,13 +8,14 @@ A gRPC-first API gateway assembled from the [Luminyra](https://github.com/luminy
 - HTTP/JSON and gRPC-Web in front of gRPC services, from their `google.api.http` annotations, with no code generation;
 - JWT, API key (listed in the file or looked up in the service that issues them), HMAC and mutual TLS authentication, with a verified identity passed to backends;
 - rate limits (per replica or shared between them), concurrency caps, circuit breakers, response caching and CORS per route;
+- minimum client versions: apps that are too old are told to upgrade, with 426 or a gRPC status, before any backend sees them ([Client versions](#client-versions));
 - gradual rollouts: canary releases by weight, kept per user, organization or session that quay authenticated, and canary rules by role, organization, auth method, platform or header ([Gradual rollout](#gradual-rollout));
 - TLS termination with SNI and certificate reload or ACME, and mTLS to backends;
 - TCP forwarding for what is not HTTP;
 - its own errors in the client's language, for HTTP and gRPC, by `Accept-Language`;
 - discovery by DNS, Consul or Kubernetes EndpointSlices;
 - hot reload, graceful shutdown, zero-downtime binary upgrade, metrics and tracing;
-- a control plane, `quay control`, that keeps the providers, clusters and routes of a fleet of gateways in PostgreSQL, lets people edit them in a web console, over its API or with `quay ctl`, and publishes them as numbered revisions that every gateway follows, reports on and can be rolled back from ([Control plane](#control-plane)).
+- a control plane, `quay control`, that keeps the providers, client policies, clusters and routes of a fleet of gateways in PostgreSQL, lets people edit them in a web console, over its API or with `quay ctl`, and publishes them as numbered revisions that every gateway follows, reports on and can be rolled back from ([Control plane](#control-plane)).
 
 <p align="center"><img src="https://images.luminyra.dev/luminyra/github/quay/cover-v4.webp" alt="A lighthouse guides a paper boat." width="640"></p>
 
@@ -97,9 +98,10 @@ The file is [TOML](https://toml.io). Durations are strings such as `"500ms"`, `"
 | `shared_store` | restart | where the counters of shared rate limits live |
 | `auth.providers` | yes | named ways to authenticate |
 | `auth.identity` | yes | `secret` or `secret_file` (base64 of 32 bytes or more, the file read again on each reload): signs the [identity headers](#identity-headers) |
+| `client_policies` | yes | named sets of [client versions](#client-versions) that may call |
 | `clusters` | yes | backends |
 | `routes` | yes | which requests go where, under which policies |
-| `control` | restart | take `auth.providers`, `clusters` and `routes` from a [control plane](#control-plane) instead |
+| `control` | restart | take `auth.providers`, `client_policies`, `clusters` and `routes` from a [control plane](#control-plane) instead |
 
 A change to a `restart` section is logged and ignored until the next start or binary upgrade.
 
@@ -287,7 +289,7 @@ The keys are [lane](https://github.com/luminyra/lane)'s, plus `upstream_tls`.
 
 ### plugins
 
-They run in this order: CORS, `max_concurrency`, `global`, `per_ip`, authentication, `per_subject`, `external_auth`, then the route's [rollout](#gradual-rollout) (`canary` and `split_by.identity`), `cache`, `circuit_breaker`. So preflight requests need no credentials, and `per_ip` also limits attempts to guess them.
+They run in this order: CORS, `client_policy`, `max_concurrency`, `global`, `per_ip`, authentication, `per_subject`, `external_auth`, then the route's [rollout](#gradual-rollout) (`canary` and `split_by.identity`), `cache`, `circuit_breaker`. So preflight requests need no credentials, and `per_ip` also limits attempts to guess them.
 
 ```toml
 [[routes]]
@@ -295,6 +297,7 @@ name = "orders"
 cluster = "orders"
 
 [routes.plugins]
+client_policy = "apps"           # which client versions may call, see Client versions
 max_concurrency = 200            # requests and streams in progress
 external_auth = { url = "http://authz:9000/check", headers = ["Authorization"], upstream_headers = ["X-User-Role"] }
 circuit_breaker = { failure_rate = 0.5, window = "30s", min_requests = 20, cooldown = "10s" }   # or failures = 5
@@ -323,9 +326,101 @@ max_age = "10m"
 
 `roles` and `org_roles` come from a token's `roles` and `org_roles` claims, which ward issues; `org_roles` also needs an organization (`org_id`). A caller without one of them gets 403. API keys, HMAC and mTLS carry no roles.
 
-A rejection is 401, 403 or 429 (503 when credentials cannot be checked) as `application/problem+json`, and a gRPC status for gRPC and gRPC-Web callers. A rejected request never reaches the backend. A route that limits `match.methods` must include `OPTIONS` for preflight requests to reach CORS.
+A rejection is 401, 403, 426 or 429 (503 when credentials cannot be checked) as `application/problem+json`, and a gRPC status for gRPC and gRPC-Web callers. A rejected request never reaches the backend. A route that limits `match.methods` must include `OPTIONS` for preflight requests to reach CORS.
 
 `per_ip` counts IPv6 clients by /64.
+
+### Client versions
+
+An app that is too old for its services can be told to upgrade at the gateway, so that no backend has to check. A **client policy** names the versions that may call, and any number of routes name the policy, as they name auth providers:
+
+```toml
+[[client_policies]]
+name = "apps"
+unversioned = "allow"            # requests that name no platform or no readable version; or "refuse"
+unknown_platform = "allow"       # platforms not listed below; or "refuse"
+upgrade_url = "https://example.com/get"   # for platforms without their own
+
+[client_policies.platforms]
+ios = { minimum = "2.3.0", recommended = "2.6.0", upgrade_url = "https://apps.apple.com/app/id0000000000" }
+android = { minimum = "2.4.0" }
+web = { minimum = "0" }          # every version
+
+[[routes]]
+name = "orders"
+cluster = "orders"
+plugins.auth.providers = ["users"]
+plugins.client_policy = "apps"
+```
+
+**This is compatibility, not security.** A client says about itself what it likes, so a policy keeps out nobody who wants in. Nothing is stored, and no user is told from another.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `name` | required | what routes name |
+| `platforms` | required | up to 32, by name in lower case; clients may write them in any case |
+| `platforms.<name>.minimum` | required | the oldest version admitted; `"0"` admits all |
+| `platforms.<name>.recommended` | none | below it, a request passes and its response tells of the update; not below `minimum` |
+| `platforms.<name>.upgrade_url` | `upgrade_url` | where to get the update, an http or https URL |
+| `unversioned` | `allow` | `allow` or `refuse` requests without a platform, or without a version that can be read |
+| `unknown_platform` | `allow` | `allow` or `refuse` platforms that `platforms` lacks |
+| `platform_header`, `version_header` | `X-Client-Platform`, `X-Client-Version` | the request headers, or gRPC metadata, in which a client names itself |
+| `platform_query`, `version_query` | `client_platform`, `client_version` | the query parameters that stand in for a missing header, see below |
+
+**Versions** compare by the precedence of [Semantic Versioning](https://semver.org/#spec-item-11), numbers as numbers, so 2.10 is above 2.9. What clients send, at most 64 bytes, may also have these forms:
+
+| Written | Read as |
+| --- | --- |
+| `2`, `2.3`, `2.3-beta` | `2.0.0`, `2.3.0`, `2.3.0-beta` |
+| `v2.3.1`, `2026.01.05` | `2.3.1`, `2026.1.5`: a leading `v` and leading zeros do not count |
+| `2.3.1+456`, `2.3.1.456`, `2.3.1 (456)` | `2.3.1`: a build number, also as a fourth number or in parentheses, never counts |
+| anything else, such as `latest`, `2.x` or `2.3.1_4` | no version: `unversioned` decides |
+
+Two builds of one version are therefore equal, and `minimum` and `recommended` may not have a build number. A prerelease comes before its release: `2.3.0-beta.1` is refused by `minimum = "2.3.0"` and admitted by `"2.3.0-0"`. Whatever follows a `-` is a prerelease, so name a build flavor with `+`, as in `2.3.0+play`.
+
+**A refused request** gets 426 Upgrade Required and never reaches the backend:
+
+```json
+{
+  "type": "https://quay.luminyra.dev/problems/client-outdated",
+  "title": "Upgrade Required",
+  "status": 426,
+  "detail": "this version is no longer supported; update to continue",
+  "code": "FAILED_PRECONDITION",
+  "details": [{
+    "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+    "reason": "CLIENT_OUTDATED",
+    "domain": "quay.luminyra.dev",
+    "metadata": {"platform": "ios", "minimumVersion": "2.3.0", "recommendedVersion": "2.6.0", "upgradeUrl": "https://apps.apple.com/app/id0000000000"}
+  }]
+}
+```
+
+| `reason` | When |
+| --- | --- |
+| `CLIENT_OUTDATED` | the version is below `minimum` |
+| `CLIENT_VERSION_REQUIRED` | no platform or no readable version, with `unversioned = "refuse"` |
+| `CLIENT_PLATFORM_UNSUPPORTED` | a platform that is not listed, with `unknown_platform = "refuse"` |
+
+Decide by `reason`, which does not change; `detail` is in the [client's language](#error-messages), under the keys `quay/` and the reason. `metadata` has what the policy sets and quay knows: without a known platform, `upgradeUrl` at most. gRPC and gRPC-Web callers get `FAILED_PRECONDITION`, the code for calls not to be retried until something else has changed, with the same `ErrorInfo` in `grpc-status-details-bin`.
+
+RFC 9110 requires a 426 to name a protocol in `Upgrade`, since the status was made for changing the connection's protocol. Here the app is what needs upgrading, so over HTTP/1.1 quay sends `Upgrade: HTTP/1.1` with `Connection: Upgrade`, the protocol already in use: the response is well-formed, and no client or proxy is led to switch. HTTP/2 forbids both headers, and there quay leaves them out.
+
+**An available update.** Between `minimum` and `recommended` the request passes, and the response, or a gRPC call's header metadata, carries `X-Client-Update-Available` with the recommended version, and `X-Client-Upgrade-Url` when there is a URL. Neither is sent otherwise.
+
+**Browsers.** Preflights are never refused. As with other headers, a route's `cors` must list the ones that pages use, and refusals are readable by the origins it allows:
+
+```toml
+plugins.cors.allowed_headers = ["Authorization", "Content-Type", "X-Client-Platform", "X-Client-Version"]
+plugins.cors.exposed_headers = ["X-Client-Update-Available", "X-Client-Upgrade-Url"]
+# for gRPC-Web also "Grpc-Status", "Grpc-Message" and "Grpc-Status-Details-Bin"
+```
+
+Pages cannot set headers for `WebSocket` and `EventSource`. In a WebSocket handshake, and in a `GET` that accepts `text/event-stream`, quay therefore also reads the query, as in `wss://api.example.com/ws?client_platform=web&client_version=7.1.0`; elsewhere it ignores these parameters. It passes them on to the backend, and the access log has them; rename them if a backend has parameters of these names. A handshake is refused before the upgrade, but a page's `WebSocket` only sees that the connection failed, without status or reason: let the page make an ordinary request to learn why.
+
+**Order and caches.** The policy runs right after CORS, before every limit and authentication: a refusal uses up nobody's limit, and an old app learns to upgrade rather than to sign in. The [response cache](#response-cache) comes later and stores neither refusals nor the news of an update, so clients of different versions can share an entry; if a backend itself answers by version, list the header in the cache's `vary`. For caches in front of quay, every response of the route has the two headers in `Vary`.
+
+**Raising a minimum.** Set `recommended` first and `minimum` once most users have moved. Versions of an app from before it named itself are only stopped by `unversioned = "refuse"`, which also stops scripts, webhooks and other callers of the route that are no app. `quay_client_refusals_total` counts refusals by route (`http_route`), `quay_client_platform` (a platform of the policy, `unknown`, or `none`) and `quay_client_refusal` (`outdated`, `unversioned` or `unknown_platform`), never by version. The access log has `client.platform` and `client.refused`.
 
 ### Shared limits
 
@@ -618,7 +713,7 @@ Routes whose credentials a browser attaches by itself (public and mTLS routes) r
 
 ## Error messages
 
-quay answers its own errors in the language of the request's `Accept-Language` header: authentication, scopes, rate limits, concurrency caps, CORS, routing, upstream failures and transcoding errors. HTTP clients get it in the problem's `detail` and `fieldViolations`, gRPC and gRPC-Web clients, who send `accept-language` metadata, in `grpc-message`. Status, code and field names do not change, and the problem's `title` stays English. English and Simplified Chinese are built in ([glot](https://github.com/luminyra/glot)).
+quay answers its own errors in the language of the request's `Accept-Language` header: client versions, authentication, scopes, rate limits, concurrency caps, CORS, routing, upstream failures and transcoding errors. HTTP clients get it in the problem's `detail` and `fieldViolations`, gRPC and gRPC-Web clients, who send `accept-language` metadata, in `grpc-message`. Status, code and field names do not change, and the problem's `title` stays English. English and Simplified Chinese are built in ([glot](https://github.com/luminyra/glot)).
 
 ```toml
 [i18n]
@@ -641,7 +736,7 @@ What a backend answers is never rewritten on a passed-through request. quay forw
 
 ## Control plane
 
-A gateway's file is enough for one machine. For a fleet, `quay control` keeps the providers, clusters and routes in PostgreSQL, and every gateway takes them from it. People change them in the [web console](web), over the API or with `quay ctl`. A change goes into a **draft** first. Publishing the draft makes it a numbered **revision**, which never changes afterwards, and the gateways apply it within a second. Each gateway reports the revision it runs, or the one it rejected and why, and any earlier revision can be published again.
+A gateway's file is enough for one machine. For a fleet, `quay control` keeps the providers, client policies, clusters and routes in PostgreSQL, and every gateway takes them from it. People change them in the [web console](web), over the API or with `quay ctl`. A change goes into a **draft** first. Publishing the draft makes it a numbered **revision**, which never changes afterwards, and the gateways apply it within a second. Each gateway reports the revision it runs, or the one it rejected and why, and any earlier revision can be published again.
 
 ```sh
 docker run -d --name quay-pg -e POSTGRES_PASSWORD=quay -e POSTGRES_DB=quay -p 127.0.0.1:5432:5432 postgres:18
@@ -662,7 +757,7 @@ The keys in `examples/control` are public knowledge. Make your own with `quay ap
 
 ### What stays in the gateway's file
 
-The control plane holds `auth.providers`, `clusters` and `routes`. Everything else belongs to each machine and stays in its file: listeners and their certificates, the admin address, `discovery`, `shared_store`, `auth.identity`, telemetry and `trusted_proxies`. A gateway with a `control` section refuses a file that also has `routes`, `clusters` or `auth.providers`.
+The control plane holds `auth.providers`, `client_policies`, `clusters` and `routes`. Everything else belongs to each machine and stays in its file: listeners and their certificates, the admin address, `discovery`, `shared_store`, `auth.identity`, telemetry and `trusted_proxies`. A gateway with a `control` section refuses a file that also has `routes`, `clusters`, `client_policies` or `auth.providers`.
 
 ```toml
 [control]
@@ -737,8 +832,8 @@ shared_store = true      # the gateways have a shared_store
 | Command | Does |
 | --- | --- |
 | `status` | the active revision, the draft's changes and the gateways' states |
-| `list [provider\|cluster\|route]` | the draft's resources, each with its version and change |
-| `import FILE` | makes the providers, clusters and routes of `FILE` (or `-`, standard input) the draft, and shows the diff |
+| `list [provider\|client_policy\|cluster\|route]` | the draft's resources, each with its version and change |
+| `import FILE` | makes the providers, client policies, clusters and routes of `FILE` (or `-`, standard input) the draft, and shows the diff |
 | `export [-revision N]` | prints the draft, or revision `N`, as TOML |
 | `diff` | what the draft changes from the active revision, and the problems that block publishing |
 | `publish -m MESSAGE` | shows the diff and publishes exactly that draft |
@@ -757,7 +852,7 @@ JSON over HTTP under `/v1/`, with `Authorization: Bearer` and a ward access toke
 | `GET /v1/login` | none | `{"ward": {"issuer", "client_id"}}` for the console's sign-in, or `{"ward": null}` |
 | `GET /v1/me` | viewer | the caller: `{subject, name, role, via}` |
 | `GET /v1/overview` | viewer | the active revision, the draft's changes, resource counts, gateways by state and the Consul copy |
-| `GET /v1/resources?kind=` | viewer | the draft's resources with `version` and `change` (`added`, `modified`, or `removed` with the published spec) |
+| `GET /v1/resources?kind=` | viewer | the draft's resources, of the kinds `provider`, `client_policy`, `cluster` and `route`, with `version` and `change` (`added`, `modified`, or `removed` with the published spec) |
 | `GET /v1/resources/{kind}/{name}` | viewer | one resource: `{kind, name, spec, version, updated_by, updated_at}` |
 | `PUT /v1/resources/{kind}/{name}` | editor | `{spec, version}`: creates it with version 0, or replaces the version read; 409 when it changed meanwhile |
 | `DELETE /v1/resources/{kind}/{name}?version=` | editor | removes it from the draft |
@@ -776,7 +871,7 @@ JSON over HTTP under `/v1/`, with `Authorization: Bearer` and a ward access toke
 | `GET /v1/node/config?node=&revision=&wait=` | node | the active revision as TOML with `Quay-Revision`, once it is not `revision`; 304 after the wait |
 | `POST /v1/node/report` | node | `{node, quay_version, revision, rejected_revision, error, started_at}` |
 
-A resource's `spec` has the keys of the configuration file, as in its `[[routes]]`, `[[clusters]]` or `[[auth.providers]]` table, with durations as strings such as `"5s"`.
+A resource's `spec` has the keys of the configuration file, as in its `[[routes]]`, `[[clusters]]`, `[[client_policies]]` or `[[auth.providers]]` table, with durations as strings such as `"5s"`.
 
 ## Operating
 
@@ -792,7 +887,7 @@ upgrade = { enabled = true, pid_file = "/run/quay.pid", ready_timeout = "1m" }
 
 Replace the binary and send `SIGUSR2`. The new process inherits the listening sockets; once it is ready the old one drains. No connection is refused. Rate limiter buckets and nonces start empty in the new process.
 
-**Telemetry.** `telemetry = {otlp_endpoint, otlp_insecure, otlp_logs, trace_sample_ratio, metric_interval, prometheus}`; `otlp_logs` sends log records to the collector as well, linked to their traces. With an OTLP endpoint, each request gets a span and its trace context is propagated to the backend. Prometheus metrics include `http_server_request_duration_seconds` and `rpc_server_call_duration_seconds` by route, `proxy_upstream_errors_total` and `proxy_upstream_retries_total` by cluster, and `quay_route_requests_total` by route (`http_route`), cluster (`proxy_upstream_cluster`), `quay_rollout` (`canary`, `split` or `route`, see [Gradual rollout](#gradual-rollout)), status (`http_response_status_code` or `rpc_grpc_status_code`) and `error_type`. Per-attempt upstream durations are not recorded, because lane does not report attempts. Each route's response cache reports `cache_requests_total` by `cache_result` (`hit` or `miss`), `cache_evictions_total`, `cache_entries` and `cache_cost` with `cache_name` set to the route, and each circuit breaker `resil_breaker_state` and `resil_breaker_transitions_total` with `resil_policy` set to the route ([obs](https://github.com/luminyra/obs)); a reload reports only the routes it keeps. `load_shedding` reports `resil_shedder_usage_ratio`, and the Go runtime metrics (`go_*`) are always there.
+**Telemetry.** `telemetry = {otlp_endpoint, otlp_insecure, otlp_logs, trace_sample_ratio, metric_interval, prometheus}`; `otlp_logs` sends log records to the collector as well, linked to their traces. With an OTLP endpoint, each request gets a span and its trace context is propagated to the backend. Prometheus metrics include `http_server_request_duration_seconds` and `rpc_server_call_duration_seconds` by route, `proxy_upstream_errors_total` and `proxy_upstream_retries_total` by cluster, and `quay_route_requests_total` by route (`http_route`), cluster (`proxy_upstream_cluster`), `quay_rollout` (`canary`, `split` or `route`, see [Gradual rollout](#gradual-rollout)), status (`http_response_status_code` or `rpc_grpc_status_code`) and `error_type`, and `quay_client_refusals_total`, see [Client versions](#client-versions). Per-attempt upstream durations are not recorded, because lane does not report attempts. Each route's response cache reports `cache_requests_total` by `cache_result` (`hit` or `miss`), `cache_evictions_total`, `cache_entries` and `cache_cost` with `cache_name` set to the route, and each circuit breaker `resil_breaker_state` and `resil_breaker_transitions_total` with `resil_policy` set to the route ([obs](https://github.com/luminyra/obs)); a reload reports only the routes it keeps. `load_shedding` reports `resil_shedder_usage_ratio`, and the Go runtime metrics (`go_*`) are always there.
 
 ## Deploying on Kubernetes
 

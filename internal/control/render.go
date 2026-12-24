@@ -10,7 +10,8 @@ import (
 )
 
 // Render writes resources as a TOML document for a gateway, each as an
-// [[auth.providers]], [[clusters]] or [[routes]] table in the order given.
+// [[auth.providers]], [[client_policies]], [[clusters]] or [[routes]] table in
+// the order given.
 // Small tables are written inline and larger ones as sub-tables, so that the
 // document reads like a hand-written file and diffs line by line.
 func Render(rs []Resource) ([]byte, error) {

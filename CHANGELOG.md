@@ -8,6 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Client policies: `[[client_policies]]` gives each platform of an app, such as `ios` or `web`, a minimum version, a recommended one and an upgrade URL, and a route names the policy in `plugins.client_policy`. A client names itself in `X-Client-Platform` and `X-Client-Version`, or in the query for WebSocket and event streams; the names can be changed. Below the minimum it gets 426 as `application/problem+json`, or `FAILED_PRECONDITION` over gRPC and gRPC-Web, with the reason `CLIENT_OUTDATED`, the versions and the URL, before authentication and limits; below the recommended version the response says so in `X-Client-Update-Available` and `X-Client-Upgrade-Url`. Requests that name no version or an unknown platform pass unless `unversioned` or `unknown_platform` is `refuse`. The metric `quay_client_refusals_total` counts refusals by route, platform and reason. Routes without a policy are as before.
+- The control plane holds client policies as a fourth kind of resource, `client_policy`, in the draft, revisions, API, `quay ctl` and the Consul copy. Upgrade every gateway before you publish a revision that has one: an older gateway rejects it and stays on its revision. The web console does not know the kind yet: it lists changes to a policy with a link that leads nowhere, and keeps a route's `client_policy` when it edits the route; edit policies with `quay ctl import` or the API.
+- **Breaking:** the control plane's `0001_init` changes in place: `quay_resources` admits the new kind. A database made by an earlier version fails cask's checksum check. Stop the control plane, back the database up and run this before the new version starts:
+
+  ```sql
+  BEGIN;
+  ALTER TABLE quay_resources DROP CONSTRAINT quay_resources_kind_check;
+  ALTER TABLE quay_resources ADD CONSTRAINT quay_resources_kind_check CHECK (kind IN ('provider', 'client_policy', 'cluster', 'route'));
+  UPDATE cask_migrations SET checksum = '0252d1c2896c78c6637ec595b98a50e5d09243d41c30146c5aedefb068d431bd' WHERE version = 1;
+  COMMIT;
+  ```
+
 - The console's `config.json` takes a `look_domain`, such as `example.com`: the language, the scheme and the theme color picked in one console below it are then those of all, and so are the first two when picked on the login page of a ward with the same `look_domain`. Without it nothing changes. An older console ignores it.
 - The console draws where requests go: the routes page as a flow from hosts through routes and clusters to their endpoints, with a table of the same beside it; each route's page as the way of its requests, which follows the form as it is filled in and leads to the setting behind each step; the overview as how far the configuration got, and which host leads to which cluster.
 - The draft and each revision show what they do to the ways of requests, before and after, and each setting that changes with its old and new value, above the TOML diff.

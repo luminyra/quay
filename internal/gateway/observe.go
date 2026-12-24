@@ -10,6 +10,7 @@ import (
 	"github.com/luminyra/lane"
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/sl"
+	"go.opentelemetry.io/otel/metric"
 )
 
 // metrics caches the handles of telemetry.ProxyMetrics, whose label values
@@ -17,12 +18,13 @@ import (
 type metrics struct {
 	proxy    *telemetry.ProxyMetrics
 	served   *servedCounter // nil if it could not be created
-	routes   sync.Map       // string -> *telemetry.ProxyRoute
-	clusters sync.Map       // string -> *telemetry.ProxyCluster
+	refused  metric.Int64Counter
+	routes   sync.Map // string -> *telemetry.ProxyRoute
+	clusters sync.Map // string -> *telemetry.ProxyCluster
 }
 
 func newMetrics(ins *telemetry.Instruments) *metrics {
-	return &metrics{proxy: ins.ProxyMetrics(), served: newServedCounter(ins.MeterProvider())}
+	return &metrics{proxy: ins.ProxyMetrics(), served: newServedCounter(ins.MeterProvider()), refused: newRefusedCounter(ins.MeterProvider())}
 }
 
 func (m *metrics) route(name string) *telemetry.ProxyRoute {

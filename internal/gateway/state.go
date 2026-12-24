@@ -28,6 +28,7 @@ type state struct {
 	lane        lane.Config
 	routes      map[string]*routePlan
 	providers   map[string]*provider
+	clients     map[string]*clientPolicy
 	nonces      map[string]nonceCache
 	shared      map[string]any          // what policies keep, such as buckets
 	upstream    map[string]*upstreamTLS // by lane cluster name
@@ -63,6 +64,7 @@ func (g *Gateway) build(cfg *config.Config, old *state) (_ *state, err error) {
 		appliedAt:   time.Now(),
 		routes:      map[string]*routePlan{},
 		providers:   map[string]*provider{},
+		clients:     map[string]*clientPolicy{},
 		nonces:      map[string]nonceCache{},
 		shared:      map[string]any{},
 		upstream:    map[string]*upstreamTLS{},
@@ -86,6 +88,9 @@ func (g *Gateway) build(cfg *config.Config, old *state) (_ *state, err error) {
 			return nil, fmt.Errorf("auth.providers[%d]: %w", i, err)
 		}
 		s.providers[p.Name] = built
+	}
+	for _, c := range cfg.ClientPolicies {
+		s.clients[c.Name] = newClientPolicy(c)
 	}
 
 	s.lane = cfg.Lane()

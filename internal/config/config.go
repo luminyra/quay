@@ -37,21 +37,23 @@ type Config struct {
 	I18n           I18n                  `toml:"i18n" env:"I18N"`
 	SharedStore    *SharedStore          `toml:"shared_store" reload:"restart"`
 	Auth           Auth                  `toml:"auth"`
+	ClientPolicies []ClientPolicy        `toml:"client_policies"`
 	Clusters       []Cluster             `toml:"clusters"`
 	Routes         []Route               `toml:"routes"`
-	// Control takes auth.providers, clusters and routes from a control
-	// plane instead of this file.
+	// Control takes auth.providers, client_policies, clusters and routes from
+	// a control plane instead of this file.
 	Control Control `toml:"control" env:"CONTROL" reload:"restart"`
 
 	// ControlRevision is the control plane's revision that auth.providers,
-	// clusters and routes came from, 0 when they came from elsewhere.
+	// client_policies, clusters and routes came from, 0 when they came from
+	// elsewhere.
 	ControlRevision int64 `toml:"-"`
 }
 
-// Control is a control plane that a gateway takes its providers, clusters
-// and routes from, as revisions that it applies when they are published. It
-// keeps the last revision it applied in Cache, and starts on it when the
-// control plane cannot be reached.
+// Control is a control plane that a gateway takes its providers, client
+// policies, clusters and routes from, as revisions that it applies when they
+// are published. It keeps the last revision it applied in Cache, and starts
+// on it when the control plane cannot be reached.
 type Control struct {
 	// URL is the control plane's address, such as https://quay-control:9902.
 	// Empty, the default, keeps the routes in this file.
@@ -482,7 +484,10 @@ func (r *Route) Steered() bool {
 
 // Plugins are the policies of a route. Auth is required.
 type Plugins struct {
-	Auth           *RouteAuth    `toml:"auth"`
+	Auth *RouteAuth `toml:"auth"`
+	// ClientPolicy names the entry of client_policies that says which client
+	// versions may call.
+	ClientPolicy   string        `toml:"client_policy"`
 	RateLimit      *RateLimit    `toml:"rate_limit"`
 	CORS           *CORS         `toml:"cors"`
 	MaxConcurrency int           `toml:"max_concurrency"`

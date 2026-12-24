@@ -28,10 +28,14 @@ type policy struct {
 // every check of the caller and before the cache, whose key holds its choice.
 //
 // Preflight requests need no credentials, so CORS comes before authentication,
-// and limits by address also bound attempts to guess credentials. Limits by
+// and before the client policy, whose refusals pages must be able to read. A
+// client that is refused for its version costs the least right after, takes
+// nothing from the limits and learns to upgrade before it is asked to sign in.
+// Limits by address also bound attempts to guess credentials. Limits by
 // subject need to know it, so they come after.
 var policies = []policy{
 	{"cors", corsPolicy},
+	{"client_policy", clientVersionPolicy},
 	{"max_concurrency", concurrencyPolicy},
 	{"rate_limit.global", globalLimitPolicy},
 	{"rate_limit.per_ip", ipLimitPolicy},

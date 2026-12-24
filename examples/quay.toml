@@ -22,6 +22,14 @@ api_key.keys = [
   { id = "tZ6Du78cemnD", sha256 = "14dce2c37cfecbc5200357c373acef5ad02df05d431f40f3f7f935f46be7fd8a", subject = "demo-client", scopes = ["echo.read"] },
 ]
 
+# Which client versions may call, by what they say in X-Client-Platform and
+# X-Client-Version. Requests that say nothing pass. Try:
+#   curl -i localhost:8080/v1/echo/hello -H 'X-Client-Platform: ios' -H 'X-Client-Version: 2.2.0'
+[[client_policies]]
+name = "apps"
+platforms.ios = { minimum = "2.3.0", recommended = "2.6.0", upgrade_url = "https://example.com/get/ios" }
+platforms.android = { minimum = "2.4.0", upgrade_url = "https://example.com/get/android" }
+
 [[clusters]]
 name = "echo"
 protocol = "h2c"
@@ -36,10 +44,12 @@ cluster = "echo"
 timeout = "5s"
 transcode.services = ["test.v1.Echo"]
 plugins.auth.public = true
+plugins.client_policy = "apps"
 plugins.rate_limit.per_ip = { rate = 5, burst = 10 }
 plugins.cors.allowed_origins = ["http://localhost:3000"]
 plugins.cors.allowed_methods = ["GET", "POST"]
-plugins.cors.allowed_headers = ["Content-Type"]
+plugins.cors.allowed_headers = ["Content-Type", "X-Client-Platform", "X-Client-Version"]
+plugins.cors.exposed_headers = ["X-Client-Update-Available", "X-Client-Upgrade-Url"]
 
 # Native gRPC, passed through for callers with an API key.
 [[routes]]

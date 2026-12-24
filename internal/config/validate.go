@@ -79,8 +79,9 @@ func (c *Config) Validate() error {
 	p := &veto.Collector{}
 	c.validateServer(p)
 	providers := c.validateProviders(p)
+	clients := c.validateClientPolicies(p)
 	clusters := c.validateClusters(p)
-	c.validateRoutes(p, providers, clusters)
+	c.validateRoutes(p, providers, clients, clusters)
 	c.validateShared(p)
 	return p.Err()
 }
@@ -534,7 +535,7 @@ func (c *Config) Lane() lane.Config {
 	return lc
 }
 
-func (c *Config) validateRoutes(p *veto.Collector, providers map[string]string, clusters map[string]Cluster) {
+func (c *Config) validateRoutes(p *veto.Collector, providers map[string]string, clients map[string]bool, clusters map[string]Cluster) {
 	http := len(c.Listeners) == 0 || slices.ContainsFunc(c.Listeners, func(l Listener) bool { return l.TCP == nil })
 	// A control plane supplies the routes, and has checked that they exist.
 	if len(c.Routes) == 0 && http && !c.Control.Enabled() {
@@ -558,7 +559,7 @@ func (c *Config) validateRoutes(p *veto.Collector, providers map[string]string, 
 				}
 			}
 		}
-		validatePlugins(p, f+".plugins", r.Plugins, providers)
+		validatePlugins(p, f+".plugins", r.Plugins, providers, clients)
 		validateRollout(p, f, r, clusters)
 		if r.Transcode != nil {
 			validateTranscode(p, f, r, clusters)
@@ -566,8 +567,11 @@ func (c *Config) validateRoutes(p *veto.Collector, providers map[string]string, 
 	}
 }
 
-func validatePlugins(p *veto.Collector, f string, pl Plugins, providers map[string]string) {
+func validatePlugins(p *veto.Collector, f string, pl Plugins, providers map[string]string, clients map[string]bool) {
 	validateRouteAuth(p, f+".auth", pl.Auth, providers)
+	if name := pl.ClientPolicy; name != "" && !clients[name] {
+		p.Addf(f+".client_policy", "names no client policy %q", name)
+	}
 	if pl.MaxConcurrency < 0 {
 		p.Addf(f+".max_concurrency", "must not be negative")
 	}

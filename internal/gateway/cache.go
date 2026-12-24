@@ -226,7 +226,9 @@ func (w *recorder) result(r *http.Request, vary []string, ttl time.Duration, pub
 	if n := all.Get("Content-Length"); n != "" && n != strconv.Itoa(len(w.body)) {
 		return nil, 0
 	}
-	for _, v := range all.Values("Vary") {
+	// What outer policies vary on, CORS and the client policy, they add to
+	// each response anew, so that only the upstream's Vary counts.
+	for _, v := range h.Values("Vary") {
 		for name := range strings.SplitSeq(v, ",") {
 			name = http.CanonicalHeaderKey(strings.TrimSpace(name))
 			// Origin is for CORS, which runs outside the cache: a backend

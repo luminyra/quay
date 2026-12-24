@@ -434,6 +434,67 @@ func TestAPI(t *testing.T) {
 	h.want(h.call(RoleViewer, http.MethodGet, "/v1/audit?limit=x", nil), http.StatusBadRequest)
 }
 
+// Client policies are drafted, checked, published and removed like the other
+// resources.
+func TestClientPolicies(t *testing.T) {
+	h := newHarness(t, nil)
+	h.want(h.call(RoleEditor, http.MethodPost, "/v1/draft/import", imported), http.StatusOK)
+	policy := func(minimum string) map[string]any {
+		return map[string]any{"name": "apps", "platforms": map[string]any{"ios": map[string]any{"minimum": minimum, "upgrade_url": "https://apps.example.com/ios"}}}
+	}
+	const path = "/v1/resources/client_policy/apps"
+	h.want(h.call(RoleEditor, http.MethodPut, path, map[string]any{"spec": map[string]any{"name": "apps", "minimum": "1"}}), http.StatusUnprocessableEntity)
+	h.want(h.call(RoleEditor, http.MethodPut, path, map[string]any{"spec": policy("soon")}), http.StatusCreated)
+
+	var route Item
+	h.want(h.call(RoleViewer, http.MethodGet, "/v1/resources/route/echo", nil), http.StatusOK).json(t, &route)
+	route.Spec["plugins"].(map[string]any)["client_policy"] = "apps"
+	h.want(h.call(RoleEditor, http.MethodPut, "/v1/resources/route/echo", map[string]any{"spec": route.Spec, "version": route.Version}), http.StatusOK)
+
+	// A version that cannot be read is a problem of the policy.
+	var draft DraftView
+	h.want(h.call(RoleViewer, http.MethodGet, "/v1/draft", nil), http.StatusOK).json(t, &draft)
+	if len(draft.Problems) != 1 || draft.Problems[0].Kind != KindClientPolicy || draft.Problems[0].Name != "apps" || draft.Problems[0].Field != "platforms.ios.minimum" {
+		t.Fatalf("problems = %v", draft.Problems)
+	}
+	h.want(h.call(RolePublisher, http.MethodPost, "/v1/revisions", map[string]string{"message": "Broken"}), http.StatusUnprocessableEntity)
+	h.want(h.call(RoleEditor, http.MethodPut, path, map[string]any{"spec": policy("2.3"), "version": 1}), http.StatusOK)
+	h.want(h.call(RolePublisher, http.MethodPost, "/v1/revisions", map[string]string{"message": "Minimum versions"}), http.StatusCreated)
+	r := h.want(h.call(RoleNode, http.MethodGet, "/v1/node/config?node=gw-1&revision=0", nil), http.StatusOK)
+	if !strings.Contains(string(r.body), "[[client_policies]]\nname = \"apps\"\n") || !strings.Contains(string(r.body), `client_policy = "apps"`) {
+		t.Errorf("node config = %s", r.body)
+	}
+
+	var overview struct {
+		Resources map[string]int `json:"resources"`
+	}
+	h.want(h.call(RoleViewer, http.MethodGet, "/v1/overview", nil), http.StatusOK).json(t, &overview)
+	if overview.Resources["client_policies"] != 1 || overview.Resources["routes"] != 1 {
+		t.Errorf("overview = %v", overview)
+	}
+	var out bytes.Buffer
+	cli := CLI{Stdout: &out, Stderr: io.Discard, Lookup: func(k string) (string, bool) {
+		return map[string]string{"QUAY_CTL_URL": h.http.URL, "QUAY_CTL_KEY": h.keys[RoleViewer]}[k], true
+	}}
+	for args, want := range map[string]string{"list client_policy": "client_policy  apps", "status": "1 client policies", "export": "[[client_policies]]"} {
+		out.Reset()
+		if err := cli.Run(t.Context(), strings.Fields(args)); err != nil || !strings.Contains(out.String(), want) {
+			t.Errorf("ctl %s = %v:\n%s", args, err, out.String())
+		}
+	}
+
+	// A route that still names a removed policy blocks publishing.
+	h.want(h.call(RoleEditor, http.MethodDelete, path+"?version=2", nil), http.StatusNoContent)
+	h.want(h.call(RoleViewer, http.MethodGet, "/v1/draft", nil), http.StatusOK).json(t, &draft)
+	if len(draft.Problems) != 1 || draft.Problems[0].Name != "echo" || draft.Problems[0].Field != "plugins.client_policy" || len(draft.Changes) != 1 {
+		t.Errorf("draft = %+v", draft)
+	}
+	h.want(h.call(RoleEditor, http.MethodPost, "/v1/draft/discard", nil), http.StatusOK).json(t, &draft)
+	if len(draft.Changes) != 0 {
+		t.Errorf("after discard: %+v", draft)
+	}
+}
+
 func TestCORSAndLimits(t *testing.T) {
 	h := newHarness(t, nil)
 	req, _ := http.NewRequest(http.MethodOptions, h.http.URL+"/v1/overview", nil)

@@ -20,6 +20,12 @@ api_key.keys = [{ id = "tZ6Du78cemnD", sha256 = "14dce2c37cfecbc5200357c373acef5
 name = "partners"
 hmac.keys = [{ id = "p1", secret = "${PARTNER_SECRET}", subject = "partner" }]
 
+[[client_policies]]
+name = "apps"
+unknown_platform = "refuse"
+platforms.ios = { minimum = "2.3.0", recommended = "2.6.0", upgrade_url = "https://apps.example.com/ios" }
+platforms.web = { minimum = "0" }
+
 [[clusters]]
 name = "echo"
 protocol = "h2c"
@@ -33,6 +39,7 @@ cluster = "echo"
 timeout = "5s"
 transcode.services = ["test.v1.Echo"]
 plugins.auth.public = true
+plugins.client_policy = "apps"
 plugins.rate_limit.per_ip = { rate = 5, burst = 10 }
 plugins.cors.allowed_origins = ["http://localhost:3000"]
 request_headers.set = { "X-Env" = "${STAGE}" }
@@ -57,7 +64,7 @@ func parse(t *testing.T, doc string) []Resource {
 
 func TestParseRenderRoundTrip(t *testing.T) {
 	rs := parse(t, sample)
-	if len(rs) != 5 {
+	if len(rs) != 6 {
 		t.Fatalf("got %d resources", len(rs))
 	}
 	Sort(rs)
@@ -71,7 +78,8 @@ func TestParseRenderRoundTrip(t *testing.T) {
 		t.Errorf("a round trip changed %v:\n%s", changes, data)
 	}
 	// The rendering reads like a hand-written file.
-	for _, want := range []string{"[[routes]]\nname = \"echo-grpc\"", "\n[routes.plugins]\n", "cache = {ttl = \"30s\"}", "X-Env = \"${STAGE}\"", "\n[routes.plugins.rate_limit]\n"} {
+	for _, want := range []string{"[[routes]]\nname = \"echo-grpc\"", "\n[routes.plugins]\n", "cache = {ttl = \"30s\"}", "X-Env = \"${STAGE}\"", "\n[routes.plugins.rate_limit]\n",
+		"[[client_policies]]\nname = \"apps\"\nunknown_platform = \"refuse\"\n\n[client_policies.platforms]\n"} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("rendering lacks %q:\n%s", want, data)
 		}
@@ -96,12 +104,13 @@ func TestParseRenderRoundTrip(t *testing.T) {
 
 func TestParseRejects(t *testing.T) {
 	for _, c := range []struct{ doc, want string }{
-		{"[[listeners]]\nname = \"x\"\n", "holds auth.providers, clusters and routes alone"},
+		{"[[listeners]]\nname = \"x\"\n", "holds auth.providers, client_policies, clusters and routes alone"},
 		{"routes = [1]\n", "must be a table"},
 		{"[[routes]]\nname = \"a\"\n[[routes]]\nname = \"a\"\n", "is used twice"},
 		{"[[routes]]\nname = \"Bad Name\"\n", "lower-case"},
 		{"[[routes]]\nname = \"a\"\nnope = 1\n", "nope"},
 		{"[[clusters]]\nname = \"a\"\nprotocol = 3\n", "protocol"},
+		{"[[client_policies]]\nname = \"a\"\nminimum = \"1\"\n", "minimum"},
 		{"not toml", "holds auth.providers"},
 	} {
 		_, err := Parse([]byte(c.doc))
@@ -147,6 +156,11 @@ func TestValidate(t *testing.T) {
 	// A route that names a missing cluster is located by name.
 	broken := append(rs, Resource{Kind: KindRoute, Name: "zz", Spec: Spec{"name": "zz", "cluster": "missing", "plugins": map[string]any{"auth": map[string]any{"public": true}}}})
 	if ps := Validate(broken, Validation{}); !problem(ps, KindRoute, "zz", "cluster") {
+		t.Errorf("Validate = %v", ps)
+	}
+	// So is a client policy, and a route that names a missing one.
+	broken = parse(t, strings.NewReplacer(`minimum = "2.3.0"`, `minimum = "soon"`, `client_policy = "apps"`, `client_policy = "gone"`).Replace(sample))
+	if ps := Validate(broken, Validation{}); !problem(ps, KindClientPolicy, "apps", "platforms.ios.minimum") || !problem(ps, KindRoute, "echo-rest", "plugins.client_policy") {
 		t.Errorf("Validate = %v", ps)
 	}
 	// Secrets must be references.

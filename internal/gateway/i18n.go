@@ -39,6 +39,10 @@ var (
 	msgMissingRole     = newMessage("quay/MISSING_ROLE", "missing role")
 	msgMissingOrgRole  = newMessage("quay/MISSING_ORG_ROLE", "missing organization role")
 	msgUnauthenticated = newMessage("quay/UNAUTHENTICATED", "authentication required")
+
+	msgClientOutdated    = newMessage("quay/CLIENT_OUTDATED", "this version is no longer supported; update to continue")
+	msgClientUnversioned = newMessage("quay/CLIENT_VERSION_REQUIRED", "the client must name its platform and version; update to continue")
+	msgClientUnsupported = newMessage("quay/CLIENT_PLATFORM_UNSUPPORTED", "this platform is not supported")
 )
 
 // messages lists every message, for the test of their translations.
