@@ -40,6 +40,10 @@ func testApp(t *testing.T, h http.HandlerFunc) *app {
 }
 
 func TestCost(t *testing.T) {
+	var logs bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(old)
 	one := func(status string, settled bool, kind, cost string) string {
 		return fmt.Sprintf(`{"status":%q,"settled":%t,"cost":%q,"requests":[{"error_kind":%q,"cost":%q}]}`, status, settled, cost, kind, cost)
 	}
@@ -64,8 +68,17 @@ func TestCost(t *testing.T) {
 			w.WriteHeader(test.code)
 			io.WriteString(w, test.body)
 		})
-		if got, err := a.cost(t.Context(), usage.Charge{Ref: "trace"}); err != nil || got != test.want {
+		logs.Reset()
+		if got, err := a.cost(t.Context(), usage.Charge{ID: "u:1", Ref: "trace"}); err != nil || got != test.want {
 			t.Errorf("%s: %+v, %v; want %+v", name, got, err, test.want)
+		}
+		// What was given away is logged, with what it cost, and nothing else.
+		var want string
+		if name == "withheld" {
+			want = "charge=u:1 trace=trace cost=0.0081\n"
+		}
+		if got := logs.String(); !strings.HasSuffix(got, want) || strings.Count(got, "\n") != strings.Count(want, "\n") {
+			t.Errorf("%s: logged %q, want %q", name, got, want)
 		}
 	}
 	a := testApp(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(503) })

@@ -7,9 +7,9 @@ require (
 	github.com/luminyra/bell/sdk v0.4.0
 	github.com/luminyra/mast/sdk v0.1.0
 	github.com/luminyra/seal v0.10.0
-	github.com/luminyra/till/api v0.5.1-0.20261224040350-6f7b2a30516e
-	github.com/luminyra/till/event v0.1.0
-	github.com/luminyra/till/sdk v0.7.1-0.20261224051157-63becc64ee5d
+	github.com/luminyra/till/api v0.6.1-0.20261224054338-f0337be58a26
+	github.com/luminyra/till/event v0.2.0
+	github.com/luminyra/till/sdk v0.8.1-0.20261224054551-4d41a87ed6f1
 	github.com/luminyra/toll v0.5.0
 	github.com/luminyra/vane v0.2.2
 	github.com/luminyra/ward/sdk v0.9.0
@@ -39,7 +39,7 @@ require (
 	github.com/luminyra/trans v0.8.0 // indirect
 	github.com/luminyra/trans/proto v0.3.4 // indirect
 	github.com/luminyra/trans/rest v0.7.0 // indirect
-	github.com/luminyra/trans/rpc v0.8.0 // indirect
+	github.com/luminyra/trans/rpc v0.8.1 // indirect
 	github.com/luminyra/veto v0.4.0 // indirect
 	github.com/luminyra/ward/api v0.7.0 // indirect
 	github.com/luminyra/ward/event v0.3.0 // indirect

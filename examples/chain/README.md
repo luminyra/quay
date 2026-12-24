@@ -29,7 +29,7 @@ Logs are in `.run/logs` and the results in `.run/results.json`. Neither is for t
 - **Before it**, the most it may cost is held: the prompt's bytes as tokens, since a token is at least a byte, and the longest answer, at the dearest model's prices. A prompt over 64 KiB is refused.
 - **After it**, what weir says it cost is taken, rounded up to a millionth of a dollar, also what is over the hold.
 - **A user who leaves**, or a stream that breaks off, is charged weir's estimate of what was used.
-- **An answer that weir withheld** because it could not store the usage, `error_kind` `usage_unavailable`, is free.
+- **An answer that weir withheld** because it could not store the usage, `error_kind` `usage_unavailable`, is free, and logged with what weir says it cost.
 - **A cost that weir does not know**, as after a crash, is not charged, and logged. An answer that weir knows nothing of is logged as an error, and the app does not start on a weir without the costs API.
 
 ## To do otherwise in production

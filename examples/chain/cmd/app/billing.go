@@ -48,7 +48,8 @@ func maxCost(prompt string) int64 {
 
 // withheld is weir's error kind of a request that weir could not account
 // for and therefore did not let end. That is no fault of the customer's, who
-// got no whole answer, so it is free, whatever the vendor took.
+// got no whole answer, so it is free, whatever the vendor took. The app logs
+// each, since its owner pays the vendor for it.
 const withheld = "usage_unavailable"
 
 // checkCosts fails when weir cannot say what requests cost: then it would
@@ -92,9 +93,12 @@ func (a *app) cost(ctx context.Context, c usage.Charge) (usage.Reading, error) {
 	case trace.Settled:
 		var cost int64
 		for _, r := range trace.Requests {
-			if r.ErrorKind != withheld {
-				cost += int64(r.Cost)
+			if r.ErrorKind == withheld {
+				slog.WarnContext(ctx, "a request was free, since weir withheld its answer",
+					slog.String("charge", c.ID), slog.String("trace", c.Ref), slog.String("cost", r.Cost.String()))
+				continue
 			}
+			cost += int64(r.Cost)
 		}
 		return usage.Reading{Status: usage.Final, Cost: (cost + 999) / 1000}, nil // rounded up
 	case trace.Status == "unknown":
