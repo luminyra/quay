@@ -26,8 +26,8 @@ require (
 	github.com/luminyra/sl v0.7.1
 	github.com/luminyra/srv v0.9.0
 	github.com/luminyra/trans v0.8.0
-	github.com/luminyra/trans/rest v0.7.0
-	github.com/luminyra/trans/rpc v0.8.0
+	github.com/luminyra/trans/rest v0.7.1
+	github.com/luminyra/trans/rpc v0.8.1
 	github.com/luminyra/trans/sse v0.3.1
 	github.com/luminyra/trans/ws v0.5.1
 	github.com/luminyra/veto v0.4.0
