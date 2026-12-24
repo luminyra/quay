@@ -9,7 +9,7 @@ require (
 	github.com/luminyra/seal v0.10.0
 	github.com/luminyra/till/api v0.6.1-0.20261224054338-f0337be58a26
 	github.com/luminyra/till/event v0.2.0
-	github.com/luminyra/till/sdk v0.8.1-0.20261224054551-4d41a87ed6f1
+	github.com/luminyra/till/sdk v0.8.1-0.20261224055744-5a9d196bb5ee
 	github.com/luminyra/toll v0.5.0
 	github.com/luminyra/vane v0.2.2
 	github.com/luminyra/ward/sdk v0.9.0

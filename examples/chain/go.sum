@@ -57,8 +57,8 @@ github.com/luminyra/till/api v0.6.1-0.20261224054338-f0337be58a26 h1:xle8l00kuf4
 github.com/luminyra/till/api v0.6.1-0.20261224054338-f0337be58a26/go.mod h1:eBxx12LN62ar0xxtddVLKqXTI9rj7jnm3DP9gLlfpGQ=
 github.com/luminyra/till/event v0.2.0 h1:wqaL0uSf/kWoHW+/oGdqomkLZeWj6Jy3WsfotWAApu8=
 github.com/luminyra/till/event v0.2.0/go.mod h1:u0s47E9oR5Q9g09fvR8iRLinA6AZCRhMA2SUFz2owp8=
-github.com/luminyra/till/sdk v0.8.1-0.20261224054551-4d41a87ed6f1 h1:V6yL+y/Kn7wP4H7TWLCcDg+yohzs/1jikpdkCXe1phw=
-github.com/luminyra/till/sdk v0.8.1-0.20261224054551-4d41a87ed6f1/go.mod h1:S4xN8TC2IEATMgZVJckqY2EaOIs5c7H92jYuqjPtdjU=
+github.com/luminyra/till/sdk v0.8.1-0.20261224055744-5a9d196bb5ee h1:8Src67XbnZs8smLkjl/Ro+FO1XYBQyYqrdjnHz35Hg8=
+github.com/luminyra/till/sdk v0.8.1-0.20261224055744-5a9d196bb5ee/go.mod h1:S4xN8TC2IEATMgZVJckqY2EaOIs5c7H92jYuqjPtdjU=
 github.com/luminyra/toll v0.5.0 h1:pNy+Hw+b6JWPAACDUFlCl+SRvaC201iQKdpoCkXMM8A=
 github.com/luminyra/toll v0.5.0/go.mod h1:qHbArmqq+vFMVAm2FCxqFVnewW2AzhEu8pmKmiwC+Eo=
 github.com/luminyra/trans v0.8.0 h1:gE9vv1QxoSzgXbCpGXm8Nog3brCRETH0zo2eF5WAVFQ=

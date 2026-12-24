@@ -87,6 +87,15 @@ func TestCost(t *testing.T) {
 	}
 }
 
+// weir's word on the trace counts.
+func TestAnsweredBy(t *testing.T) {
+	for got, want := range map[string]string{"": "sent", "sent": "sent", "other": "other"} {
+		if trace := answeredBy("sent", http.Header{"X-Weir-Trace-Id": {got}}); trace != want {
+			t.Errorf("answered with %q: %q", got, trace)
+		}
+	}
+}
+
 // An app must not start on a weir that knows of no costs, but may on one
 // that is away.
 func TestCheckCosts(t *testing.T) {

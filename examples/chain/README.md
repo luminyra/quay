@@ -28,9 +28,13 @@ Logs are in `.run/logs` and the results in `.run/results.json`. Neither is for t
 
 - **Before it**, the most it may cost is held: the prompt's bytes as tokens, since a token is at least a byte, and the longest answer, at the dearest model's prices. A prompt over 64 KiB is refused.
 - **After it**, what weir says it cost is taken, rounded up to a millionth of a dollar, also what is over the hold.
-- **A user who leaves**, or a stream that breaks off, is charged weir's estimate of what was used.
+- **A user who leaves** is charged for the whole answer, also what they did not see: weir reads it to its end, for 30 seconds at most, since the vendor charges for it. Until then the credit stays held.
+- **A stream that breaks off** is charged weir's estimate of what was used.
 - **An answer that weir withheld** because it could not store the usage, `error_kind` `usage_unavailable`, is free, and logged with what weir says it cost.
-- **A cost that weir does not know**, as after a crash, is not charged, and logged. An answer that weir knows nothing of is logged as an error, and the app does not start on a weir without the costs API.
+- **A model without a full price** is refused by weir, 403, before any vendor is called. The user gets a 503 and is not charged, and the app logs an error for its operator. `weir admin models unpriced` lists such models: look before you go live.
+- **A cost that weir does not know**, as after a crash, is asked for again for 5 minutes, here 10 seconds, since weir may find it yet. Then it is not charged, and logged. An answer that weir knows nothing of is logged as an error, and the app does not start on a weir without the costs API.
+
+The app makes up the trace ID that it finds the cost by, a new one for every charge, and never takes one from its user. It checks it against `X-Weir-Trace-Id` in weir's answer.
 
 ## To do otherwise in production
 

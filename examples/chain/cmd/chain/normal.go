@@ -806,6 +806,23 @@ func (s *suite) flags() {
 		e2, r2, err2 := s.asked(s.ada, "in=1200 out=300", false, 200, priced(1200, 300, 3, 15))
 		return e + " | " + e2, errors.Join(err, err2, same("li's route", fmt.Sprint(r["route"]), "next"), same("ada's route", fmt.Sprint(r2["route"]), "standard"))
 	})
+	s.check("a model without a price is refused: no call, no charge", func() (string, error) {
+		t, err := s.ops.token(s.ctx)
+		if err != nil {
+			return "", err
+		}
+		model, n := modelsURL+"/weir/v1/admin/models/next-a", s.a.count()
+		d, err := call(s.ctx, "DELETE", model, bearer(t), nil)
+		if err := errors.Join(err, same("the price's removal", d.status/100, 2)); err != nil {
+			return "", err
+		}
+		e, r, err := s.asked(s.li, usual, false, 503, 0)
+		calls := s.a.count() - n
+		_, err2 := must(s.ctx, 200, "PUT", model, bearer(t), nextPrice)
+		_, _, err3 := s.asked(s.li, usual, false, 200, priced(1200, 300, 1, 5)) // priced again
+		return fmt.Sprintf("the user: 503; weir: %v %v, %v; %s", r["status"], r["error_kind"], r["cost_status"], e), errors.Join(err, err2, err3,
+			same("requests to the vendor", calls, 0), same("weir's answer", number(r["status"]), 403), same("the kind", fmt.Sprint(r["error_kind"]), "unpriced"))
+	})
 	s.check("an invalid document is refused, the app keeps its own", func() (string, error) {
 		a, err := call(s.ctx, "POST", s.mast("/releases"), bearer(s.secrets["MAST_OPERATOR"]), map[string]any{"documentJson": `{"flags":{"new-model":{"default":"sometimes"}}}`, "expectedBaseVersion": s.version})
 		b, err2 := call(s.ctx, "POST", s.mast("/releases"), bearer(s.secrets["MAST_KEY"]), map[string]any{"documentJson": `{"flags":{"new-model":{"default":"sometimes"}}}`, "expectedBaseVersion": s.version})

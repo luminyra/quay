@@ -156,6 +156,8 @@ func (s *suite) signUp(name, lang string) (*user, error) {
 	return u, nil
 }
 
+var nextPrice = map[string]any{"price": map[string]any{"rates": map[string]any{"input_tokens": "1", "output_tokens": "5"}}}
+
 // setupWeir makes the operator a weir admin by their role in ward, and
 // configures weir through its admin API at quay.
 func (s *suite) setupWeir() (string, error) {
@@ -181,7 +183,7 @@ func (s *suite) setupWeir() (string, error) {
 		{"POST", "/providers", 201, obj{"name": "vendor-b", "preset": "openai-compatible", "endpoints": obj{"openai": local(portVendorB, "/v1")}, "credential": "sk-vendor-b"}},
 		{"PUT", "/models/std-a", 200, obj{"price": obj{"rates": obj{"input_tokens": "3", "cache_read_tokens": "0.3", "output_tokens": "15"}}}},
 		{"PUT", "/models/std-b", 200, obj{"price": obj{"rates": obj{"input_tokens": "6", "output_tokens": "30"}}}},
-		{"PUT", "/models/next-a", 200, obj{"price": obj{"rates": obj{"input_tokens": "1", "output_tokens": "5"}}}},
+		{"PUT", "/models/next-a", 200, nextPrice},
 		{"POST", "/routes", 201, obj{"name": "standard", "strategy": "priority", "stickiness": "off", "targets": []obj{
 			{"provider": "vendor-a", "model": "std-a", "priority": 2}, {"provider": "vendor-b", "model": "std-b", "priority": 1}}}},
 		{"POST", "/routes", 201, obj{"name": "next", "strategy": "priority", "stickiness": "off", "targets": []obj{{"provider": "vendor-a", "model": "next-a"}}}},

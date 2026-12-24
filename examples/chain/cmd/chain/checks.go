@@ -31,7 +31,7 @@ func (s *suite) chat(u *user, id, prompt string, stream bool) (answer, error) {
 // settled waits for the end of the charge of a request: over two minutes at
 // most, which one takes that weir was killed during.
 func (s *suite) settled(u *user, id string) (c usage.Charge, err error) {
-	err = eventually(s.ctx, 130*time.Second, func() error {
+	err = eventually(s.ctx, 150*time.Second, func() error {
 		a, err := u.as(s.ctx, "GET", appURL+"/api/charges/"+id, nil)
 		if err != nil {
 			return err

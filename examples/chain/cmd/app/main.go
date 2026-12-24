@@ -243,6 +243,8 @@ func (a *app) chat(w http.ResponseWriter, r *http.Request) {
 		refuse(w, 503, "models_unavailable")
 		return
 	}
+	// The trace is the app's own, never one that came with the request: with
+	// that, a user could mix up the costs of several.
 	trace := hex.EncodeToString(random(16))
 	c, err := a.charges.Hold(r.Context(), usage.Request{ID: chargeID(who.UserID, in.ID), Customer: who.UserID, Currency: currency,
 		Max: maxCost(in.Prompt), Ref: trace, Note: "Model request " + in.ID})
@@ -263,8 +265,9 @@ func (a *app) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Whatever comes of the call, it is charged by what weir says it cost,
-	// also when the user leaves half way: weir charges what they got.
-	defer a.charges.Done(r.Context(), c)
+	// also when the user leaves half way: weir then reads the answer to its
+	// end, for 30 seconds at most, and the vendor charges for all of it.
+	defer func() { a.charges.Done(r.Context(), c) }()
 	body, _ := json.Marshal(map[string]any{"model": model, "stream": in.Stream, "max_tokens": maxTokens,
 		"messages": []any{map[string]string{"role": "user", "content": in.Prompt}}})
 	ctx, cancel := context.WithDeadline(r.Context(), c.EndsAt)
@@ -279,6 +282,15 @@ func (a *app) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
+	c.Ref = answeredBy(trace, resp.Header)
+	if resp.StatusCode == 403 {
+		// weir does not serve this to the app at all, as when the model has
+		// no price. That is for the app's operator, not for its user.
+		why, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+		slog.Error("weir refuses the app a model", slog.String("model", model), slog.String("charge", c.ID), slog.String("error", string(why)))
+		refuse(w, 503, "models_unavailable")
+		return
+	}
 	if resp.StatusCode == 200 {
 		a.mu.Lock()
 		a.answered[c.ID] = true

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"runtime"
 	"strings"
 	"sync"
@@ -190,7 +191,9 @@ func (s *suite) faults() {
 		b, err2 := s.balance(s.ada)
 		return fmt.Sprintf("the user got %d; %s, %d MCU", got.a.status, c.State, c.Paid), errors.Join(err, err2, same("held", b.held, 0))
 	})
-	s.check("the user leaves during a stream: charged for what they got", func() (string, error) {
+	s.check("the user leaves during a stream: charged what the vendor counts", func() (string, error) {
+		s.a.set("pause")
+		defer s.a.set("")
 		id := s.id("chat")
 		ctx, cancel := context.WithCancel(s.ctx)
 		defer cancel()
@@ -212,12 +215,10 @@ func (s *suite) faults() {
 		if len(rec) != 1 {
 			return "", errors.Join(err, err2, err3, fmt.Errorf("weir has %d records", len(rec)))
 		}
-		if err == nil && (c.Paid <= 0 || c.Paid > standard) {
-			err = fmt.Errorf("charged %d MCU", c.Paid)
-		}
+		// They saw one word; the vendor says 300 tokens, in its last event.
 		r := rec[0]
 		return fmt.Sprintf("weir: status %v %v, %v+%v tokens, cost %v, %v; till: %s %d", r["status"], r["error_kind"], r["input_tokens"], r["output_tokens"], r["cost"], r["cost_status"], c.State, c.Paid),
-			errors.Join(err, err2, err3, same("the cost", fmt.Sprint(r["cost_status"]), "estimated"), same("held", b.held, 0))
+			errors.Join(err, err2, err3, same("the cost", fmt.Sprint(r["cost_status"]), "exact"), same("the kind", fmt.Sprint(r["error_kind"]), "canceled"), same("charge", c.Paid, standard), same("held", b.held, 0))
 	})
 	s.check("weir stops in good order during a request", func() (string, error) {
 		s.a.set("slow")
@@ -611,6 +612,10 @@ func (s *suite) books() {
 			evidence = append(evidence, fmt.Sprintf("%s %d", name, charged))
 		}
 		return strings.Join(evidence, ", ") + " MCU, equal on all sides", nil
+	})
+	s.check("weir recorded every request under the app's trace", func() (string, error) {
+		log, err := os.ReadFile(s.path("logs", "app.log"))
+		return "", errors.Join(err, same("answers that name another", strings.Count(string(log), "under another trace"), 0))
 	})
 	s.check("every charge was told by one mail, no mail came twice", func() (string, error) {
 		return "", eventually(s.ctx, 20*time.Second, s.told)

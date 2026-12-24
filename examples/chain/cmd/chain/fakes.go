@@ -19,7 +19,7 @@ import (
 type vendor struct {
 	name string
 	mu   sync.Mutex
-	mode string // "", "500", "429", "400", "cut" (break a stream), "slow"
+	mode string // "", "500", "429", "400", "cut" (break a stream), "slow", "pause" (in a stream)
 	hits int
 }
 
@@ -106,6 +106,9 @@ func (v *vendor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for i, part := range []string{"Hello", " from ", v.name, "."} {
 		if mode == "cut" && i == 2 {
 			panic(http.ErrAbortHandler)
+		}
+		if mode == "pause" && i == 1 {
+			time.Sleep(3 * time.Second)
 		}
 		send([]any{map[string]any{"index": 0, "delta": map[string]any{"role": "assistant", "content": part}, "finish_reason": nil}}, nil)
 	}

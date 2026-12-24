@@ -22,7 +22,7 @@ const currency = "MCU"
 // charging is how the app charges. Its times are short for the checks to
 // see their ends; till/sdk/usage has defaults for an app that people use.
 func (a *app) charging() usage.Config {
-	return usage.Config{CallTimeout: 20 * time.Second, Grace: 10 * time.Second, Settled: a.settled}
+	return usage.Config{CallTimeout: 20 * time.Second, Grace: 10 * time.Second, UnknownGrace: 10 * time.Second, Settled: a.settled}
 }
 
 func chargeID(user, request string) string { return user + ":" + request }
@@ -76,11 +76,12 @@ func (a *app) cost(ctx context.Context, c usage.Charge) (usage.Reading, error) {
 		return usage.Reading{}, err
 	}
 	var trace struct {
-		Status   string `json:"status"`
-		Settled  bool   `json:"settled"`
-		Requests []struct {
+		Status   string      `json:"status"`
+		Settled  bool        `json:"settled"`
+		Cost     toll.Amount `json:"cost"` // of all requests, in nano-dollars
+		Requests []struct {  // the first 100, of which a charge here has one
 			ErrorKind string      `json:"error_kind"`
-			Cost      toll.Amount `json:"cost"` // nano-dollars
+			Cost      toll.Amount `json:"cost"`
 		} `json:"requests"`
 	}
 	err = a.weir(ctx, "GET", "/weir/v1/app/costs/"+c.Ref, "Bearer "+t, nil, &trace)
@@ -91,20 +92,31 @@ func (a *app) cost(ctx context.Context, c usage.Charge) (usage.Reading, error) {
 	case err != nil:
 		return usage.Reading{}, err
 	case trace.Settled:
-		var cost int64
+		cost := int64(trace.Cost)
 		for _, r := range trace.Requests {
 			if r.ErrorKind == withheld {
 				slog.WarnContext(ctx, "a request was free, since weir withheld its answer",
 					slog.String("charge", c.ID), slog.String("trace", c.Ref), slog.String("cost", r.Cost.String()))
-				continue
+				cost -= int64(r.Cost)
 			}
-			cost += int64(r.Cost)
 		}
 		return usage.Reading{Status: usage.Final, Cost: (cost + 999) / 1000}, nil // rounded up
 	case trace.Status == "unknown":
 		return usage.Reading{Status: usage.Unknown}, nil
 	}
 	return usage.Reading{Status: usage.Pending}, nil
+}
+
+// answeredBy returns the trace to find the cost of the call by: weir says
+// under which it recorded the call. That is another than was sent only by a
+// mistake in the app, such as a malformed traceparent.
+func answeredBy(sent string, h http.Header) string {
+	got := h.Get("X-Weir-Trace-Id")
+	if got == "" || got == sent { // none in an answer that is not weir's, such as quay's
+		return sent
+	}
+	slog.Error("weir recorded a request under another trace than the app sent", slog.String("sent", sent), slog.String("recorded", got))
+	return got
 }
 
 func usd(mcu int64) string { return (toll.Amount(mcu) * 1000).String() }
