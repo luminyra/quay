@@ -24,7 +24,7 @@ require (
 	github.com/luminyra/resil/nats v0.1.1
 	github.com/luminyra/seal v0.10.0
 	github.com/luminyra/sl v0.7.1
-	github.com/luminyra/srv v0.9.0
+	github.com/luminyra/srv v0.10.0
 	github.com/luminyra/trans v0.8.0
 	github.com/luminyra/trans/rest v0.7.1
 	github.com/luminyra/trans/rpc v0.8.1
