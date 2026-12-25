@@ -5,7 +5,7 @@
 key = "@CRATE_SEAL@"
 
 [auth]
-issuer = "http://auth.localhost:8080"
+issuer = "http://auth.localhost:@PORT_PUBLIC@"
 jwks_url = "https://ward:8080/.well-known/jwks.json"
 gateway_secrets = ["@IDENTITY@"]
 
@@ -16,7 +16,7 @@ enabled = true
 # The bucket in SeaweedFS. Clients reach it at public_endpoint.
 [storage]
 endpoint = "http://storage:8333"
-public_endpoint = "http://localhost:8333"
+public_endpoint = "http://localhost:@PORT_STORAGE@"
 region = "us-east-1"
 bucket = "files"
 access_key_id = "crate"

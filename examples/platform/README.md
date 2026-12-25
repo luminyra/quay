@@ -46,6 +46,15 @@
 | `http://127.0.0.1:8025` | Mailpit: the mail |
 | `127.0.0.1:9901` | quay's `/status` and `/metrics` |
 
+The ports are those of [`ports.sh`](ports.sh). When another program has one of them, or to run a second platform from another checkout, give others in the environment, or in a file `.env` in this directory, which `up.sh`, `check.sh` and `docker compose` all read:
+
+```sh
+# .env
+COMPOSE_PROJECT_NAME=second   # containers, images and volumes of its own; luminyra without it
+PORT_CONSUL=28500
+PORT_PUBLIC=28080             # quay; also a part of ward's issuer, http://auth.localhost:28080
+```
+
 The `https` addresses serve mutual TLS: give curl `--cacert local/certs/ca.pem --cert local/certs/check.pem --key local/certs/check.key`.
 
 [`config/`](config) holds the configurations, with `@NAME@` where `up.sh` puts the secrets it made (`local/secrets.env`) and the app it created (`local/app.env`). bell has the Demo app, its key, mail server and template in its database: `up.sh` signs in as an operator of bell's console, `bell-ops`, and sets them up by the calls that the console makes. `local/bell.env` has the key. mast has the app and its read-only key in its database too, set up with the operator's key, and `local/mast.env` has that key. lark, crate and murmur have it from [`config/lark-setup.toml`](config/lark-setup.toml), [`config/crate-setup.toml`](config/crate-setup.toml) and [`config/murmur-setup.toml`](config/murmur-setup.toml), which `up.sh` moves into their databases once with `lark import`, `crate import` and `murmur import`. Running `up.sh` again after pulling a newer `compose.yaml` adds the secrets and databases of new services to what `local/` and the volumes already hold, and starts each service whose configuration changed in a new container. `docker compose --profile stripe down -v && rm -rf local` starts over.

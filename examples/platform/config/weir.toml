@@ -13,7 +13,7 @@ password = "@POSTGRES_PASSWORD@"
 key = "@WEIR_KEY@"
 
 [ward]
-issuer = "http://auth.localhost:8080"
+issuer = "http://auth.localhost:@PORT_PUBLIC@"
 apps = ["@APP_ID@"]
 jwks_url = "https://ward:8080/.well-known/jwks.json"
 address = "disc:///ward"

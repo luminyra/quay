@@ -12,7 +12,7 @@ allow_networks = ["172.16.0.0/12", "192.168.0.0/16", "10.0.0.0/8"]
 app = "@BELL_CONSOLE@"
 
 [auth]
-issuer = "http://auth.localhost:8080"
+issuer = "http://auth.localhost:@PORT_PUBLIC@"
 jwks_url = "https://ward:8080/.well-known/jwks.json"
 gateway_secrets = ["@IDENTITY@"]
 

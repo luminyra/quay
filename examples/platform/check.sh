@@ -22,6 +22,7 @@
 set -eu
 
 cd "$(dirname "$0")"
+. ./ports.sh
 set -a
 . ./local/secrets.env
 . ./local/app.env
@@ -41,7 +42,7 @@ fail() {
 
 # passing prints how many instances of a service pass their checks.
 passing() {
-    curl -sf "http://127.0.0.1:8500/v1/health/service/$1?passing=true" | grep -o '"Service": *{' | wc -l | tr -d ' '
+    curl -sf "http://127.0.0.1:$PORT_CONSUL/v1/health/service/$1?passing=true" | grep -o '"Service": *{' | wc -l | tr -d ' '
 }
 
 # eventually runs a command once a second until it succeeds, for at most
@@ -65,26 +66,26 @@ for s in quay ward ward-http bell lark pier weir till mast crate murmur coffer a
 done
 
 echo "2. quay"
-curl -sf http://auth.localhost:8080/.well-known/openid-configuration | grep -q '"issuer":"http://auth.localhost:8080"' ||
+curl -sf http://auth.localhost:$PORT_PUBLIC/.well-known/openid-configuration | grep -q '"issuer":"http://auth.localhost:'"$PORT_PUBLIC"'"' ||
     fail "quay does not reach ward"
 echo "   auth.localhost -> ward"
-code=$(curl -s -o /dev/null -w '%{http_code}' http://api.localhost:8080/v1/conversations)
+code=$(curl -s -o /dev/null -w '%{http_code}' http://api.localhost:$PORT_PUBLIC/v1/conversations)
 [ "$code" = 401 ] || fail "lark's route answered $code without a token, not 401"
 echo "   api.localhost -> lark, which wants a token (401)"
-code=$(curl -s -o /dev/null -w '%{http_code}' http://pay.localhost:8080/v1/payments)
+code=$(curl -s -o /dev/null -w '%{http_code}' http://pay.localhost:$PORT_PUBLIC/v1/payments)
 [ "$code" = 401 ] || fail "till's route answered $code without a token, not 401"
 echo "   pay.localhost -> till, which wants a token (401)"
-code=$(curl -s -o /dev/null -w '%{http_code}' "http://flags.localhost:8080/v1/edge/apps/$APP_ID/envs/prod/snapshot")
+code=$(curl -s -o /dev/null -w '%{http_code}' "http://flags.localhost:$PORT_PUBLIC/v1/edge/apps/$APP_ID/envs/prod/snapshot")
 [ "$code" = 401 ] || fail "mast's route answered $code without a token, not 401"
 echo "   flags.localhost -> mast, which wants a token (401)"
-code=$(curl -s -o /dev/null -w '%{http_code}' http://files.localhost:8080/v1/files)
+code=$(curl -s -o /dev/null -w '%{http_code}' http://files.localhost:$PORT_PUBLIC/v1/files)
 [ "$code" = 401 ] || fail "crate's route answered $code without a token, not 401"
-code=$(curl -s -o /dev/null -w '%{http_code}' http://feed.localhost:8080/v1/feed/posts)
+code=$(curl -s -o /dev/null -w '%{http_code}' http://feed.localhost:$PORT_PUBLIC/v1/feed/posts)
 [ "$code" = 401 ] || fail "murmur's route answered $code without a token, not 401"
-code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://feed.localhost:8080/v1/feed/posts)
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://feed.localhost:$PORT_PUBLIC/v1/feed/posts)
 [ "$code" = 404 ] || [ "$code" = 405 ] || fail "quay lets a client post past the app: $code"
 echo "   files.localhost -> crate and feed.localhost -> murmur, which want a token (401); no route to post past the app"
-status=$(curl -sf http://127.0.0.1:9901/status)
+status=$(curl -sf http://127.0.0.1:$PORT_QUAY_ADMIN/status)
 for c in ward-grpc lark-grpc till-grpc pier-ws weir; do
     echo "$status" | grep -q "\"$c\"" || fail "quay has no cluster $c"
 done
@@ -94,7 +95,7 @@ echo "   ward-grpc, lark-grpc, till-grpc, pier-ws and weir follow Consul"
 
 echo "3. bell -> ward"
 user="check-$(date +%s)"
-mtls -sf https://127.0.0.1:18081/v1/notifications -H "Authorization: Bearer $BELL_KEY" -H 'Content-Type: application/json' -d '{
+mtls -sf https://127.0.0.1:$PORT_BELL/v1/notifications -H "Authorization: Bearer $BELL_KEY" -H 'Content-Type: application/json' -d '{
   "recipient": {"userId": "'"$user"'"},
   "template": "order.shipped",
   "data": {"order": "A-1"},
@@ -102,7 +103,7 @@ mtls -sf https://127.0.0.1:18081/v1/notifications -H "Authorization: Bearer $BEL
 }' > /dev/null || fail "bell did not take the notification"
 traced() {
     since=$(date -u -v-10M +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '10 minutes ago' +%Y-%m-%dT%H:%M:%SZ)
-    curl -sf "http://127.0.0.1:16686/api/v3/traces?query.service_name=bell&query.start_time_min=$since&query.start_time_max=$(date -u +%Y-%m-%dT%H:%M:%SZ)&query.search_depth=200" |
+    curl -sf "http://127.0.0.1:$PORT_JAEGER/api/v3/traces?query.service_name=bell&query.start_time_min=$since&query.start_time_max=$(date -u +%Y-%m-%dT%H:%M:%SZ)&query.search_depth=200" |
         grep -q '"stringValue":"ward"'
 }
 eventually traced || fail "no trace of bell's has a span of ward's"
@@ -113,9 +114,9 @@ echo "4. till -> Stripe ($STRIPE_MODE)"
 # body to post.
 till() {
     if [ $# -gt 1 ]; then
-        mtls -sf "https://127.0.0.1:18082$1" -H "Authorization: Bearer $TILL_KEY" -H 'Content-Type: application/json' -d "$2"
+        mtls -sf "https://127.0.0.1:$PORT_TILL$1" -H "Authorization: Bearer $TILL_KEY" -H 'Content-Type: application/json' -d "$2"
     else
-        mtls -sf "https://127.0.0.1:18082$1" -H "Authorization: Bearer $TILL_KEY"
+        mtls -sf "https://127.0.0.1:$PORT_TILL$1" -H "Authorization: Bearer $TILL_KEY"
     fi
 }
 # field prints the string field $1 of the JSON on stdin, the first one.
@@ -124,7 +125,7 @@ field() { sed -n 's/.*"'"$1"'":"\([^"]*\)".*/\1/p' | head -n 1; }
 # finds where to send till's receipts.
 email="check-$(date +%s)-$$@example.test"
 customer=$(mtls -sf -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
-    -d '{"email":"'"$email"'","emailVerified":true}' "https://127.0.0.1:18080/v1/apps/$APP_ID/users" | field userId)
+    -d '{"email":"'"$email"'","emailVerified":true}' "https://127.0.0.1:$PORT_WARD/v1/apps/$APP_ID/users" | field userId)
 [ -n "$customer" ] || fail "ward did not create the customer"
 topup() {
     till /v1/payments '{"customerId":"'"$customer"'","purpose":"PURPOSE_TOP_UP","amount":'"$1"',"currency":"USD","idempotencyKey":"'"$customer-$2"'"'"$3"'}'
@@ -138,7 +139,7 @@ intent=$(echo "$payment" | field stripePaymentIntentId)
 [ -n "$id" ] && [ -n "$intent" ] || fail "till's top-up has no PaymentIntent: $payment"
 if [ "$STRIPE_MODE" = fake ]; then
     # What Stripe.js does with the client secret, on the fake's payment page.
-    curl -sf -o /dev/null -X POST "http://127.0.0.1:12111/pay/$(echo "$payment" | field clientSecret)" -d payment_method=pm_card_visa ||
+    curl -sf -o /dev/null -X POST "http://127.0.0.1:$PORT_STRIPE/pay/$(echo "$payment" | field clientSecret)" -d payment_method=pm_card_visa ||
         fail "the fake Stripe did not take the payment"
 else
     . ./local/stripe-cli.env
@@ -150,9 +151,9 @@ eventually paid "$id" || fail "till's top-up $id did not succeed"
 # bell turns till's payment.succeeded into a receipt: in the customer's
 # inbox, and mailed to their address in Mailpit.
 receipt() {
-    mtls -sf https://127.0.0.1:18081/v1/inbox -H "Authorization: Bearer $BELL_KEY" -H "Bell-User-Id: $customer" | grep -q '20\.00'
+    mtls -sf https://127.0.0.1:$PORT_BELL/v1/inbox -H "Authorization: Bearer $BELL_KEY" -H "Bell-User-Id: $customer" | grep -q '20\.00'
 }
-mailed() { curl -sf "http://127.0.0.1:8025/api/v1/search?query=to:$email" | grep -q '"messages_count":[1-9]'; }
+mailed() { curl -sf "http://127.0.0.1:$PORT_MAILPIT/api/v1/search?query=to:$email" | grep -q '"messages_count":[1-9]'; }
 eventually receipt || fail "bell did not put till's receipt for $id in the customer's inbox"
 eventually mailed || fail "bell did not mail till's receipt for $id to $email"
 eventually credited 2000 || fail "the top-up did not credit 2000 cents"
@@ -172,17 +173,17 @@ if [ "$STRIPE_MODE" = fake ]; then
     sub=$(till /v1/subscriptions '{"customerId":"'"$customer"'","planId":"pro-monthly","trialDays":-1,"idempotencyKey":"'"$customer-sub"'"}') ||
         fail "till did not take a subscription"
     sid=$(echo "$sub" | sed -n 's/^{"id":"\([^"]*\)".*/\1/p')
-    curl -sf -o /dev/null -X POST "http://127.0.0.1:12111/fake/payment_intents/$(echo "$sub" | field clientSecret)/confirm" ||
+    curl -sf -o /dev/null -X POST "http://127.0.0.1:$PORT_STRIPE/fake/payment_intents/$(echo "$sub" | field clientSecret)/confirm" ||
         fail "the fake Stripe did not take the first invoice"
     active() { till "/v1/subscriptions/$sid" | grep -q '"status":"SUBSCRIPTION_STATUS_ACTIVE"'; }
     eventually active || fail "the subscription $sid did not become active"
     stripe_sub=$(till "/v1/subscriptions/$sid" | field stripeSubscriptionId)
-    curl -sf -o /dev/null -X POST "http://127.0.0.1:12111/fake/subscriptions/$stripe_sub/renew" || fail "the fake Stripe did not renew $stripe_sub"
+    curl -sf -o /dev/null -X POST "http://127.0.0.1:$PORT_STRIPE/fake/subscriptions/$stripe_sub/renew" || fail "the fake Stripe did not renew $stripe_sub"
     invoices() { [ "$(till "/v1/subscriptions/$sid/invoices" | grep -o '"status":"INVOICE_STATUS_PAID"' | wc -l | tr -d ' ')" -ge 2 ]; }
     eventually invoices || fail "the renewal of $sid was not paid"
     echo "   a Pro subscription is active, and its second period was billed and paid"
 fi
-tilltraced() { curl -sf http://127.0.0.1:16686/api/v3/services | grep -q '"till"'; }
+tilltraced() { curl -sf http://127.0.0.1:$PORT_JAEGER/api/v3/services | grep -q '"till"'; }
 eventually tilltraced || fail "Jaeger has no traces of till's"
 echo "   till's traces are in Jaeger"
 
@@ -198,14 +199,14 @@ echo "6. ward down"
 # send posts a notification to bell and prints its ID. bell plans it with a
 # call to ward.
 send() {
-    mtls -sf https://127.0.0.1:18081/v1/notifications -H "Authorization: Bearer $BELL_KEY" -H 'Content-Type: application/json' -d '{
+    mtls -sf https://127.0.0.1:$PORT_BELL/v1/notifications -H "Authorization: Bearer $BELL_KEY" -H 'Content-Type: application/json' -d '{
       "recipient": {"userId": "'"$1"'"}, "template": "order.shipped", "data": {"order": "A-1"}, "idempotencyKey": "'"$1"'"
     }' | sed -n 's/.*"id":"\([^"]*\)".*/\1/p'
 }
 # planned reports whether bell has planned notification $1, past ACCEPTED.
 planned() {
-    mtls -sf "https://127.0.0.1:18081/v1/notifications/$1" -H "Authorization: Bearer $BELL_KEY" | grep -q '"state":"NOTIFICATION_STATE_' &&
-        ! mtls -sf "https://127.0.0.1:18081/v1/notifications/$1" -H "Authorization: Bearer $BELL_KEY" | grep -q '"state":"NOTIFICATION_STATE_ACCEPTED"'
+    mtls -sf "https://127.0.0.1:$PORT_BELL/v1/notifications/$1" -H "Authorization: Bearer $BELL_KEY" | grep -q '"state":"NOTIFICATION_STATE_' &&
+        ! mtls -sf "https://127.0.0.1:$PORT_BELL/v1/notifications/$1" -H "Authorization: Bearer $BELL_KEY" | grep -q '"state":"NOTIFICATION_STATE_ACCEPTED"'
 }
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker compose stop ward > /dev/null 2>&1
@@ -227,15 +228,15 @@ eventually planned "$id" || fail "bell did not plan a notification after ward ca
 echo "   ward is back in Consul, and bell's breaker let its calls through again"
 
 echo "7. service identity"
-code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/readyz)
+code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$PORT_WARD/readyz)
 [ "$code" = 400 ] || fail "ward answered $code to plain HTTP, not 400"
-curl -s -o /dev/null --cacert "$certs/ca.pem" https://127.0.0.1:18080/readyz &&
+curl -s -o /dev/null --cacert "$certs/ca.pem" https://127.0.0.1:$PORT_WARD/readyz &&
     fail "ward served a caller without a certificate"
-mtls -sf -o /dev/null https://127.0.0.1:18080/readyz || fail "ward refused check's certificate"
+mtls -sf -o /dev/null https://127.0.0.1:$PORT_WARD/readyz || fail "ward refused check's certificate"
 echo "   ward serves mutual TLS only: plain HTTP and callers without a certificate are refused"
 # token prints the service token that ward issues to $1 with secret $2.
 token() {
-    mtls -s -u "$1:$2" https://127.0.0.1:18080/oauth2/token -d grant_type=client_credentials -d audience=ward | field access_token
+    mtls -s -u "$1:$2" https://127.0.0.1:$PORT_WARD/oauth2/token -d grant_type=client_credentials -d audience=ward | field access_token
 }
 # claims prints the claims of the JWT $1.
 claims() {
@@ -249,24 +250,24 @@ claims "$service_token" | grep -q '"sub":"spiffe://luminyra.internal/coffer"' ||
     fail "coffer's service token does not name it: $(claims "$service_token")"
 [ -z "$(token coffer wrong-secret)" ] || fail "ward issued a service token for a wrong secret"
 echo "   ward issues coffer a service token for spiffe://luminyra.internal/coffer, and none for a wrong secret"
-code=$(mtls -s -o /dev/null -w '%{http_code}' https://127.0.0.1:18080/v1/authz/principals -d '{}' -H 'Authorization: Bearer not-a-token')
+code=$(mtls -s -o /dev/null -w '%{http_code}' https://127.0.0.1:$PORT_WARD/v1/authz/principals -d '{}' -H 'Authorization: Bearer not-a-token')
 [ "$code" = 403 ] || fail "ward's principal lookups answered $code to check, not 403"
 code=$(curl -s -o /dev/null -w '%{http_code}' --cacert "$certs/ca.pem" --cert "$certs/coffer.pem" --key "$certs/coffer.key" \
-    -H "Service-Authorization: Bearer $service_token" -H 'Authorization: Bearer not-a-token' https://127.0.0.1:18080/v1/authz/principals -d '{}')
+    -H "Service-Authorization: Bearer $service_token" -H 'Authorization: Bearer not-a-token' https://127.0.0.1:$PORT_WARD/v1/authz/principals -d '{}')
 [ "$code" = 401 ] || fail "ward's principal lookups answered $code to coffer with a bad user token, not 401"
 code=$(curl -s -o /dev/null -w '%{http_code}' --cacert "$certs/ca.pem" --cert "$certs/atoll.pem" --key "$certs/atoll.key" \
-    -H "Service-Authorization: Bearer $service_token" https://127.0.0.1:18080/v1/authz/principals -d '{}')
+    -H "Service-Authorization: Bearer $service_token" https://127.0.0.1:$PORT_WARD/v1/authz/principals -d '{}')
 [ "$code" = 401 ] || fail "ward took atoll's certificate with coffer's token: $code, not 401"
 echo "   ward's principal lookups refuse check (403) and take coffer, whose user they check next (401), and ward refuses a certificate and token of two services"
 # coffer asks ward who the bearer is, through disc:///ward-http with its
 # certificate and token: ward's answer, no such user, makes coffer refuse
 # (403); had coffer not reached ward, it would answer 503.
-code=$(mtls -s -o /dev/null -w '%{http_code}' https://127.0.0.1:18083/v1/credentials -H 'Authorization: Bearer not-a-token' \
+code=$(mtls -s -o /dev/null -w '%{http_code}' https://127.0.0.1:$PORT_COFFER/v1/credentials -H 'Authorization: Bearer not-a-token' \
     -H 'Idempotency-Key: check' -H 'Content-Type: application/json' -d '{}')
 [ "$code" = 403 ] || fail "coffer answered $code for a token ward does not know, not 403"
 cofferward() {
     since=$(date -u -v-10M +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '10 minutes ago' +%Y-%m-%dT%H:%M:%SZ)
-    curl -sf "http://127.0.0.1:16686/api/v3/traces?query.service_name=coffer&query.start_time_min=$since&query.start_time_max=$(date -u +%Y-%m-%dT%H:%M:%SZ)&query.search_depth=200" |
+    curl -sf "http://127.0.0.1:$PORT_JAEGER/api/v3/traces?query.service_name=coffer&query.start_time_min=$since&query.start_time_max=$(date -u +%Y-%m-%dT%H:%M:%SZ)&query.search_depth=200" |
         grep -q '"stringValue":"ward"'
 }
 eventually cofferward || fail "no trace of coffer's has a span of ward's"
@@ -276,7 +277,7 @@ echo "8. mast"
 # mast calls mast's API with key $1; $3 is a JSON body to post. It prints
 # the answer and then its status.
 mast() {
-    mtls -s -w '\n%{http_code}' "https://127.0.0.1:18084/v1/apps/$APP_ID$2" -H "Authorization: Bearer $1" ${3:+-H 'Content-Type: application/json' -d "$3"}
+    mtls -s -w '\n%{http_code}' "https://127.0.0.1:$PORT_MAST/v1/apps/$APP_ID$2" -H "Authorization: Bearer $1" ${3:+-H 'Content-Type: application/json' -d "$3"}
 }
 base=$(mast "$MAST_OPERATOR" /envs/prod/releases | grep -o '"version":"[0-9]*"' | head -n 1 | tr -dc 0-9)
 release='{"documentJson":"{\"flags\":{\"new-page\":{\"default\":\"on\"}}}","comment":"check.sh","expectedBaseVersion":"'"${base:-0}"'"}'
@@ -293,8 +294,8 @@ echo "   mast has till's event of the customer's payment"
 echo "9. crate and murmur"
 # crate and murmur call the services' backend APIs with the Demo app's keys;
 # $2 is a JSON body to post.
-crate() { mtls -sf "https://127.0.0.1:18085$1" -H "Authorization: Bearer $CRATE_KEY" ${2:+-H 'Content-Type: application/json' -d "$2"}; }
-murmur() { mtls -sf "https://127.0.0.1:18086$1" -H "Authorization: Bearer $MURMUR_KEY" ${2:+-H 'Content-Type: application/json' -d "$2"}; }
+crate() { mtls -sf "https://127.0.0.1:$PORT_CRATE$1" -H "Authorization: Bearer $CRATE_KEY" ${2:+-H 'Content-Type: application/json' -d "$2"}; }
+murmur() { mtls -sf "https://127.0.0.1:$PORT_MURMUR$1" -H "Authorization: Bearer $MURMUR_KEY" ${2:+-H 'Content-Type: application/json' -d "$2"}; }
 upload=$(crate /v1/backend/files/uploads '{"uploader":"'"$customer"'","purpose":"post","contentType":"image/png","size":5}') || fail "crate allowed no upload"
 key=$(echo "$upload" | field key)
 # The address is JSON text, in which & may be \u0026.
@@ -309,8 +310,8 @@ post=$(murmur /v1/backend/posts '{"author":"'"$customer"'","requestId":"check","
     grep -o '"id":"[^"]*"' | head -n 1 | cut -d'"' -f4)
 [ -n "$post" ] || fail "murmur made no post"
 murmur "/v1/backend/posts/$post" | grep -q "\"$key\"" || fail "the post $post has no file"
-echo "   a file went to the storage at localhost:8333 and into a post"
-mtls -sf -o /dev/null -X POST "https://127.0.0.1:18080/v1/apps/$APP_ID/users/$customer:delete" -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d '{}' ||
+echo "   a file went to the storage at localhost:$PORT_STORAGE and into a post"
+mtls -sf -o /dev/null -X POST "https://127.0.0.1:$PORT_WARD/v1/apps/$APP_ID/users/$customer:delete" -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d '{}' ||
     fail "ward did not delete the user"
 unposted() { ! murmur "/v1/backend/posts/$post" > /dev/null; }
 eventually unposted || fail "the post of the deleted user stays"

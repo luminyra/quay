@@ -14,10 +14,12 @@
 #   ./up.sh                  build and start everything
 #   STRIPE_SECRET_KEY=sk_test_... ./up.sh      the same, with Stripe's test mode
 #   ./check.sh               check discovery, routing, payments, tracing and withdrawal
+#   PORT_CONSUL=18500 ./up.sh                  with another port of this machine; ports.sh has them all
 #   docker compose --profile stripe down -v && rm -rf local     start over
 set -eu
 
 cd "$(dirname "$0")"
+. ./ports.sh
 case "${STRIPE_SECRET_KEY:-sk_test_}" in
 sk_test_* | rk_test_*) ;;
 *)
@@ -171,14 +173,14 @@ wait_for() {
 
 render ward.toml ward
 docker compose up -d --build ward
-wait_for https://127.0.0.1:18080/.well-known/jwks.json
+wait_for https://127.0.0.1:$PORT_WARD/.well-known/jwks.json
 
 if [ ! -e local/app.env ]; then
     admin="Authorization: Bearer $ADMIN_TOKEN"
     APP_ID=$(mtls -sf -H "$admin" -H 'Content-Type: application/json' -d '{"name":"Demo"}' \
-        https://127.0.0.1:18080/v1/apps | sed -n 's/.*"appId":"\([^"]*\)".*/\1/p')
+        https://127.0.0.1:$PORT_WARD/v1/apps | sed -n 's/.*"appId":"\([^"]*\)".*/\1/p')
     SECRET_KEY=$(mtls -sf -H "$admin" -H 'Content-Type: application/json' -d '{}' \
-        "https://127.0.0.1:18080/v1/apps/$APP_ID/secretKeys" | sed -n 's/.*"secret":"\([^"]*\)".*/\1/p')
+        "https://127.0.0.1:$PORT_WARD/v1/apps/$APP_ID/secretKeys" | sed -n 's/.*"secret":"\([^"]*\)".*/\1/p')
     if [ -z "$APP_ID" ] || [ -z "$SECRET_KEY" ]; then
         echo "could not create the Demo app in ward" >&2
         exit 1
@@ -191,7 +193,7 @@ fi
 # ward_admin posts the JSON $2 to the path $1 of ward's admin API, and field
 # prints the string $1 of the JSON on stdin, the first one.
 ward_admin() {
-    mtls -sf -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d "$2" "https://127.0.0.1:18080$1"
+    mtls -sf -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d "$2" "https://127.0.0.1:$PORT_WARD$1"
 }
 field() { sed -n 's/.*"'"$1"'":"\([^"]*\)".*/\1/p' | head -n 1; }
 
@@ -205,7 +207,7 @@ if [ -z "${BELL_CONSOLE:-}" ]; then
         exit 1
     fi
     mtls -sf -o /dev/null -H "Authorization: Bearer $console_key" -H 'Content-Type: application/json' \
-        -d '{"roles":["bell.admin"]}' "https://127.0.0.1:18080/v1/users/$ops:setRoles"
+        -d '{"roles":["bell.admin"]}' "https://127.0.0.1:$PORT_WARD/v1/users/$ops:setRoles"
     printf 'BELL_CONSOLE=%s\n' "$BELL_CONSOLE" > local/bell.env
     export BELL_CONSOLE
 fi
@@ -306,18 +308,18 @@ if [ ! -e local/murmur.env ]; then
 fi
 # shellcheck disable=SC2086 # profiles is empty or one flag and its value
 docker compose $profiles up -d --build
-wait_for http://127.0.0.1:9901/readyz
+wait_for http://127.0.0.1:$PORT_QUAY_ADMIN/readyz
 
 # The Demo app at bell, by the calls of bell's console: a backend key, a mail
 # server, its ward key and a template. bell_admin <method> <path> <json>
 if [ -z "${BELL_KEY:-}" ]; then
     token=$(mtls -sf -H "X-Ward-App: $BELL_CONSOLE" -H 'Content-Type: application/json' \
-        -d '{"identifier":"bell-ops","password":"'"$BELL_OPS_PASSWORD"'"}' https://127.0.0.1:18080/v1/sessions:login | field accessToken)
+        -d '{"identifier":"bell-ops","password":"'"$BELL_OPS_PASSWORD"'"}' https://127.0.0.1:$PORT_WARD/v1/sessions:login | field accessToken)
     bell_admin() {
-        mtls -sf -X "$1" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d "$3" "https://127.0.0.1:18081/v1/admin/apps$2"
+        mtls -sf -X "$1" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d "$3" "https://127.0.0.1:$PORT_BELL/v1/admin/apps$2"
     }
     i=0
-    until mtls -sf -o /dev/null -H "Authorization: Bearer $token" https://127.0.0.1:18081/v1/admin/operator; do
+    until mtls -sf -o /dev/null -H "Authorization: Bearer $token" https://127.0.0.1:$PORT_BELL/v1/admin/operator; do
         i=$((i + 1))
         [ "$i" -le 60 ] || { echo "bell does not take its operator" >&2; exit 1; }
         sleep 1
@@ -339,10 +341,10 @@ fi
 # backend, which syncs flags and reports events, and publishes nothing.
 if [ -z "${MAST_KEY:-}" ]; then
     mast_admin() {
-        mtls -sf -X "$1" -H "Authorization: Bearer $MAST_OPERATOR" -H 'Content-Type: application/json' -d "$3" "https://127.0.0.1:18084/v1/admin/apps$2"
+        mtls -sf -X "$1" -H "Authorization: Bearer $MAST_OPERATOR" -H 'Content-Type: application/json' -d "$3" "https://127.0.0.1:$PORT_MAST/v1/admin/apps$2"
     }
     i=0
-    until mtls -sf -o /dev/null -H "Authorization: Bearer $MAST_OPERATOR" https://127.0.0.1:18084/v1/admin/apps; do
+    until mtls -sf -o /dev/null -H "Authorization: Bearer $MAST_OPERATOR" https://127.0.0.1:$PORT_MAST/v1/admin/apps; do
         i=$((i + 1))
         [ "$i" -le 60 ] || { echo "mast does not take its operator" >&2; exit 1; }
         sleep 1
@@ -358,22 +360,22 @@ fi
 cat <<EOF
 
 The platform is up:
-  http://auth.localhost:8080    ward, through quay (app $APP_ID)
-  http://api.localhost:8080     lark, for ward's users
-  ws://ws.localhost:8080        pier
-  http://models.localhost:8080  weir
-  http://pay.localhost:8080     till, for ward's users (Stripe: $STRIPE_MODE)
-  http://flags.localhost:8080   mast's edge API, for ward's users
-  http://files.localhost:8080   crate, for ward's users; the files are at http://localhost:8333
-  http://feed.localhost:8080    murmur, for ward's users
-  https://127.0.0.1:18084       mast, with local/certs/check.pem
-  https://127.0.0.1:18085       crate's backend API, with local/certs/check.pem
-  https://127.0.0.1:18086       murmur's backend API, with local/certs/check.pem
-  http://127.0.0.1:12111        the fake Stripe's pages, such as till's Checkout URLs
-  https://127.0.0.1:18083       coffer, with local/certs/check.pem
-  http://127.0.0.1:8500         Consul, where the services register
-  http://127.0.0.1:16686        Jaeger, the traces
-  http://127.0.0.1:8889/metrics the metrics of every service
-  http://127.0.0.1:8025         Mailpit, the mail
+  http://auth.localhost:$PORT_PUBLIC  ward, through quay (app $APP_ID)
+  http://api.localhost:$PORT_PUBLIC  lark, for ward's users
+  ws://ws.localhost:$PORT_PUBLIC  pier
+  http://models.localhost:$PORT_PUBLIC  weir
+  http://pay.localhost:$PORT_PUBLIC  till, for ward's users (Stripe: $STRIPE_MODE)
+  http://flags.localhost:$PORT_PUBLIC  mast's edge API, for ward's users
+  http://files.localhost:$PORT_PUBLIC  crate, for ward's users; the files are at http://localhost:$PORT_STORAGE
+  http://feed.localhost:$PORT_PUBLIC  murmur, for ward's users
+  https://127.0.0.1:$PORT_MAST  mast, with local/certs/check.pem
+  https://127.0.0.1:$PORT_CRATE  crate's backend API, with local/certs/check.pem
+  https://127.0.0.1:$PORT_MURMUR  murmur's backend API, with local/certs/check.pem
+  http://127.0.0.1:$PORT_STRIPE  the fake Stripe's pages, such as till's Checkout URLs
+  https://127.0.0.1:$PORT_COFFER  coffer, with local/certs/check.pem
+  http://127.0.0.1:$PORT_CONSUL  Consul, where the services register
+  http://127.0.0.1:$PORT_JAEGER  Jaeger, the traces
+  http://127.0.0.1:$PORT_METRICS/metrics  the metrics of every service
+  http://127.0.0.1:$PORT_MAILPIT  Mailpit, the mail
 Run ./check.sh to see them work together.
 EOF

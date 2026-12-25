@@ -20,7 +20,7 @@
 
 [[listeners]]
 name = "public"
-address = ":8080"
+address = ":@PORT_PUBLIC@"
 
 [[listeners]]
 name = "pier-tcp"
@@ -42,7 +42,7 @@ consul = { addr = "http://consul:8500" }
 # quay is in Consul too, as quay, while it is ready.
 [registration]
 enabled = true
-address = "quay:8080"
+address = "quay:@PORT_PUBLIC@"
 consul = { addr = "http://consul:8500" }
 
 [auth.identity]
@@ -50,7 +50,7 @@ secret_file = "/run/secrets/quay-identity"
 
 [[auth.providers]]
 name = "ward"
-ward.issuer = "http://auth.localhost:8080"
+ward.issuer = "http://auth.localhost:@PORT_PUBLIC@"
 ward.apps = ["@APP_ID@"]
 ward.jwks_url = "https://ward:8080/.well-known/jwks.json"
 ward.jwks_tls = { ca_file = "/run/certs/ca.pem", cert_file = "/run/certs/cert.pem", key_file = "/run/certs/key.pem" }

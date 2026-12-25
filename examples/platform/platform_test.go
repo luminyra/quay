@@ -83,7 +83,7 @@ func load(t *testing.T, name string) config.Config {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data = []byte(strings.ReplaceAll(string(data), "@APP_ID@", "01J9ZQ4M3V6B7N8P9R0S1T2U3W"))
+	data = []byte(strings.NewReplacer("@APP_ID@", "01J9ZQ4M3V6B7N8P9R0S1T2U3W", "@PORT_PUBLIC@", "8080").Replace(string(data)))
 	dir := t.TempDir()
 	secret := filepath.Join(dir, "identity")
 	if err := os.WriteFile(secret, []byte(base64.StdEncoding.EncodeToString([]byte(strings.Repeat("s", 32)))+"\n"), 0o600); err != nil {

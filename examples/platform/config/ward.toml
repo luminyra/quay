@@ -1,5 +1,5 @@
 # ward, the identity service. up.sh fills the @...@ values.
-issuer = "http://auth.localhost:8080"
+issuer = "http://auth.localhost:@PORT_PUBLIC@"
 admin_token = "@ADMIN_TOKEN@"
 
 [database]
@@ -60,7 +60,7 @@ ca_file = "/run/certs/ca.pem"
 [identity.tokens]
 # The issuer of the local platform is an http URL; its keys come over
 # https all the same.
-issuer = "http://auth.localhost:8080"
+issuer = "http://auth.localhost:@PORT_PUBLIC@"
 allow_http = true
 jwks_url = "https://127.0.0.1:8080/.well-known/jwks.json"
 service = "ward"

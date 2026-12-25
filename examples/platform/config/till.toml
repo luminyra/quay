@@ -8,7 +8,7 @@ key = "@TILL_SEAL@"
 allow_networks = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]
 
 [auth]
-issuer = "http://auth.localhost:8080"
+issuer = "http://auth.localhost:@PORT_PUBLIC@"
 jwks_url = "https://ward:8080/.well-known/jwks.json"
 gateway_secrets = ["@IDENTITY@"]
 

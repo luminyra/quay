@@ -4,7 +4,7 @@ tcp = ":7000"
 ws = ":7001"
 
 [auth]
-issuer = "http://auth.localhost:8080"
+issuer = "http://auth.localhost:@PORT_PUBLIC@"
 apps = ["@APP_ID@"]
 # pier has no [identity] here, as it would ask the clients of its listeners
 # for certificates too: it fetches the keys through quay, at the issuer.

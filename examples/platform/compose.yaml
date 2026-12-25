@@ -5,7 +5,8 @@
 # other with mutual TLS, with certificates that up.sh issues from an authority
 # of its own. till pays through a fake Stripe, or Stripe's test mode with
 # STRIPE_SECRET_KEY. up.sh writes the configurations under local/ and starts
-# it; see README.md. The images build from the Luminyra workspace root, so
+# it; see README.md. The ports of this machine are in ports.sh, and can be
+# others. The images build from the Luminyra workspace root, so
 # that they use the libraries that go.work lists.
 name: luminyra
 
@@ -19,7 +20,7 @@ services:
     image: hashicorp/consul:1.22.7@sha256:a230dcea0bb107bd7958a912d1429fb7f9d399637de7ffb814b34412b9e8c543
     command: ["agent", "-dev", "-client", "0.0.0.0", "-log-level", "warn"]
     ports:
-      - "127.0.0.1:8500:8500" # the UI and the catalog
+      - "127.0.0.1:${PORT_CONSUL:-8500}:8500" # the UI and the catalog
     healthcheck:
       test: ["CMD", "consul", "members"]
       interval: 2s
@@ -64,7 +65,7 @@ services:
       - source: s3
         target: /etc/seaweedfs/s3.json
     ports:
-      - "127.0.0.1:8333:8333"
+      - "127.0.0.1:${PORT_STORAGE:-8333}:8333"
     volumes:
       - storage:/data
     healthcheck:
@@ -90,7 +91,7 @@ services:
   mailpit:
     image: axllent/mailpit:v1.29@sha256:757f22b56c1da03570afdb3d259effe5091018008a81bbedc8158cee7e16fdbc
     ports:
-      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:${PORT_MAILPIT:-8025}:8025"
 
   # Receives the telemetry of every service; its metrics are at
   # http://127.0.0.1:8889/metrics.
@@ -100,14 +101,14 @@ services:
     volumes:
       - ./config/otel-collector.yaml:/etc/otelcol/config.yaml:ro
     ports:
-      - "127.0.0.1:8889:8889"
+      - "127.0.0.1:${PORT_METRICS:-8889}:8889"
     depends_on: [jaeger]
 
   # Traces of every service, at http://127.0.0.1:16686.
   jaeger:
     image: jaegertracing/jaeger:2.23.0@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e
     ports:
-      - "127.0.0.1:16686:16686"
+      - "127.0.0.1:${PORT_JAEGER:-16686}:16686"
 
   ward:
     build: { <<: *build, dockerfile: ward/Dockerfile }
@@ -118,7 +119,7 @@ services:
       - ./local/certs/ward.pem:/run/certs/cert.pem:ro
       - ./local/certs/ward.key:/run/certs/key.pem:ro
     ports:
-      - "127.0.0.1:18080:8080" # the admin API, for up.sh, with mutual TLS
+      - "127.0.0.1:${PORT_WARD:-18080}:8080" # the admin API, for up.sh, with mutual TLS
     depends_on: &infra
       consul: { condition: service_healthy }
       postgres: { condition: service_healthy }
@@ -133,7 +134,7 @@ services:
       - ./local/certs/bell.pem:/run/certs/cert.pem:ro
       - ./local/certs/bell.key:/run/certs/key.pem:ro
     ports:
-      - "127.0.0.1:18081:8080" # the backend API, for check.sh
+      - "127.0.0.1:${PORT_BELL:-18081}:8080" # the backend API, for check.sh
     depends_on: *infra
 
   lark:
@@ -168,7 +169,7 @@ services:
       - ./local/certs/till.pem:/run/certs/cert.pem:ro
       - ./local/certs/till.key:/run/certs/key.pem:ro
     ports:
-      - "127.0.0.1:18082:8080" # the backend API, for check.sh
+      - "127.0.0.1:${PORT_TILL:-18082}:8080" # the backend API, for check.sh
     depends_on:
       <<: *infra
       stripe: { condition: service_started }
@@ -182,7 +183,7 @@ services:
       - ./local/certs/mast.pem:/run/certs/cert.pem:ro
       - ./local/certs/mast.key:/run/certs/key.pem:ro
     ports:
-      - "127.0.0.1:18084:8080" # the management and backend API, with mutual TLS
+      - "127.0.0.1:${PORT_MAST:-18084}:8080" # the management and backend API, with mutual TLS
     depends_on: *infra
 
   # Files, which clients send to the storage and fetch from it.
@@ -195,7 +196,7 @@ services:
       - ./local/certs/crate.pem:/run/certs/cert.pem:ro
       - ./local/certs/crate.key:/run/certs/key.pem:ro
     ports:
-      - "127.0.0.1:18085:8080" # the backend API, for check.sh, with mutual TLS
+      - "127.0.0.1:${PORT_CRATE:-18085}:8080" # the backend API, for check.sh, with mutual TLS
     depends_on:
       <<: *infra
       bucket: { condition: service_completed_successfully }
@@ -210,7 +211,7 @@ services:
       - ./local/certs/murmur.pem:/run/certs/cert.pem:ro
       - ./local/certs/murmur.key:/run/certs/key.pem:ro
     ports:
-      - "127.0.0.1:18086:8080" # the backend API, for check.sh, with mutual TLS
+      - "127.0.0.1:${PORT_MURMUR:-18086}:8080" # the backend API, for check.sh, with mutual TLS
     depends_on: *infra
 
   # The vault of the credentials that agents use without seeing them.
@@ -222,7 +223,7 @@ services:
       - ./local/certs/coffer.pem:/run/certs/cert.pem:ro
       - ./local/certs/coffer.key:/run/certs/key.pem:ro
     ports:
-      - "127.0.0.1:18083:8080" # the credential API, for check.sh, with mutual TLS
+      - "127.0.0.1:${PORT_COFFER:-18083}:8080" # the credential API, for check.sh, with mutual TLS
     depends_on: *infra
 
   # Leases sandboxes to ward's users and machines; no OpenSandbox runs here.
@@ -243,7 +244,7 @@ services:
     build: { <<: *build, dockerfile: till/Dockerfile, target: stripe-fake }
     env_file: ./local/stripe-fake.env
     ports:
-      - "127.0.0.1:12111:12111"
+      - "127.0.0.1:${PORT_STRIPE:-12111}:12111"
 
   # Stripe's test mode only, with STRIPE_SECRET_KEY: forwards the account's
   # events to till through quay inside the network, so that till needs no
@@ -254,7 +255,7 @@ services:
     command:
       - listen
       - --forward-to
-      - http://pay.localhost:8080/stripe/webhook
+      - http://pay.localhost:${PORT_PUBLIC:-8080}/stripe/webhook
       - --events
       - payment_intent.succeeded,payment_intent.payment_failed,payment_intent.canceled,payment_intent.requires_action,payment_intent.processing,checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,charge.refunded,charge.dispute.created,charge.dispute.closed,refund.created,refund.updated,refund.failed,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,invoice.paid,invoice.payment_failed,invoice.finalized,invoice.updated,invoice_payment.paid
     env_file:
@@ -271,9 +272,9 @@ services:
       - ./local/certs/quay.pem:/run/certs/cert.pem:ro
       - ./local/certs/quay.key:/run/certs/key.pem:ro
     ports:
-      - "127.0.0.1:8080:8080" # the public entry
-      - "127.0.0.1:7000:7000" # pier's raw TCP
-      - "127.0.0.1:9901:9901" # quay's status and metrics
+      - "127.0.0.1:${PORT_PUBLIC:-8080}:${PORT_PUBLIC:-8080}" # the public entry
+      - "127.0.0.1:${PORT_PIER:-7000}:7000" # pier's raw TCP
+      - "127.0.0.1:${PORT_QUAY_ADMIN:-9901}:9901" # quay's status and metrics
     # The public names, inside the network too: pier reaches ward
     # through quay, and Stripe's events reach till through it.
     networks:
