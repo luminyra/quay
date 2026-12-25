@@ -1,8 +1,6 @@
 # ward, the identity service. up.sh fills the @...@ values.
 issuer = "http://auth.localhost:8080"
 admin_token = "@ADMIN_TOKEN@"
-# coffer's instances, found in Consul: the delegation API, /v1/authz/, is on.
-coffer_origin = "disc:///coffer"
 
 [database]
 url = "postgres://luminyra@postgres:5432/ward?sslmode=disable"
@@ -43,6 +41,10 @@ otlp_insecure = true
 enabled = true
 address = "ward:9090"
 consul = { addr = "http://consul:8500" }
+
+# coffer and atoll look up at /v1/authz/ who calls them.
+[authz]
+enabled = true
 
 # ward's certificate, spiffe://luminyra.internal/ward, which up.sh issued
 # from the platform's own authority. Both listeners serve mutual TLS: every

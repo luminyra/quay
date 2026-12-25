@@ -13,7 +13,7 @@
 #   6. while ward is down, bell's breaker for it opens, and closes after;
 #   7. the services call each other with mutual TLS and service tokens:
 #      a caller without a certificate is refused, ward issues service
-#      tokens, lets only coffer and atoll call its delegation API, and
+#      tokens, lets only coffer and atoll look principals up, and
 #      coffer reaches ward through disc:///ward-http;
 #   8. mast releases a flag, serves it to the app's key, which can change
 #      nothing, and has till's payments as events.
@@ -238,15 +238,15 @@ claims "$service_token" | grep -q '"sub":"spiffe://luminyra.internal/coffer"' ||
     fail "coffer's service token does not name it: $(claims "$service_token")"
 [ -z "$(token coffer wrong-secret)" ] || fail "ward issued a service token for a wrong secret"
 echo "   ward issues coffer a service token for spiffe://luminyra.internal/coffer, and none for a wrong secret"
-code=$(mtls -s -o /dev/null -w '%{http_code}' https://127.0.0.1:18080/v1/authz/identity -H 'Authorization: Bearer not-a-token')
-[ "$code" = 403 ] || fail "ward's delegation API answered $code to check, not 403"
+code=$(mtls -s -o /dev/null -w '%{http_code}' https://127.0.0.1:18080/v1/authz/principals -d '{}' -H 'Authorization: Bearer not-a-token')
+[ "$code" = 403 ] || fail "ward's principal lookups answered $code to check, not 403"
 code=$(curl -s -o /dev/null -w '%{http_code}' --cacert "$certs/ca.pem" --cert "$certs/coffer.pem" --key "$certs/coffer.key" \
-    -H "Service-Authorization: Bearer $service_token" -H 'Authorization: Bearer not-a-token' https://127.0.0.1:18080/v1/authz/identity)
-[ "$code" = 401 ] || fail "ward's delegation API answered $code to coffer with a bad user token, not 401"
+    -H "Service-Authorization: Bearer $service_token" -H 'Authorization: Bearer not-a-token' https://127.0.0.1:18080/v1/authz/principals -d '{}')
+[ "$code" = 401 ] || fail "ward's principal lookups answered $code to coffer with a bad user token, not 401"
 code=$(curl -s -o /dev/null -w '%{http_code}' --cacert "$certs/ca.pem" --cert "$certs/atoll.pem" --key "$certs/atoll.key" \
-    -H "Service-Authorization: Bearer $service_token" https://127.0.0.1:18080/v1/authz/identity)
+    -H "Service-Authorization: Bearer $service_token" https://127.0.0.1:18080/v1/authz/principals -d '{}')
 [ "$code" = 401 ] || fail "ward took atoll's certificate with coffer's token: $code, not 401"
-echo "   ward's delegation API refuses check (403), takes coffer and checks its user next (401), and refuses a certificate and token of two services"
+echo "   ward's principal lookups refuse check (403) and take coffer, whose user they check next (401), and ward refuses a certificate and token of two services"
 # coffer asks ward who the bearer is, through disc:///ward-http with its
 # certificate and token: ward's answer, no such user, makes coffer refuse
 # (403); had coffer not reached ward, it would answer 503.
