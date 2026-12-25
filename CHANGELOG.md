@@ -16,6 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The web console is violet until another color is picked, so that one sees which console it is. The crumbs stand in the top bar. The overview's figures stand in a card of their own.
 - The web console says how many routes use a cluster or a provider, and which none uses; both are edited, deleted and restored from their row. The gateways begin with how many are up to date.
 
+### Fixed
+
+- `examples/platform` and `examples/chain` list quay in mast's `http.trusted_proxies`. mast took all visitors for one address, quay's, with one limit on events between them.
+
 ## [0.18.0] - 2026-12-24
 
 Released as `v0.18.0`.
