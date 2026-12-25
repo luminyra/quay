@@ -99,7 +99,7 @@ func (s *suite) setupServices() (string, error) {
 	if err := s.bellOperator(); err != nil {
 		return "", err
 	}
-	if err := s.render("quay.toml", "weir.toml", "till.toml", "till-setup.toml", "bell.toml", "mast.toml", "crate.toml", "murmur.toml", "murmur-setup.toml", "pier.toml", "lark.toml", "atoll.toml"); err != nil {
+	if err := s.render("quay.toml", "weir.toml", "till.toml", "till-setup.toml", "bell.toml", "mast.toml", "crate.toml", "crate-setup.toml", "murmur.toml", "murmur-setup.toml", "pier.toml", "lark.toml", "atoll.toml"); err != nil {
 		return "", err
 	}
 	config := func(n string) []string { return []string{"-config", s.path("config", n+".toml")} }
@@ -113,12 +113,13 @@ func (s *suite) setupServices() (string, error) {
 			return "", err
 		}
 	}
-	// The app is in the databases of till and murmur, and Stripe in till's. The fake answers meanwhile:
-	// till asks it whose account the key is of.
+	// The app is in the databases of till, crate and murmur, and Stripe in
+	// till's. The fake answers meanwhile: till asks it whose account the key is
+	// of.
 	if err := s.ready(s.ctx, "stripe-fake"); err != nil {
 		return "", err
 	}
-	for _, n := range []string{"till", "murmur"} {
+	for _, n := range []string{"till", "crate", "murmur"} {
 		if out, err := exec.Command(s.path("bin", n), append([]string{"import", s.path("config", n+"-setup.toml"), "-yes"}, config(n)...)...).CombinedOutput(); err != nil {
 			return "", fmt.Errorf("%s import: %w: %s", n, err, out)
 		}

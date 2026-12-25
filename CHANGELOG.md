@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - `examples/platform` and `examples/chain` set their app and its keys up at mast with an operator's key, as mast has its apps in its database now. A platform from before gets a new key for the Demo app: `up.sh` writes it to `local/mast.env`.
-- They set murmur up with `murmur import`, as it has its apps in its database too.
+- They set crate and murmur up with `crate import` and `murmur import`, as these have their apps in their databases too.
 - `examples/platform` and `examples/chain` set till up with `till import`, as its apps and providers are in its database now. A platform from before needs a new database of till's.
 - `examples/chain` and `examples/platform` set their app up at bell as an operator of its console: bell keeps apps, channels and templates in its database now, and its configuration has the key of its secrets instead. `up.sh` makes a new bell key for a platform that ran before; its bell database has to be made anew.
 

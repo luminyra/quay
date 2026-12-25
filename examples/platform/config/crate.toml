@@ -1,16 +1,8 @@
 # crate, the file service. up.sh fills the @...@ values.
-[[apps]]
-id = "@APP_ID@"
-name = "Demo"
-keys = ["@CRATE_KEY@"]
-limits = { daily_uploads = 300, daily_bytes = 1073741824 }
-
-# The files of posts, which whoever sees a post may read.
-[[apps.purposes]]
-name = "post"
-uploaders = ["users"]
-downloads = "app"
-types = { "image/jpeg" = 10485760, "image/png" = 10485760, "image/webp" = 10485760 }
+# The Demo app is in crate's database, where up.sh puts it from
+# crate-setup.toml.
+[secrets]
+key = "@CRATE_SEAL@"
 
 [auth]
 issuer = "http://auth.localhost:8080"

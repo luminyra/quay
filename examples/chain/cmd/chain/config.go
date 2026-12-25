@@ -306,9 +306,20 @@ internal = { addr = "127.0.0.1:27183" }
 database = { url = "postgres://luminyra@127.0.0.1:27032/crate?sslmode=disable", password = "@PG_PASSWORD@", max_open_conns = 10 }
 nats = { url = "nats://127.0.0.1:27042" }
 events = { enabled = true }
-ward = { events = { enabled = true }, secret_keys = { "@APP_ID@" = "@APP_SECRET@" } }
+ward = { events = { enabled = true } }
+secrets = { key = "@CRATE_SEAL@" }
 storage = { endpoint = "http://127.0.0.1:27083", region = "us-east-1", bucket = "files", access_key_id = "crate", secret_access_key = "@S3_SECRET@", path_style = true }
 clean_up = { interval = "1s" }
+
+[auth]
+issuer = "@ISSUER@"
+jwks_url = "http://127.0.0.1:27101/.well-known/jwks.json"
+gateway_secrets = ["@IDENTITY@"]
+jwks = { allow_http = true }
+`,
+	// What crate import moves into crate's database.
+	"crate-setup.toml": `
+ward = { secret_keys = { "@APP_ID@" = "@APP_SECRET@" } }
 
 [[apps]]
 id = "@APP_ID@"
@@ -326,12 +337,6 @@ name = "avatar"
 uploaders = ["users"]
 downloads = "app"
 types = { "image/png" = 1048576 }
-
-[auth]
-issuer = "@ISSUER@"
-jwks_url = "http://127.0.0.1:27101/.well-known/jwks.json"
-gateway_secrets = ["@IDENTITY@"]
-jwks = { allow_http = true }
 `,
 	"murmur.toml": `
 http = { addr = "127.0.0.1:27191" }
