@@ -292,8 +292,8 @@ if [ -z "${BELL_KEY:-}" ]; then
         [ "$i" -le 60 ] || { echo "bell does not take its operator" >&2; exit 1; }
         sleep 1
     done
-    bell_admin POST "" '{"appId":"'"$APP_ID"'","defaultLocale":"en"}' > /dev/null
-    bell_admin PUT "/$APP_ID" '{"revision":"1","enabled":true,"defaultLocale":"en","categories":[{"name":"orders"}]}' > /dev/null
+    revision=$(bell_admin POST "" '{"appId":"'"$APP_ID"'","defaultLocale":"en"}' | field revision)
+    bell_admin PUT "/$APP_ID" '{"revision":"'"$revision"'","enabled":true,"defaultLocale":"en","categories":[{"name":"orders"}]}' > /dev/null
     bell_admin POST "/$APP_ID:setWardKey" '{"key":"'"$SECRET_KEY"'"}' > /dev/null
     bell_admin PUT "/$APP_ID/channels/CHANNEL_EMAIL" '{"enabled":true,"settings":{"addr":"mailpit:1025","security":"none","from":"Demo <noreply@example.test>"}}' > /dev/null
     bell_admin POST "/$APP_ID/templates" '{"name":"order.shipped","content":{"category":"orders","channels":["CHANNEL_INBOX"],

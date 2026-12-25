@@ -63,12 +63,15 @@ func (s *suite) setupBell() (string, error) {
 		text("INBOX", "zh-CN", obj{"title": "余额不足", "body": "还剩 {left} 美元。"}),
 		text("FEISHU", "zh-CN", obj{"text": "有客户余额不足：还剩 {left} 美元。"}),
 	}}
+	added, err := admin("POST", "", obj{"appId": s.app, "defaultLocale": "en"})
+	if err != nil {
+		return "", err
+	}
 	for _, c := range []struct {
 		method, path string
 		in           any
 	}{
-		{"POST", "", obj{"appId": s.app, "defaultLocale": "en"}},
-		{"PUT", app, obj{"revision": "1", "enabled": true, "defaultLocale": "en", "categories": []obj{{"name": "usage"}}}},
+		{"PUT", app, obj{"revision": added.str("revision"), "enabled": true, "defaultLocale": "en", "categories": []obj{{"name": "usage"}}}},
 		{"POST", app + ":setWardKey", obj{"key": s.secret}},
 		{"PUT", app + "/channels/CHANNEL_EMAIL", obj{"enabled": true, "settings": obj{
 			"addr": fmt.Sprintf("127.0.0.1:%d", portMailSMTP), "security": "none", "from": "Scribe <noreply@example.test>"}}},
