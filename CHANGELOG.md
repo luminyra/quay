@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - The app of `examples/chain` opens its database with `cask/postgres`, so that its first requests after a restart of PostgreSQL do not fail; the checks no longer wait before they make them.
+- After a restart of PostgreSQL the first requests to the control plane no longer fail with an internal error: it does not use a pooled connection that the server has closed, with the driver of `cask/postgres`, and begins a transaction again when its connection is lost meanwhile.
 
 ## [0.19.0] - 2026-12-26
 
