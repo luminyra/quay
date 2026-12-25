@@ -83,6 +83,10 @@ github.com/luminyra/ward/event v0.4.1-0.20261225132453-ebb39f879226 h1:X5nwenp/I
 github.com/luminyra/ward/event v0.4.1-0.20261225132453-ebb39f879226/go.mod h1:P+WV4QK7w8SCrnqgpFz7lq222pca1qicknfn/CNZVVA=
 github.com/luminyra/ward/sdk v0.10.1-0.20261225132528-eeaa78b8854e h1:oop74Aq018Guefr1DRR/kz0TXASjRBq6F0DEq/VqvbE=
 github.com/luminyra/ward/sdk v0.10.1-0.20261225132528-eeaa78b8854e/go.mod h1:d475lhtY+TmtOfO0aQ0cOaPGUW48V/tGyIC8iJNPanY=
+github.com/luminyra/weir/sdk v0.0.0-20261225135527-96ab1c90e631 h1:+3TYTv6CbZa8FAFb/MnaqKSxnJ01G/1IEA0om8ES1BY=
+github.com/luminyra/weir/sdk v0.0.0-20261225135527-96ab1c90e631/go.mod h1:8gUe7+E+bC3BIsqxTk/tVBUX4nI3jNtWQM6kmZOwZq8=
+github.com/luminyra/weir/sdk/meter v0.0.0-20261225135558-727b9ec7ce47 h1:E8khGuk/RbagzpBYulZ9nLwCY8qWNYGGU0grukBLQNw=
+github.com/luminyra/weir/sdk/meter v0.0.0-20261225135558-727b9ec7ce47/go.mod h1:qLnMuLVEsY0wP63pnzT2fEPOxmT+6PunZuCvol2aIWA=
 github.com/nats-io/nats.go v1.56.0 h1:z1p2yNGsIEoz1j6QhRMmZi4WEiaPBXBeg6qMIM27wzY=
 github.com/nats-io/nats.go v1.56.0/go.mod h1:y+DZoD1oBOYfZTU681eTUiUjI0vbqYGixNVFHcjHJ0k=
 github.com/nats-io/nkeys v0.5.1 h1:vO/05EdcfkZ7NgeGSSn3PQbeBqb/qAAjPIhDbxMAGg0=

@@ -16,6 +16,8 @@ require (
 	github.com/luminyra/vane v0.2.2
 	github.com/luminyra/ward/event v0.4.1-0.20261225132453-ebb39f879226
 	github.com/luminyra/ward/sdk v0.10.1-0.20261225132528-eeaa78b8854e
+	github.com/luminyra/weir/sdk v0.0.0-20261225135527-96ab1c90e631
+	github.com/luminyra/weir/sdk/meter v0.0.0-20261225135558-727b9ec7ce47
 	github.com/nats-io/nats.go v1.56.0
 )
 
