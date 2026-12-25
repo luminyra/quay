@@ -72,7 +72,7 @@ func TestAuthzStaysInside(t *testing.T) {
 // mutual TLS.
 func TestLocal(t *testing.T) {
 	cfg := load(t, "config/quay.toml")
-	if len(cfg.Routes) != 10 || cfg.Discovery["consul"].Consul == nil || cfg.Auth.Providers[0].Ward.JWKSTLS == nil || cfg.Registration.Address != "quay:8080" {
+	if len(cfg.Routes) != 13 || cfg.Discovery["consul"].Consul == nil || cfg.Auth.Providers[0].Ward.JWKSTLS == nil || cfg.Registration.Address != "quay:8080" {
 		t.Errorf("unexpected configuration: %+v", cfg)
 	}
 }

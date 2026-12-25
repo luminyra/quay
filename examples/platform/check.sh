@@ -16,7 +16,9 @@
 #      tokens, lets only coffer and atoll look principals up, and
 #      coffer reaches ward through disc:///ward-http;
 #   8. mast releases a flag, serves it to the app's key, which can change
-#      nothing, and has till's payments as events.
+#      nothing, and has till's payments as events;
+#   9. a file uploaded for a user goes to the storage and into a post of
+#      theirs, and once ward deletes the user, both are gone.
 set -eu
 
 cd "$(dirname "$0")"
@@ -55,7 +57,7 @@ registered() { [ "$(passing "$1")" -ge 1 ]; }
 withdrawn() { [ "$(passing "$1")" -eq 0 ]; }
 
 echo "1. Consul"
-for s in quay ward ward-http bell lark pier weir till mast coffer atoll; do
+for s in quay ward ward-http bell lark pier weir till mast crate murmur coffer atoll; do
     eventually registered "$s" || fail "$s is not registered in Consul"
     echo "   $s: $(passing "$s") instance(s) passing"
 done
@@ -73,6 +75,13 @@ echo "   pay.localhost -> till, which wants a token (401)"
 code=$(curl -s -o /dev/null -w '%{http_code}' "http://flags.localhost:8080/v1/edge/apps/$APP_ID/envs/prod/snapshot")
 [ "$code" = 401 ] || fail "mast's route answered $code without a token, not 401"
 echo "   flags.localhost -> mast, which wants a token (401)"
+code=$(curl -s -o /dev/null -w '%{http_code}' http://files.localhost:8080/v1/files)
+[ "$code" = 401 ] || fail "crate's route answered $code without a token, not 401"
+code=$(curl -s -o /dev/null -w '%{http_code}' http://feed.localhost:8080/v1/feed/posts)
+[ "$code" = 401 ] || fail "murmur's route answered $code without a token, not 401"
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://feed.localhost:8080/v1/feed/posts)
+[ "$code" = 404 ] || [ "$code" = 405 ] || fail "quay lets a client post past the app: $code"
+echo "   files.localhost -> crate and feed.localhost -> murmur, which want a token (401); no route to post past the app"
 status=$(curl -sf http://127.0.0.1:9901/status)
 for c in ward-grpc lark-grpc till-grpc pier-ws weir; do
     echo "$status" | grep -q "\"$c\"" || fail "quay has no cluster $c"
@@ -278,5 +287,33 @@ echo "   a release turned a flag on for the app; its read-only key may read it a
 arrived() { mast "$MAST_OPERATOR" "/events?env=prod&name=till.payment.succeeded&subject_id=$customer" | grep -q '"till.payment.succeeded"'; }
 eventually arrived || fail "mast has no event of the customer's payment"
 echo "   mast has till's event of the customer's payment"
+
+echo "9. crate and murmur"
+# crate and murmur call the services' backend APIs with the Demo app's keys;
+# $2 is a JSON body to post.
+crate() { mtls -sf "https://127.0.0.1:18085$1" -H "Authorization: Bearer $CRATE_KEY" ${2:+-H 'Content-Type: application/json' -d "$2"}; }
+murmur() { mtls -sf "https://127.0.0.1:18086$1" -H "Authorization: Bearer $MURMUR_KEY" ${2:+-H 'Content-Type: application/json' -d "$2"}; }
+upload=$(crate /v1/backend/files/uploads '{"uploader":"'"$customer"'","purpose":"post","contentType":"image/png","size":5}') || fail "crate allowed no upload"
+key=$(echo "$upload" | field key)
+# The address is JSON text, in which & may be \u0026.
+url=$(echo "$upload" | field url | sed 's/\\u0026/\&/g')
+[ -n "$key" ] && [ -n "$url" ] || fail "crate's upload has no address: $upload"
+printf 'a cat' | curl -sf -o /dev/null -T - -H 'Content-Type: image/png' -H 'Content-Length: 5' -H 'Transfer-Encoding:' "$url" ||
+    fail "the storage did not take the file"
+crate "/v1/backend/files/$key:complete" '{}' > /dev/null || fail "crate does not find the file in the storage"
+url=$(crate /v1/backend/files/downloads '{"keys":["'"$key"'"]}' | field url | sed 's/\\u0026/\&/g')
+[ "$(curl -sf "$url")" = 'a cat' ] || fail "the storage does not serve the file"
+post=$(murmur /v1/backend/posts '{"author":"'"$customer"'","requestId":"check","content":{"text":"A cat","visibility":"VISIBILITY_EVERYONE","attachments":[{"key":"'"$key"'","contentType":"image/png"}]}}' |
+    grep -o '"id":"[^"]*"' | head -n 1 | cut -d'"' -f4)
+[ -n "$post" ] || fail "murmur made no post"
+murmur "/v1/backend/posts/$post" | grep -q "\"$key\"" || fail "the post $post has no file"
+echo "   a file went to the storage at localhost:8333 and into a post"
+mtls -sf -o /dev/null -X POST "https://127.0.0.1:18080/v1/apps/$APP_ID/users/$customer:delete" -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d '{}' ||
+    fail "ward did not delete the user"
+unposted() { ! murmur "/v1/backend/posts/$post" > /dev/null; }
+eventually unposted || fail "the post of the deleted user stays"
+unstored() { [ "$(curl -s -o /dev/null -w '%{http_code}' "$url")" = 404 ]; }
+eventually unstored || fail "the file of the deleted user stays"
+echo "   ward deleted the user: the post and the file are gone"
 
 echo "OK"

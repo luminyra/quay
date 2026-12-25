@@ -45,6 +45,12 @@ const (
 	portMastHTTP   = 27141
 	portMastGRPC   = 27142
 	portMastInt    = 27143
+	portCrateHTTP  = 27181
+	portCrateGRPC  = 27182
+	portCrateInt   = 27183
+	portMurmurHTTP = 27191
+	portMurmurGRPC = 27192
+	portMurmurInt  = 27193
 	portApp        = 27151
 	portStripe     = 27161
 	portVendorA    = 27171
@@ -52,18 +58,22 @@ const (
 	portRobot      = 27173
 	portPostgres   = 27032
 	portNATS       = 27042
+	portStorage    = 27083
 	portMailSMTP   = 27025
 	portMailHTTP   = 27026
 	wardIssuer     = "http://auth.localhost:27080"
 	appURL         = "http://localhost:27080" // ward takes no app.localhost as a redirect URI
 	modelsURL      = "http://models.localhost:27080"
 	payURL         = "http://pay.localhost:27080"
+	filesURL       = "http://files.localhost:27080/v1/files"
+	feedURL        = "http://feed.localhost:27080/v1/feed"
 	accessTokenTTL = 40 * time.Second
 )
 
 var ports = []int{portQuay, portQuayAdmin, portWardHTTP, portWardGRPC, portWardInt, portWeir, portWeirInt,
 	portTillHTTP, portTillGRPC, portTillInt, portBellHTTP, portBellGRPC, portBellInt, portMastHTTP, portMastGRPC,
-	portMastInt, portApp, portStripe, portVendorA, portVendorB, portRobot, portPostgres, portNATS, portMailSMTP, portMailHTTP}
+	portMastInt, portApp, portStripe, portVendorA, portVendorB, portRobot, portPostgres, portNATS, portStorage,
+	portCrateHTTP, portCrateGRPC, portCrateInt, portMurmurHTTP, portMurmurGRPC, portMurmurInt, portMailSMTP, portMailHTTP}
 
 // platform is the running chain: containers, processes and their secrets.
 type platform struct {
@@ -117,6 +127,9 @@ func (p *platform) makeSecrets() error {
 		"TILL_KEY":       "till_sk_" + hex.EncodeToString(random(24)),
 		"TILL_HOOK":      "whsec_" + b64(32),
 		"STRIPE_HOOK":    "whsec_" + hex.EncodeToString(random(24)),
+		"CRATE_KEY":      "crate_sk_" + hex.EncodeToString(random(24)),
+		"MURMUR_KEY":     "murmur_sk_" + hex.EncodeToString(random(24)),
+		"S3_SECRET":      hex.EncodeToString(random(24)),
 		"NATS_APP":       hex.EncodeToString(random(16)),
 	}
 	return nil
@@ -168,6 +181,7 @@ func (p *platform) build() error {
 		{"ward", "github.com/luminyra/ward/cmd/ward"}, {"weir", "github.com/luminyra/weir/cmd/weir"},
 		{"till", "github.com/luminyra/till/cmd/till"}, {"stripe-fake", "github.com/luminyra/till/cmd/stripe-fake"},
 		{"bell", "github.com/luminyra/bell/cmd/bell"}, {"mast", "github.com/luminyra/mast/cmd/mast"},
+		{"crate", "github.com/luminyra/crate/cmd/crate"}, {"murmur", "github.com/luminyra/murmur/cmd/murmur"},
 		{"quay", "github.com/luminyra/quay/cmd/quay"}, {"app", "github.com/luminyra/quay/examples/chain/cmd/app"},
 	}
 	for _, t := range programs {
@@ -215,12 +229,17 @@ func (p *platform) startContainers(ctx context.Context) error {
 	if err := p.accounts(""); err != nil {
 		return err
 	}
+	// SeaweedFS reads it as a user of its own.
+	s3 := strings.ReplaceAll(configs["s3.json"], "@S3_SECRET@", p.secrets["S3_SECRET"])
+	if err := os.WriteFile(p.path("state", "s3.json"), []byte(s3), 0o644); err != nil {
+		return err
+	}
 	if _, err := p.compose("up", "-d", "--wait", "--wait-timeout", "90"); err != nil {
 		return err
 	}
 	// The server that runs the init script listens on no TCP port.
 	if err := eventually(ctx, 60*time.Second, func() error {
-		_, err := p.compose("exec", "-T", "postgres", "psql", "-h", "127.0.0.1", "-U", "luminyra", "-d", "atoll", "-tAc", "SELECT 1")
+		_, err := p.compose("exec", "-T", "postgres", "psql", "-h", "127.0.0.1", "-U", "luminyra", "-d", "murmur", "-tAc", "SELECT 1")
 		return err
 	}); err != nil {
 		return err
@@ -301,6 +320,8 @@ var readyURLs = map[string]string{
 	"till":        fmt.Sprintf("http://127.0.0.1:%d/readyz", portTillInt),
 	"bell":        fmt.Sprintf("http://127.0.0.1:%d/readyz", portBellInt),
 	"mast":        fmt.Sprintf("http://127.0.0.1:%d/readyz", portMastInt),
+	"crate":       fmt.Sprintf("http://127.0.0.1:%d/readyz", portCrateInt),
+	"murmur":      fmt.Sprintf("http://127.0.0.1:%d/readyz", portMurmurInt),
 	"quay":        fmt.Sprintf("http://127.0.0.1:%d/readyz", portQuayAdmin),
 	"app":         fmt.Sprintf("http://127.0.0.1:%d/healthz", portApp),
 	"stripe-fake": fmt.Sprintf("http://127.0.0.1:%d/", portStripe),

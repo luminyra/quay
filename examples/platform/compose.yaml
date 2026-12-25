@@ -1,11 +1,12 @@
 # The Luminyra platform on one machine: quay in front of ward, lark, pier,
-# bell, weir, till and mast, with coffer and atoll beside ward, each registered in
-# Consul while it is ready, with traces in Jaeger. ward, bell, weir, till, mast,
-# coffer, atoll and quay call each other with mutual TLS, with certificates
-# that up.sh issues from an authority of its own. till pays through a fake Stripe, or Stripe's test mode
-# with STRIPE_SECRET_KEY. up.sh writes the configurations under local/ and starts it; see
-# README.md. The images build from the Luminyra workspace root, so that they
-# use the libraries that go.work lists.
+# bell, weir, till, mast, crate and murmur, with coffer and atoll beside ward,
+# each registered in Consul while it is ready, with traces in Jaeger. crate
+# keeps its files in SeaweedFS, in a volume. All but lark and pier call each
+# other with mutual TLS, with certificates that up.sh issues from an authority
+# of its own. till pays through a fake Stripe, or Stripe's test mode with
+# STRIPE_SECRET_KEY. up.sh writes the configurations under local/ and starts
+# it; see README.md. The images build from the Luminyra workspace root, so
+# that they use the libraries that go.work lists.
 name: luminyra
 
 x-build: &build
@@ -37,7 +38,8 @@ services:
       # One database per service.
       - ./config/databases.sql:/docker-entrypoint-initdb.d/databases.sql:ro
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "luminyra", "-d", "weir"]
+      # Over TCP, which the server that runs databases.sql does not listen on.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "luminyra", "-d", "weir"]
       interval: 2s
       timeout: 3s
       retries: 30
@@ -52,6 +54,37 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+
+  # The object storage of crate's files: SeaweedFS, whose S3 gateway clients
+  # reach themselves, at the addresses that crate signs.
+  storage: &seaweedfs
+    image: chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
+    command: ["server", "-s3", "-s3.config=/etc/seaweedfs/s3.json", "-dir=/data", "-ip=storage", "-ip.bind=0.0.0.0"]
+    configs:
+      - source: s3
+        target: /etc/seaweedfs/s3.json
+    ports:
+      - "127.0.0.1:8333:8333"
+    volumes:
+      - storage:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  # Makes the bucket, once.
+  bucket:
+    <<: *seaweedfs
+    entrypoint: ["sh", "-c", "echo 's3.bucket.list' | weed shell -master=storage:9333 | grep -qw files || echo 's3.bucket.create -name files' | weed shell -master=storage:9333"]
+    command: []
+    configs: []
+    ports: []
+    volumes: []
+    healthcheck:
+      disable: true
+    depends_on:
+      storage: { condition: service_healthy }
 
   # The mail of ward and bell, shown at http://127.0.0.1:8025.
   mailpit:
@@ -150,6 +183,34 @@ services:
       - "127.0.0.1:18084:8080" # the management and backend API, with mutual TLS
     depends_on: *infra
 
+  # Files, which clients send to the storage and fetch from it.
+  crate:
+    build: { <<: *build, dockerfile: crate/Dockerfile }
+    command: ["-config", "/etc/crate/crate.toml"]
+    volumes:
+      - ./local/crate.toml:/etc/crate/crate.toml:ro
+      - ./local/certs/ca.pem:/run/certs/ca.pem:ro
+      - ./local/certs/crate.pem:/run/certs/cert.pem:ro
+      - ./local/certs/crate.key:/run/certs/key.pem:ro
+    ports:
+      - "127.0.0.1:18085:8080" # the backend API, for check.sh, with mutual TLS
+    depends_on:
+      <<: *infra
+      bucket: { condition: service_completed_successfully }
+
+  # Posts, comments and reactions.
+  murmur:
+    build: { <<: *build, dockerfile: murmur/Dockerfile }
+    command: ["-config", "/etc/murmur/murmur.toml"]
+    volumes:
+      - ./local/murmur.toml:/etc/murmur/murmur.toml:ro
+      - ./local/certs/ca.pem:/run/certs/ca.pem:ro
+      - ./local/certs/murmur.pem:/run/certs/cert.pem:ro
+      - ./local/certs/murmur.key:/run/certs/key.pem:ro
+    ports:
+      - "127.0.0.1:18086:8080" # the backend API, for check.sh, with mutual TLS
+    depends_on: *infra
+
   # The vault of the credentials that agents use without seeing them.
   coffer:
     build: { <<: *build, dockerfile: coffer/Dockerfile }
@@ -222,6 +283,11 @@ secrets:
   postgres_password:
     file: ./local/postgres-password
 
+configs:
+  s3:
+    file: ./local/s3.json
+
 volumes:
   postgres:
   nats:
+  storage:

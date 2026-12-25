@@ -1,7 +1,8 @@
 #!/bin/sh
 # Run the tests, integration tests included, against a disposable
 # PostgreSQL server; or against QUAY_TEST_DATABASE_URL when it is set.
-# Arguments after the Go command go to go test.
+# Arguments after the Go command go to go test in quay's own module. Those of
+# examples/chain, a module of its own, run after it.
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -31,3 +32,5 @@ if [ -z "${QUAY_TEST_DATABASE_URL:-}" ]; then
 fi
 
 "$go_bin" test -race -count=1 -tags=integration "$@" ./...
+cd examples/chain
+GOWORK=off "$go_bin" test -race -count=1 -tags=integration ./...

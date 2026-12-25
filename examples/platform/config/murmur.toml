@@ -1,0 +1,44 @@
+# murmur, the feed service. up.sh fills the @...@ values.
+[[apps]]
+id = "@APP_ID@"
+name = "Demo"
+keys = ["@MURMUR_KEY@"]
+# A user posts files of their own alone, by crate's keys.
+attachment_prefix = "{author}/"
+reactions = [{ name = "like" }]
+
+[auth]
+issuer = "http://auth.localhost:8080"
+jwks_url = "https://ward:8080/.well-known/jwks.json"
+gateway_secrets = ["@IDENTITY@"]
+
+# Whose posts go: the users that ward deletes.
+[ward.events]
+enabled = true
+
+[events]
+enabled = true
+
+[database]
+url = "postgres://luminyra@postgres:5432/murmur?sslmode=disable"
+password = "@POSTGRES_PASSWORD@"
+
+[nats]
+url = "nats://nats:4222"
+
+[telemetry]
+otlp_endpoint = "otel-collector:4317"
+otlp_insecure = true
+
+[discovery]
+enabled = true
+address = "murmur:9090"
+consul = { addr = "http://consul:8500" }
+
+# murmur's certificate, spiffe://luminyra.internal/murmur: mutual TLS with
+# the other services of the platform.
+[identity]
+enabled = true
+cert_file = "/run/certs/cert.pem"
+key_file = "/run/certs/key.pem"
+ca_file = "/run/certs/ca.pem"

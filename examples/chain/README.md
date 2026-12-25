@@ -1,26 +1,30 @@
 # The platform from an app's side
 
-An example app, Scribe, on the whole platform, and a program that checks the chain from end to end: sign in at ward, call a model through quay and weir, pay with prepaid credit at till, hear of it from bell, and roll out a feature with mast. Then it stops, kills and repeats things, and compares the books.
+An example app, Scribe, on the whole platform, and a program that checks the chain from end to end: sign in at ward, call a model through quay and weir, pay with prepaid credit at till, hear of it from bell, roll out a feature with mast, and post files that are at crate to a feed at murmur. Then it stops, kills and repeats things, and compares the books.
 
 ```sh
 ./run.sh                  # build, start, check, stop, delete: a few minutes
 ./run.sh -keep            # the same, but leave it running until Ctrl-C
-./run.sh -only login,pay  # some groups: login, pay, models, credit, notify, flags, faults, events, books
+./run.sh -only login,pay  # some groups: login, posts, pay, models, credit, notify, flags, events, faults, books
 ./run.sh clean            # remove what an interrupted run left behind
 ```
 
-It needs Go, a running Docker and a C compiler, and about 1 GB of memory. It builds ward, weir, till, bell, mast and quay from the repositories beside quay's, with the libraries that the `go.work` there lists; `LUMINYRA_WORKSPACE` names a workspace whose repositories stand in for those that are not beside it. Run it before releasing any of them.
+It needs Go, a running Docker and a C compiler, and about 1 GB of memory. It builds ward, weir, till, bell, mast, crate, murmur and quay from the repositories beside quay's, with the libraries that the `go.work` there lists; `LUMINYRA_WORKSPACE` names a workspace whose repositories stand in for those that are not beside it. Run it before releasing any of them. CI runs it on the main branches of all of them, every night and for changes here ([`chain.yml`](../../.github/workflows/chain.yml)).
 
-One run at a time: a second one, from any directory, ends before it touches anything. It runs beside [`../platform`](../platform) and anything else: its ports are 27025 to 27173, and its secrets, databases and containers (Compose project `luminyra-chain`) are its own and new each time. Models, Stripe, mail and the chat robot are fakes on this machine; nothing reaches a vendor.
+One run at a time: a second one, from any directory, ends before it touches anything. It runs beside [`../platform`](../platform) and anything else: its ports are 27025 to 27193, and its secrets, databases and containers (Compose project `luminyra-chain`) are its own and new each time. Models, Stripe, mail and the chat robot are fakes on this machine; nothing reaches a vendor.
 
 | | |
 | --- | --- |
 | [`cmd/app`](cmd/app) | The example app. It uses the services' SDKs and public APIs alone. |
 | [`cmd/app/billing.go`](cmd/app/billing.go) | How it charges for model calls: [`till/sdk/usage`](https://github.com/luminyra/till/tree/main/sdk#charging-for-usage) holds, takes, retries and recovers, [`weir/sdk`](https://github.com/luminyra/weir/tree/main/sdk) says what a call did cost, and the app what it may cost at most. |
-| [`cmd/chain`](cmd/chain) | Starts everything and checks it. `config.go` has every service's configuration, `normal.go` the checks of the working chain, `faults.go` those with services stopped, events repeated and clocks moved, and `events.go` those of an app that reads its own events from NATS. |
-| [`compose.yaml`](compose.yaml) | PostgreSQL, NATS and Mailpit, those of `../platform`. |
+| [`cmd/app/posts.go`](cmd/app/posts.go) | How it lets users post files: [`crate/sdk`](https://github.com/luminyra/crate/tree/main/sdk) says whose a file is and whether it is there, [`murmur/sdk`](https://github.com/luminyra/murmur/tree/main/sdk) makes the post and tells of deleted ones, and the app deletes what no post has any more, by its own table and by murmur's word. |
+| [`cmd/app/nats.go`](cmd/app/nats.go) | How it reads its events from NATS. |
+| [`cmd/chain`](cmd/chain) | Starts everything and checks it. `config.go` has every service's configuration, `normal.go` the checks of the working chain, `posts.go` those of posts and files, `faults.go` those with services stopped, events repeated and clocks moved, and `events.go` those of an app that reads its own events from NATS. |
+| [`compose.yaml`](compose.yaml) | PostgreSQL, NATS, Mailpit and SeaweedFS, crate's storage: those of `../platform`. |
 
 The services run as processes rather than in the containers of `../platform`, because the checks kill them in the middle of a request and move their clocks over midnight, without touching the machine's. `clock/clock.c` does that on macOS; elsewhere the check of midnight is skipped, and says so.
+
+Checks that wait for different things run beside each other: `posts`, with users of its own, beside `pay` to `flags`, and the time that weir takes to give up a cost beside all of them. Each prints its results together at its end. What stops a service or moves a clock runs alone.
 
 Logs are in `.run/logs` and the results in `.run/results.json`. Neither is for the repository.
 
@@ -36,6 +40,22 @@ Logs are in `.run/logs` and the results in `.run/results.json`. Neither is for t
 
 The trace that the cost is found by is the app's own, a new `weir.Trace` for every charge. The `weir.Transport` of its HTTP client sends it, leaves out any that came from a user, and checks it against `X-Weir-Trace-Id` in weir's answer.
 
+## Files in posts
+
+crate has the files and murmur the posts, and neither knows of the other: murmur takes any key, and crate keeps a file until it is told to delete it, or its uploader is deleted. What one needs to know of the other is the app's to say, since it alone knows what its files are for. It is about a table and two calls:
+
+- **Posting goes through the app**, `POST /api/posts`. It asks crate for each file, and refuses the post, 409, unless the file is uploaded to its end, for posts, and by the author. Then it makes the post at murmur in the author's place, so that murmur's limits of a user hold. quay has no route to make a post at murmur, nor to delete a file at crate; everything else, uploading, reading, commenting and deleting posts, goes from the client straight to crate and murmur.
+- **The app keeps which posts have which file**, in `post_files`. murmur's `post.deleted` takes a post out, whoever deleted it: its author, a backend, or murmur, with its author. The file goes when no post has it any more, so one that is in several posts stays until the last.
+- **Before it deletes a file**, the app asks crate whether it is for posts, and murmur whether a post of its uploader's has it. Its own table is enough to keep a file, not to delete one: restored from a backup, or while murmur's word of a post is late, it does not know the latest posts. What another backend posts may have files of any kind; those that are not for posts stay. A backend that puts users' files into posts of its own needs another purpose for them at crate, since the app only looks at the posts of who uploaded a file.
+- **Editing** is posting anew and deleting the old post, in this order, since murmur does not edit. The files that both have stay, and those that the new one lacks go.
+- **Requests that are under way** hold their files, so that a post deleted at the same moment does not take them away. A lock on each file, in PostgreSQL, puts whoever starts to use it and whoever deletes it one after the other.
+- **Events come twice, late and out of order.** Taking a post out twice changes nothing; a deleted post is remembered, for word of its making that comes after; and `post.created` puts in what the app did not live to write down. When crate or murmur is away, the event is not acknowledged, and comes again.
+- **Files that got into no post**, because someone closed the page, are looked for among crate's and deleted a while after their upload: a day, for people, and 20 seconds here.
+- **A deleted user** needs nothing of the app: ward's event reaches crate, which deletes their files, and murmur, which deletes their posts and comments.
+- **What stays for good**: the files of posts deleted while the app was away for longer than murmur's stream keeps its events, 30 days by default, and those of a user with so many posts that murmur cannot list them all within the 15 seconds of `postTimeout`. An app that comes near either needs a check of its own, such as going through all posts at night.
+
+[`posts_integration_test.go`](cmd/app/posts_integration_test.go) has the races and lost answers that a run from outside cannot bring about.
+
 ## To do otherwise in production
 
 The app runs as one process on one machine, and says so where that shows: it calls till, bell and mast without TLS, and keeps sign-ins under way and its users' weir keys in memory and a file rather than in its database, encrypted.
@@ -45,4 +65,5 @@ The app runs as one process on one machine, and says so where that shows: it cal
 - **weir.** The app's backend is a machine at ward with the role `weir.usage.read`: it reads what the app's own requests cost and nothing else. The application at weir has `durable_usage`, so that a call's usage is stored before its answer ends. Making its users' weir keys takes `weir.admin`, so that is a second identity, used for nothing else.
 - **mast.** It has a read-only key, `mr_`, for its environment, which syncs flags and reports events and cannot publish.
 - **till** and **bell** take the app's own keys.
-- **NATS.** The app's account may create one consumer in ward's stream and one in till's, each over the subjects of its own app, `ward.events.<app ID>.>`, and reads its answers on an inbox of its own. It cannot read another app's events, however it asks. `accounts` in [`cmd/chain/events.go`](cmd/chain/events.go) has the permissions.
+- **crate** and **murmur** take the app's own keys too, for the calls of a backend. Its users come through quay, which has only the routes that they may use.
+- **NATS.** The app's account may create one consumer in each of ward's, till's and murmur's streams, over the subjects of its own app, `ward.events.<app ID>.>`, and reads its answers on an inbox of its own. It cannot read another app's events, however it asks. `accounts` in [`cmd/chain/events.go`](cmd/chain/events.go) has the permissions.

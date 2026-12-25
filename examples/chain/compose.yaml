@@ -1,4 +1,4 @@
-# PostgreSQL, NATS and Mailpit of ../platform, on ports of the chain's own.
+# PostgreSQL, NATS, SeaweedFS and Mailpit of ../platform, on ports of the chain's own.
 # The services run as processes, for the checks to kill them and to move
 # their clocks. cmd/chain runs this file and sets CHAIN_DIR.
 name: luminyra-chain
@@ -13,6 +13,11 @@ services:
     command: ["-c", "/etc/nats-chain/nats.conf"] # with an account of the app's
     volumes: ["${CHAIN_DIR}/state/nats:/etc/nats-chain:ro"]
     ports: ["127.0.0.1:27042:4222"]
+  storage:
+    extends: { file: ../platform/compose.yaml, service: storage }
+    ports: !override ["127.0.0.1:27083:8333"]
+  bucket:
+    extends: { file: ../platform/compose.yaml, service: bucket }
   mailpit:
     extends: { file: ../platform/compose.yaml, service: mailpit }
     ports: !override ["127.0.0.1:27025:1025", "127.0.0.1:27026:8025"]
@@ -21,6 +26,11 @@ secrets:
   postgres_password:
     file: ${CHAIN_DIR}/state/postgres-password
 
+configs:
+  s3:
+    file: ${CHAIN_DIR}/state/s3.json
+
 volumes:
   postgres:
   nats:
+  storage:

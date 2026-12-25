@@ -1,8 +1,8 @@
 # quay, the public entry of the local platform. up.sh fills the @...@
 # values. The gRPC services, pier's WebSocket and weir come from Consul,
 # where each registers itself while it is ready; the HTTP/JSON listeners of
-# ward, lark, till and mast, which Consul does not know, by their Compose names.
-# quay calls ward, till, mast and weir with mutual TLS, presenting the certificate
+# ward, lark, till, mast, crate and murmur, which Consul does not know, by their Compose names.
+# quay calls ward, till, mast, crate, murmur and weir with mutual TLS, presenting the certificate
 # spiffe://luminyra.internal/quay that up.sh issued, and fetches ward's keys
 # with it too. Inside the network quay also answers to auth.localhost and
 # pay.localhost, for lark and pier, which reach ward through it, and for
@@ -12,6 +12,8 @@
 #   api.localhost:8080     lark
 #   pay.localhost:8080     till
 #   flags.localhost:8080   mast, its edge API
+#   files.localhost:8080   crate, but for deleting
+#   feed.localhost:8080    murmur, but for posting
 #   ws.localhost:8080      pier, WebSocket
 #   models.localhost:8080  weir
 #   localhost:7000         pier, raw TCP
@@ -95,6 +97,18 @@ server_name = "mast"
 upstream_tls = { ca_file = "/run/certs/ca.pem", cert_file = "/run/certs/cert.pem", key_file = "/run/certs/key.pem" }
 
 [[clusters]]
+name = "crate-http"
+endpoints = [{ address = "crate:8080" }]
+server_name = "crate"
+upstream_tls = { ca_file = "/run/certs/ca.pem", cert_file = "/run/certs/cert.pem", key_file = "/run/certs/key.pem" }
+
+[[clusters]]
+name = "murmur-http"
+endpoints = [{ address = "murmur:8080" }]
+server_name = "murmur"
+upstream_tls = { ca_file = "/run/certs/ca.pem", cert_file = "/run/certs/cert.pem", key_file = "/run/certs/key.pem" }
+
+[[clusters]]
 name = "pier-ws"
 discovery = { discoverer = "consul", service = "pier" }
 
@@ -165,6 +179,31 @@ plugins.auth.providers = ["ward"]
 name = "mast"
 match = { hosts = ["flags.localhost"], prefix = "/v1/edge" }
 cluster = "mast-http"
+timeout = "15s"
+plugins.auth.providers = ["ward"]
+
+# Files. A user does not delete one here, which may be in a post: the app's
+# backend does, once no post has it. See ../chain/cmd/app/posts.go.
+[[routes]]
+name = "crate"
+match = { hosts = ["files.localhost"], prefix = "/v1/files", methods = ["GET", "POST"] }
+cluster = "crate-http"
+timeout = "5m"
+plugins.auth.providers = ["ward"]
+
+# Reading, deleting, reactions and subscriptions, and comments. Posts are
+# made through the app's backend, which checks their files.
+[[routes]]
+name = "murmur"
+match = { hosts = ["feed.localhost"], prefix = "/v1/feed", methods = ["GET", "PUT", "DELETE"] }
+cluster = "murmur-http"
+timeout = "15s"
+plugins.auth.providers = ["ward"]
+
+[[routes]]
+name = "murmur-comments"
+match = { hosts = ["feed.localhost"], path = "/v1/feed/posts/{post}/comments", methods = ["POST"] }
+cluster = "murmur-http"
 timeout = "15s"
 plugins.auth.providers = ["ward"]
 

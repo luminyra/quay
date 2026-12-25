@@ -22,7 +22,7 @@ func (s *suite) setup() {
 		f    func() (string, error)
 	}{
 		{"build the services from the local source", s.build1},
-		{"start PostgreSQL, NATS and Mailpit", func() (string, error) { return "", s.startContainers(s.ctx) }},
+		{"start PostgreSQL, NATS, SeaweedFS and Mailpit", func() (string, error) { return "", s.startContainers(s.ctx) }},
 		{"ward, with an app and its secret key", s.setupWard},
 		{"start the other services", s.setupServices},
 		{"weir: providers, routes, prices, application", s.setupWeir},
@@ -49,7 +49,7 @@ func (s *suite) build1() (string, error) {
 		}
 		s.secrets[name] = strings.TrimSpace(string(out))
 	}
-	return "8 programs", nil
+	return "10 programs", nil
 }
 
 func (s *suite) admin() map[string]string { return bearer(s.secrets["ADMIN_TOKEN"]) }
@@ -91,7 +91,7 @@ func (s *suite) setupWard() (string, error) {
 }
 
 func (s *suite) setupServices() (string, error) {
-	if err := s.render("quay.toml", "weir.toml", "till.toml", "bell.toml", "mast.toml", "templates/en.toml", "templates/zh-CN.toml"); err != nil {
+	if err := s.render("quay.toml", "weir.toml", "till.toml", "bell.toml", "mast.toml", "crate.toml", "murmur.toml", "templates/en.toml", "templates/zh-CN.toml"); err != nil {
 		return "", err
 	}
 	config := func(n string) []string { return []string{"-config", s.path("config", n+".toml")} }
@@ -106,22 +106,22 @@ func (s *suite) setupServices() (string, error) {
 		}
 	}
 	// Each configuration passes its own service's check first.
-	for _, n := range []string{"till", "bell", "mast", "quay"} {
+	for _, n := range []string{"till", "bell", "mast", "crate", "murmur", "quay"} {
 		if out, err := exec.Command(s.path("bin", n), append([]string{"check"}, config(n)...)...).CombinedOutput(); err != nil {
 			return "", fmt.Errorf("%s check: %w: %s", n, err, out)
 		}
 	}
-	for _, n := range []string{"weir", "till", "bell", "mast", "quay"} {
+	for _, n := range []string{"weir", "till", "bell", "mast", "crate", "murmur", "quay"} {
 		if err := s.start(n, config(n)); err != nil {
 			return "", err
 		}
 	}
-	for _, n := range []string{"stripe-fake", "weir", "till", "bell", "mast", "quay"} {
+	for _, n := range []string{"stripe-fake", "weir", "till", "bell", "mast", "crate", "murmur", "quay"} {
 		if err := s.ready(s.ctx, n); err != nil {
 			return "", err
 		}
 	}
-	return "weir, till, bell, mast, quay, a fake Stripe, two fake model vendors", nil
+	return "weir, till, bell, mast, crate, murmur, quay, a fake Stripe, two fake model vendors", nil
 }
 
 // signUp registers a user as a client does, with the token of ward's mail.
@@ -253,6 +253,8 @@ func (s *suite) setupApp() (string, error) {
 		"APP_URL="+appURL, "MODELS_URL="+modelsURL, "STATE_DIR="+s.path("state", "app"), "IDENTITY_SECRET="+s.secrets["IDENTITY"],
 		"BILLING_CODE="+billingCode, "KEYS_CODE="+keysCode, "TILL_ADDRESS=127.0.0.1:27122", "TILL_KEY="+s.secrets["TILL_KEY"], "TILL_HOOK="+s.secrets["TILL_HOOK"],
 		"BELL_ADDRESS=127.0.0.1:27132", "BELL_KEY="+s.secrets["BELL_KEY"], "MAST_ADDRESS=127.0.0.1:27142", "MAST_KEY="+s.secrets["MAST_READ_KEY"],
+		"CRATE_ADDRESS=127.0.0.1:27182", "CRATE_KEY="+s.secrets["CRATE_KEY"], "MURMUR_ADDRESS=127.0.0.1:27192", "MURMUR_KEY="+s.secrets["MURMUR_KEY"],
+		fmt.Sprintf("NATS_URL=nats://127.0.0.1:%d", portNATS), "NATS_ACCOUNT="+natsApp, "NATS_PASSWORD="+s.secrets["NATS_APP"],
 		fmt.Sprintf("DATABASE_URL=postgres://luminyra:%s@127.0.0.1:%d/scribe?sslmode=disable", s.secrets["PG_PASSWORD"], portPostgres)); err != nil {
 		return "", err
 	}
