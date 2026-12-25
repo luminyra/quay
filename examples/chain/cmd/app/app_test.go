@@ -2,9 +2,9 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -16,13 +16,14 @@ import (
 
 	"github.com/luminyra/till/sdk/usage"
 	ward "github.com/luminyra/ward/sdk"
+	weir "github.com/luminyra/weir/sdk"
 )
 
 // testApp is an app whose weir answers with h.
 func testApp(t *testing.T, h http.HandlerFunc) *app {
 	t.Helper()
-	weir := httptest.NewServer(h)
-	t.Cleanup(weir.Close)
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
 	tokens := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, 200, map[string]any{"access_token": "a.b.c", "token_type": "Bearer", "expires_in": 600})
 	}))
@@ -35,63 +36,31 @@ func testApp(t *testing.T, h http.HandlerFunc) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &app{ward: "http://ward.test", self: "https://scribe.test", models: weir.URL, dir: t.TempDir(), http: weir.Client(), billing: m, provisioner: m,
+	costs, err := weir.New(weir.ClientConfig{URL: srv.URL, Insecure: true, Tokens: m})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &app{ward: "http://ward.test", self: "https://scribe.test", models: srv.URL, dir: t.TempDir(), http: srv.Client(), costs: costs, provisioner: m,
 		logins: map[string]login{}, keys: map[string]string{}, making: map[string]*sync.Mutex{}, answered: map[string]bool{}}
 }
 
-func TestCost(t *testing.T) {
-	var logs bytes.Buffer
-	old := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-	defer slog.SetDefault(old)
-	one := func(status string, settled bool, kind, cost string) string {
-		return fmt.Sprintf(`{"status":%q,"settled":%t,"cost":%q,"requests":[{"error_kind":%q,"cost":%q}]}`, status, settled, cost, kind, cost)
-	}
-	for name, test := range map[string]struct {
-		code int
-		body string
-		want usage.Reading
-	}{
-		"whole":     {200, one("exact", true, "", "0.0081"), usage.Reading{Status: usage.Final, Cost: 8100}},
-		"fraction":  {200, one("exact", true, "", "0.000018301"), usage.Reading{Status: usage.Final, Cost: 19}},
-		"nothing":   {200, one("exact", true, "", "0"), usage.Reading{Status: usage.Final}},
-		"cut off":   {200, one("estimated", true, "canceled", "0.0001"), usage.Reading{Status: usage.Final, Cost: 100}},
-		"withheld":  {200, one("exact", true, "usage_unavailable", "0.0081"), usage.Reading{Status: usage.Final}},
-		"under way": {200, one("pending", false, "", "0"), usage.Reading{Status: usage.Pending}},
-		"unknown":   {200, one("unknown", false, "interrupted", "0"), usage.Reading{Status: usage.Unknown}},
-		"none":      {404, `{}`, usage.Reading{Status: usage.Absent}},
-	} {
-		a := testApp(t, func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/weir/v1/app/costs/trace" || r.Header.Get("Authorization") != "Bearer a.b.c" {
-				t.Errorf("%s: asked %s", name, r.URL)
-			}
-			w.WriteHeader(test.code)
-			io.WriteString(w, test.body)
-		})
-		logs.Reset()
-		if got, err := a.cost(t.Context(), usage.Charge{ID: "u:1", Ref: "trace"}); err != nil || got != test.want {
-			t.Errorf("%s: %+v, %v; want %+v", name, got, err, test.want)
-		}
-		// What was given away is logged, with what it cost, and nothing else.
-		var want string
-		if name == "withheld" {
-			want = "charge=u:1 trace=trace cost=0.0081\n"
-		}
-		if got := logs.String(); !strings.HasSuffix(got, want) || strings.Count(got, "\n") != strings.Count(want, "\n") {
-			t.Errorf("%s: logged %q, want %q", name, got, want)
-		}
-	}
-	a := testApp(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(503) })
-	if _, err := a.cost(t.Context(), usage.Charge{Ref: "trace"}); err == nil {
-		t.Error("weir is away, and the cost is known")
-	}
-}
-
 // weir's word on the trace counts.
-func TestAnsweredBy(t *testing.T) {
-	for got, want := range map[string]string{"": "sent", "sent": "sent", "other": "other"} {
-		if trace := answeredBy("sent", http.Header{"X-Weir-Trace-Id": {got}}); trace != want {
-			t.Errorf("answered with %q: %q", got, trace)
+func TestRecorded(t *testing.T) {
+	const other = "0af7651916cd43dd8448eb211c80319c"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(weir.TraceHeader, r.URL.Query().Get("as"))
+	}))
+	defer srv.Close()
+	for _, as := range []string{"", other} {
+		trace := weir.NewTrace()
+		req, _ := http.NewRequestWithContext(weir.WithTrace(t.Context(), trace), "GET", srv.URL+"?as="+as, nil)
+		resp, err := (&weir.Transport{}).RoundTrip(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if got, want := recorded(trace), cmp.Or(as, trace.Sent()); got != want {
+			t.Errorf("recorded as %q: %q", as, got)
 		}
 	}
 }
@@ -99,7 +68,11 @@ func TestAnsweredBy(t *testing.T) {
 // An app must not start on a weir that knows of no costs, but may on one
 // that is away.
 func TestCheckCosts(t *testing.T) {
-	for code, ok := range map[int]bool{200: true, 503: true, 403: false, 404: false} {
+	none := map[string]any{"code": "NOT_FOUND", "details": []any{map[string]string{"reason": "WEIR_TRACE_NOT_FOUND"}}}
+	if err := testApp(t, func(w http.ResponseWriter, _ *http.Request) { reply(w, 404, none) }).checkCosts(t.Context()); err != nil {
+		t.Errorf("weir knows no such trace: %v", err)
+	}
+	for code, ok := range map[int]bool{503: true, 401: false, 403: false, 404: false} {
 		a := testApp(t, func(w http.ResponseWriter, _ *http.Request) { reply(w, code, map[string]any{}) })
 		if err := a.checkCosts(t.Context()); (err == nil) != ok {
 			t.Errorf("weir answers %d: %v", code, err)

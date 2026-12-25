@@ -16,7 +16,7 @@ One run at a time: a second one, from any directory, ends before it touches anyt
 | | |
 | --- | --- |
 | [`cmd/app`](cmd/app) | The example app. It uses the services' SDKs and public APIs alone. |
-| [`cmd/app/billing.go`](cmd/app/billing.go) | How it charges for model calls: [`till/sdk/usage`](https://github.com/luminyra/till/tree/main/sdk#charging-for-usage) holds, takes, retries and recovers, and the app says what a call may cost and what weir says it did. |
+| [`cmd/app/billing.go`](cmd/app/billing.go) | How it charges for model calls: [`till/sdk/usage`](https://github.com/luminyra/till/tree/main/sdk#charging-for-usage) holds, takes, retries and recovers, [`weir/sdk`](https://github.com/luminyra/weir/tree/main/sdk) says what a call did cost, and the app what it may cost at most. |
 | [`cmd/chain`](cmd/chain) | Starts everything and checks it. `config.go` has every service's configuration, `normal.go` the checks of the working chain, `faults.go` those with services stopped, events repeated and clocks moved. |
 | [`compose.yaml`](compose.yaml) | PostgreSQL, NATS and Mailpit, those of `../platform`. |
 
@@ -32,9 +32,9 @@ Logs are in `.run/logs` and the results in `.run/results.json`. Neither is for t
 - **A stream that breaks off** is charged weir's estimate of what was used.
 - **An answer that weir withheld** because it could not store the usage, `error_kind` `usage_unavailable`, is free, and logged with what weir says it cost.
 - **A model without a full price** is refused by weir, 403, before any vendor is called. The user gets a 503 and is not charged, and the app logs an error for its operator. `weir admin models unpriced` lists such models: look before you go live.
-- **A cost that weir does not know**, as after a crash, is asked for again for 5 minutes, here 10 seconds, since weir may find it yet. Then it is not charged, and logged. An answer that weir knows nothing of is logged as an error, and the app does not start on a weir without the costs API.
+- **A cost that weir does not know**, as after a crash, is asked for again for 5 minutes, here 10 seconds, since weir may find it yet. Then it is not charged, and logged. An answer that weir knows nothing of is logged as an error, and the app does not start on a weir that does not tell it its costs.
 
-The app makes up the trace ID that it finds the cost by, a new one for every charge, and never takes one from its user. It checks it against `X-Weir-Trace-Id` in weir's answer.
+The trace that the cost is found by is the app's own, a new `weir.Trace` for every charge. The `weir.Transport` of its HTTP client sends it, leaves out any that came from a user, and checks it against `X-Weir-Trace-Id` in weir's answer.
 
 ## To do otherwise in production
 
