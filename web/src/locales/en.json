@@ -13,7 +13,8 @@
   "kinds": {
     "route": "Route",
     "cluster": "Cluster",
-    "provider": "Provider"
+    "provider": "Provider",
+    "client_policy": "Client policy"
   },
   "changes": {
     "added": "Added",
@@ -59,7 +60,7 @@
   },
   "login": {
     "title": "Sign in to quay",
-    "wardHint": "Sign in with your ward account. Your role in the control plane's ward app decides what you can do.",
+    "wardHint": "Sign in with your ward account. What you can do depends on your role there, one of those that quay is configured with, such as quay.viewer.",
     "keyHint": "Use a control plane key. Its role decides what you can do.",
     "withWard": "Sign in with ward",
     "or": "or",
@@ -79,8 +80,8 @@
     "VERSION_REQUIRED": "The request does not say which version it is about. Reload the page and try again.",
     "MESSAGE_REQUIRED": "Say what the revision changes.",
     "UNAUTHENTICATED": "The control plane did not accept these credentials. They may be wrong or expired.",
-    "NO_ROLE": "Your ward account has none of the roles viewer, editor and publisher in the control plane's app.",
-    "ROLE_REQUIRED": "This needs the {{required}} role.",
+    "NO_ROLE": "Your ward account has none of the roles that quay is configured with, such as quay.viewer, quay.editor and quay.publisher.",
+    "ROLE_REQUIRED": "This needs the role {{required}}: in ward one that quay is configured with for it, such as {{example}}.",
     "ENDPOINT_NOT_FOUND": "The control plane does not know this request. It and the console may be of different versions.",
     "UNKNOWN_KIND": "The control plane has no resources of this kind.",
     "RESOURCE_NOT_FOUND": "The draft has no {{kind}} {{name}}.",
@@ -101,7 +102,7 @@
   },
   "noRole": {
     "title": "No access to this control plane",
-    "description": "You are signed in at ward, but your account has none of the roles viewer, editor and publisher in the control plane's app. Ask an administrator to give you one, then sign in again.",
+    "description": "You are signed in at ward, but your account has none of the roles that quay is configured with, such as quay.viewer, quay.editor and quay.publisher. Ask an administrator to give you one, then sign in again.",
     "signOut": "Sign out of ward"
   },
   "problems": {
@@ -197,7 +198,7 @@
     "reload": "Reload",
     "rejected": "The control plane rejected this resource",
     "draftProblems": "Problems in the draft that block publishing",
-    "readOnly": "You can read the configuration; editing it needs the editor role.",
+    "readOnly": "You can read the configuration; editing it needs a role that quay is configured with for it, such as quay.editor.",
     "form": "Settings",
     "advanced": "Advanced (TOML)",
     "inDraft": "See in the draft",
@@ -497,6 +498,8 @@
     "actor": "Who",
     "action": "Action",
     "target": "What",
+    "kind": "Kind",
+    "name": "Name",
     "detail": "Detail",
     "empty": "Nothing recorded yet.",
     "actions": {

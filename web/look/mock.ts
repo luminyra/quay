@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { ServerResponse } from "node:http";
 
 import { stringify } from "smol-toml";
 import type { Connect, Plugin } from "vite";
@@ -9,7 +10,7 @@ import type { AuditEntry, Change, Changed, Draft, GatewayNode, Item, Kind, NodeS
 // the console without one. The draft is kept while the server runs, so that a
 // route may be made, published and rolled back. The cookie "look" shows the
 // console's other states: empty, error, slow, broken (a draft with problems)
-// or viewer.
+// viewer or denied.
 
 const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
 const site = "harbor.example.com";
@@ -149,10 +150,17 @@ function problems(rs: Resource[]): Problem[] {
 const node = (name: string, state: NodeState, more: Partial<GatewayNode> = {}): GatewayNode => ({ name, state, address: "10.20.0.2:443", quay_version: "v0.17.0", revision: active().number, started_at: ago(200), seen_at: ago(0.003), ...more });
 const nodes = () => [node("edge-1", "current"), node("edge-2", "current", { address: "10.20.0.3:443" }), node("edge-3", "behind", { address: "10.20.1.2:443", revision: active().number - 1, seen_at: ago(0.02) })];
 const audit = (): AuditEntry[] => [
+  { id: 42, at: ago(0.6), actor: "key:ci", action: "update", kind: "client_policy", name: "apps" },
   { id: 41, at: ago(1.4), actor: "aki", action: "update", kind: "route", name: "weir-models" },
   { id: 40, at: ago(1.5), actor: "aki", action: "create", kind: "cluster", name: "weir-next" },
-  { id: 39, at: ago(27), actor: "lin.xia", action: "publish", revision: 6 },
+  { id: 39, at: ago(27), actor: "lin.xia", action: "publish", revision: 6, detail: { message: "Limit weir-messages per key" } },
+  { id: 38, at: ago(28), actor: "lin.xia", action: "update", kind: "route", name: "weir-messages" },
+  { id: 37, at: ago(75), actor: "lin.xia", action: "forget_node", name: "edge-0" },
+  { id: 36, at: ago(76), actor: "key:ci", action: "import", detail: { resources: 29 } },
+  { id: 35, at: ago(200), actor: "aki", action: "delete", kind: "route", name: "weir-legacy" },
 ];
+const audited = (q: URLSearchParams) =>
+  audit().filter((e) => (["actor", "action", "kind", "name"] as const).every((k) => !q.get(k) || e[k] === q.get(k)) && (!q.get("from") || e.at >= q.get("from")!) && (!q.get("to") || e.at < q.get("to")!));
 
 const text = (status: number, body: string) => ({ status, text: body });
 const fail = (status: number, reason: string, detail: string, metadata: Record<string, string> = {}, more: object[] = []) => ({
@@ -206,7 +214,7 @@ function answer(method: string, url: URL, body: string, state: string): { status
   if (p === "/v1/draft/discard") return (draft = toDraft(active().resources, "lin.xia", 0)), { json: theDraft() };
   if (p === "/v1/export") return text(200, toDocument(list));
   if (p === "/v1/nodes") return { json: { items: empty ? [] : nodes(), active: empty ? 0 : active().number } };
-  if (p === "/v1/audit") return { json: { items: empty ? [] : audit(), next: null } };
+  if (p === "/v1/audit") return { json: { items: empty ? [] : audited(q), next: null } };
   if (p === "/v1/revisions" && method === "POST") {
     const rs = now.map(({ kind, name, spec }) => ({ kind, name, spec }));
     revisions.push(revision(active().number + 1, (JSON.parse(body) as { message: string }).message, "lin.xia", rs, ago(0)));
@@ -230,33 +238,42 @@ function answer(method: string, url: URL, body: string, state: string): { status
   return { json: rev };
 }
 
+const send = (res: ServerResponse, status: number, type: string, body: string) => {
+  res.statusCode = status;
+  res.setHeader("Content-Type", type);
+  res.end(status === 204 ? undefined : body);
+};
+const json = (res: ServerResponse, v: unknown, status = 200) => send(res, status, "application/json", JSON.stringify(v));
+
+// api is the control plane's API alone. A state other than the usual is in the
+// address, as /look-error/v1/draft. bridge's preview has it too.
+export const api: Connect.NextHandleFunction = (req, res, next) => {
+  const url = new URL(req.url ?? "/", "http://look");
+  const [, state = "", path] = /^(?:\/look-(\w+))?(\/v1\/.*)$/.exec(url.pathname) ?? [];
+  if (!path) return next();
+  url.pathname = path;
+  if (state === "denied" && path !== "/v1/login") return json(res, fail(403, "NO_ROLE", "you have no role in the control plane").json, 403);
+  const known = path === "/v1/login" || path === "/v1/me";
+  if (state === "slow" && !known) return;
+  if (state === "error" && !known) return json(res, { title: "Internal Server Error", status: 500, detail: "Internal Server Error", code: "INTERNAL" }, 500);
+  let body = "";
+  req.on("data", (c: Buffer) => (body += c.toString()));
+  req.on("end", () => {
+    const a = answer(req.method ?? "GET", url, body, state);
+    if (!a) return json(res, fail(404, "ENDPOINT_NOT_FOUND", "the API has no such endpoint").json, 404);
+    if (a.text !== undefined) send(res, a.status ?? 200, "text/plain", a.text);
+    else json(res, a.json, a.status);
+  });
+};
+
 export function mock(): Plugin {
   const handle: Connect.NextHandleFunction = (req, res, next) => {
     const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
-    const send = (status: number, type: string, body: string) => {
-      res.statusCode = status;
-      res.setHeader("Content-Type", type);
-      res.end(status === 204 ? undefined : body);
-    };
-    const json = (v: unknown, status = 200) => send(status, "application/json", JSON.stringify(v));
     // The API's requests carry no cookies: the state goes in their address.
     const picked = /(?:^|; )look=(\w+)/.exec(req.headers.cookie ?? "")?.[1];
-    if (url.pathname === "/config.json") return json({ server: picked ? `/look-${picked}/` : "/" });
-    if (url.pathname === "/look/reset") return reset(), json({});
-    const [, state = "", path] = /^(?:\/look-(\w+))?(\/v1\/.*)$/.exec(url.pathname) ?? [];
-    if (!path) return next();
-    url.pathname = path;
-    const known = path === "/v1/login" || path === "/v1/me";
-    if (state === "slow" && !known) return;
-    if (state === "error" && !known) return json({ title: "Internal Server Error", status: 500, detail: "Internal Server Error", code: "INTERNAL" }, 500);
-    let body = "";
-    req.on("data", (c: Buffer) => (body += c.toString()));
-    req.on("end", () => {
-      const a = answer(req.method ?? "GET", url, body, state);
-      if (!a) return json(fail(404, "ENDPOINT_NOT_FOUND", "the API has no such endpoint").json, 404);
-      if (a.text !== undefined) send(a.status ?? 200, "text/plain", a.text);
-      else json(a.json, a.status);
-    });
+    if (url.pathname === "/config.json") return json(res, { server: picked ? `/look-${picked}/` : "/" });
+    if (url.pathname === "/look/reset") return reset(), json(res, {});
+    api(req, res, next);
   };
   return {
     name: "quay-mock",

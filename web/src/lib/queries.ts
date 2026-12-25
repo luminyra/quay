@@ -1,9 +1,9 @@
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
-import { api, type Draft, type GatewayNode, type Item, type Kind, type Overview, type Page, type Revision } from "@/lib/api";
+import { api, type AuditEntry, type Draft, type GatewayNode, type Item, type Kind, type Overview, type Page, type Revision } from "@/lib/api";
 
 // The reads several pages share, cached under one key each. Every
-// successful change invalidates the cache (see main.tsx), so they are
+// successful change invalidates the cache (see own.ts), so they are
 // fresh after any edit.
 
 export const overviewQuery = queryOptions({
@@ -44,4 +44,22 @@ export const revisionQuery = (number: number) =>
     queryKey: ["revision", number],
     queryFn: () => api.get<Revision>(`/v1/revisions/${number}`),
     staleTime: Infinity,
+  });
+
+// AuditFilter is what the audit log is narrowed to; from and to are moments.
+export interface AuditFilter {
+  actor?: string;
+  action?: string;
+  kind?: string;
+  name?: string;
+  from?: string;
+  to?: string;
+}
+
+export const auditQuery = (filter: AuditFilter) =>
+  infiniteQueryOptions({
+    queryKey: ["audit", filter],
+    queryFn: ({ pageParam }) => api.get<Page<AuditEntry>>("/v1/audit", { ...filter, limit: 50, before: pageParam || undefined }),
+    initialPageParam: 0,
+    getNextPageParam: (page) => page.next ?? undefined,
   });

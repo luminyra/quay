@@ -17,12 +17,12 @@ const body = (reason: string, metadata: Record<string, string> = {}, domain = "q
 test("a reason is put into the console's language, with the roles and kinds in it", () => {
   const role = readAnswer(body("ROLE_REQUIRED", { required: "publisher", role: "editor" }));
   assert.equal(role.reason, "ROLE_REQUIRED");
-  assert.equal(inWords(role, "", words("zh")), "这个操作需要发布者角色。");
-  assert.match(inWords(role, "", words("en")), /^This needs the \w+ role\.$/);
+  assert.equal(inWords(role, "", words("zh")), "这个操作需要发布者角色，即 ward 中 quay 为此配置的角色，例如 quay.publisher。");
+  assert.match(inWords(role, "", words("en")), /^This needs the role Publisher: .* such as quay\.publisher\.$/);
   const stale = readAnswer(body("RESOURCE_STALE", { kind: "route", name: "orders" }));
   assert.match(inWords(stale, "", words("zh")), /^路由 orders /);
   // The console has no name for this kind.
-  assert.match(inWords(readAnswer(body("RESOURCE_EXISTS", { kind: "client_policy", name: "apps" })), "", words("zh")), /client_policy apps/);
+  assert.match(inWords(readAnswer(body("RESOURCE_EXISTS", { kind: "tunnel", name: "apps" })), "", words("zh")), /tunnel apps/);
 });
 
 test("a reason without words, or of somebody else's, is shown as it was put", () => {

@@ -2,7 +2,7 @@ import { StateBar } from "@luminyra/console/charts/state-bar";
 import { ErrorAlert } from "@luminyra/console/error-alert";
 import { Facts } from "@luminyra/console/facts";
 import { useMediaQuery } from "@luminyra/console/lib/use-media-query";
-import { moreLink, overviewColumns, Picture, Todo, Todos } from "@luminyra/console/overview";
+import { moreLink, overviewColumns, Picture, Todos } from "@luminyra/console/overview";
 import { PageHeader } from "@luminyra/console/page-header";
 import { Figure, Figures, List, ListItem, Section } from "@luminyra/console/section";
 import { Badge } from "@luminyra/console/ui/badge";
@@ -10,20 +10,20 @@ import { Button } from "@luminyra/console/ui/button";
 import { When } from "@luminyra/console/when";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { FileDiff, History, Plus, Radio, Server, Unplug } from "lucide-react";
+import { FileDiff, History, Plus, Radio } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { useSession } from "@/context/session";
-import { type NodeState, nodeStates, type Overview as Stand } from "@/lib/api";
+import { nodeStates, type Overview as Stand } from "@/lib/api";
 import { newName } from "@/lib/kinds";
 import { nodesQuery, overviewQuery, recentRevisionsQuery } from "@/lib/queries";
 
 import { Hosts } from "./hosts";
 import { Standing } from "./standing";
+import { lateStates, Waiting, waiting } from "./waiting";
 
 const resources = ["routes", "clusters", "providers"] as const;
 const tones = { current: "ok", behind: "warn", failing: "bad", offline: "off" } as const;
-const late = ["failing", "behind", "offline"] as const satisfies NodeState[];
 
 // Overview is where the configuration stands: its figures, how far it
 // got, which address goes where, the latest revisions, and beside them what
@@ -38,25 +38,12 @@ export function Overview() {
   const d = o.data;
   const changes = d?.draft.changes ?? 0;
   const states = d?.nodes.states;
-  const waiting = late.filter((s) => states?.[s]);
+  const late = lateStates(d);
   // Where there is one column, what needs doing comes first in it.
   const wide = useMediaQuery("(min-width: 80rem)");
   const todos = (
-    <Todos title={t("overview.todo")} count={waiting.length + Number(changes > 0) + Number(!!d?.consul?.error)} done={t(d && !d.nodes.total ? "overview.noGateways" : "overview.todoNone")} loading={o.isPending} error={o.error}>
-      {waiting.map((s) => {
-        const names = nodes.data?.items.filter((n) => n.state === s).map((n) => n.name) ?? [];
-        return (
-          <Todo key={s} icon={s === "offline" ? <Unplug /> : <Server />} tone={s === "failing" ? "bad" : "warn"} title={t(`overview.late.${s}`, { count: states![s] })} action={<Link to="/gateways" className={moreLink}>{t("overview.allGateways")}</Link>}>
-            {names.length > 0 && names.length < 4 && <span className="font-medium">{t("overview.lateNames", { names: names.join(t("draft.summary.names")) })}</span>}{t(`overview.lateHint.${s}`)}
-          </Todo>
-        );
-      })}
-      {d?.consul?.error && <Todo tone="bad" title={t("overview.consulFailed")}>{d.consul.error}</Todo>}
-      {changes > 0 && (
-        <Todo icon={<FileDiff />} title={t("overview.draftChanges", { count: changes })} action={<Link to="/draft" className={moreLink}>{t("overview.review")}</Link>}>
-          {t("overview.draftWaiting")}
-        </Todo>
-      )}
+    <Todos title={t("overview.todo")} count={waiting(d)} done={t(d && !d.nodes.total ? "overview.noGateways" : "overview.todoNone")} loading={o.isPending} error={o.error}>
+      <Waiting overview={d} nodes={nodes.data?.items} />
     </Todos>
   );
   return (
@@ -75,7 +62,7 @@ export function Overview() {
         <Figures columns={3} className="mb-5">
           <Figure icon={History} label={t("overview.active")} loading={o.isPending} value={d?.active ? `#${d.active.number}` : "—"} sub={d?.active && <When value={d.active.created_at} ago />} />
           <Figure icon={FileDiff} label={t("overview.unpublished")} loading={o.isPending} value={changes} sub={t(changes > 0 ? "overview.draftWaiting" : "overview.draftClean")} />
-          <Figure icon={Radio} label={t("overview.onActive")} loading={o.isPending} value={d?.nodes.total ? `${d.nodes.states.current}/${d.nodes.total}` : "—"} tone={states?.failing ? "alert" : undefined} sub={waiting.length > 0 ? t(`overview.late.${waiting[0]}`, { count: states![waiting[0]] }) : undefined} />
+          <Figure icon={Radio} label={t("overview.onActive")} loading={o.isPending} value={d?.nodes.total ? `${d.nodes.states.current}/${d.nodes.total}` : "—"} tone={states?.failing ? "alert" : undefined} sub={late.length > 0 ? t(`overview.late.${late[0]}`, { count: states![late[0]] }) : undefined} />
         </Figures>
       )}
       <div className={overviewColumns}>

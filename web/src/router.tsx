@@ -1,11 +1,13 @@
 import { NotFound } from "@luminyra/console/not-found";
+import type { RouterPlace } from "@luminyra/console/embed";
 import type { QueryClient } from "@tanstack/react-query";
-import { createHashHistory, createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent, redirect } from "@tanstack/react-router";
+import { createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent, redirect } from "@tanstack/react-router";
+import { z } from "zod";
 
 import { AuthenticatedLayout } from "@/components/layout/authenticated-layout";
 import type { Session } from "@/context/session";
 import type { Asking } from "@/features/resources/form-def";
-import { newName } from "@/lib/kinds";
+import { auditKinds, newName } from "@/lib/kinds";
 
 interface RouterContext {
   session: Session;
@@ -98,24 +100,35 @@ const gatewaysRoute = createRoute({
   component: lazyRouteComponent(() => import("@/features/gateways"), "Gateways"),
 });
 
+// The filters of a list are in its address. One that makes no sense, as in
+// a link typed by hand, is left out.
+const text = z.coerce.string().optional().catch(undefined);
+const day = z.iso.date().optional().catch(undefined);
+
 const auditRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/audit",
+  validateSearch: z.object({ actor: text, action: text, kind: z.enum(auditKinds).optional().catch(undefined), name: text, from: day, to: day }),
   component: lazyRouteComponent(() => import("@/features/audit"), "Audit"),
 });
 
 const routeTree = rootRoute.addChildren([overviewRoute, routesRoute, routeRoute, clustersRoute, clusterRoute, providersRoute, providerRoute, draftRoute, revisionsRoute, revisionRoute, gatewaysRoute, auditRoute]);
 
-export const router = createRouter({
+// makeRouter makes the router of these pages, for a history and the part of the
+// address before them.
+export const makeRouter = (at: RouterPlace) => createRouter({
   routeTree,
-  history: createHashHistory(),
+  ...at,
+  // Whoever renders the router passes the session and query client.
   context: { session: undefined!, queryClient: undefined! },
   defaultPreload: "intent",
   scrollRestoration: true,
 });
 
+export type Router = ReturnType<typeof makeRouter>;
+
 declare module "@tanstack/react-router" {
   interface Register {
-    router: typeof router;
+    router: Router;
   }
 }

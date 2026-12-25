@@ -97,7 +97,7 @@ export function Gateways() {
         <Figures className="mb-5">
           <Figure icon={Radio} label={t("nav.pages.gateways")} value={all.length} sub={active ? t("gateways.follow", { number: active }) : undefined} />
           <Figure icon={CircleCheck} label={t("gateways.states.current")} value={`${of("current")} / ${all.length}`} />
-          <Figure icon={Clock} label={t("gateways.states.behind")} value={of("behind")} tone={of("behind") ? "alert" : undefined} />
+          <Figure icon={Clock} label={t("gateways.states.behind")} value={of("behind") ? <span className="text-warning">{of("behind")}</span> : 0} />
           <Figure icon={Unplug} label={t("gateways.away")} value={of("failing") + of("offline")} tone={of("failing") ? "alert" : undefined} sub={t("gateways.awayNote", { failing: of("failing"), offline: of("offline") })} />
         </Figures>
       )}

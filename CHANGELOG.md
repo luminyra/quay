@@ -26,6 +26,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - `GET /v1/audit` of the control plane takes [`actor`, `action`, `kind`, `name`, `from` and `to`](README.md#the-audit-log), and pages through what they pick. Without them it lists the whole log, as before.
+- The web console's audit log is filtered by who, action, kind, name and days, and the filters are in its address.
+- The web console can be embedded in [bridge](https://github.com/luminyra/bridge), one console for all services: `web/` is a package that exports its pages and a card for bridge's first page. By itself it works as before.
 - examples/chain gives weir the key of another app at ward, and sees that `weir check` names the app and that no application is linked to it.
 - examples/chain kills a flag while its app is turned off at mast, and sees that reach the app's backend.
 - `examples/platform` takes other ports of the machine, and another Compose project: `PORT_CONSUL` and the like in the environment or in `.env`. The defaults stay.
@@ -39,9 +41,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - They set lark, crate and murmur up with `lark import`, `crate import` and `murmur import`, as these have their apps in their databases too. A platform from before needs new databases of the three.
 - `examples/platform` and `examples/chain` set till up with `till import`, as its apps and providers are in its database now. A platform from before needs a new database of till's.
 - `examples/chain` and `examples/platform` set their app up at bell as an operator of its console: bell keeps apps, channels and templates in its database now, and its configuration has the key of its secrets instead. `up.sh` makes a new bell key for a platform that ran before; its bell database has to be made anew.
+- The web console names the roles that it speaks of as the control plane is configured with them by default, such as `quay.viewer`, and no longer the plain ones.
 
 ### Fixed
 
+- The number of gateways that are behind is in the color of a warning, as everywhere else in the web console, and no longer in that of a failure. The audit log no longer links a client policy, which has no page.
 - The app of `examples/chain` opens its database with `cask/postgres`, so that its first requests after a restart of PostgreSQL do not fail; the checks no longer wait before they make them.
 - After a restart of PostgreSQL the first requests to the control plane no longer fail with an internal error: it does not use a pooled connection that the server has closed, with the driver of `cask/postgres`, and begins a transaction again when its connection is lost meanwhile.
 

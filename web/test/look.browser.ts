@@ -16,7 +16,7 @@ import { type Browser, type BrowserContextOptions, chromium, type Page } from "p
 import { build, preview, type PreviewServer } from "vite";
 
 const axe = await readFile(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
-const pages = ["", "routes", "routes/weir-models", "routes/~new", "clusters", "clusters/weir", "providers", "providers/ward", "draft", "revisions", "revisions/6", "revisions/1", "gateways", "audit", "nowhere"];
+const pages = ["", "routes", "routes/weir-models", "routes/~new", "clusters", "clusters/weir", "providers", "providers/ward", "draft", "revisions", "revisions/6", "revisions/1", "gateways", "audit", "audit?kind=route&from=2026-01-01", "nowhere"];
 const looks = [
   { locale: "en-US", colorScheme: "light", viewport: { width: 1440, height: 900 } },
   { locale: "zh-CN", colorScheme: "light", viewport: { width: 1024, height: 768 } },
@@ -194,6 +194,49 @@ describe("what people come to do", () => {
     await row.getByRole("button", { name: "Restore" }).waitFor();
     await page.request.get(`${base}/look/reset`);
     assert.deepEqual(problems, []);
+    await close();
+  });
+
+  test("the audit log is narrowed by its filters, which stay in the address", async () => {
+    const { page, problems, close } = await open("audit?kind=route");
+    const rows = page.locator("tbody tr");
+    const shown = (n: number) => page.waitForFunction((n) => document.querySelectorAll("tbody tr").length === n, n);
+    await shown(3);
+    await page.getByRole("textbox", { name: "Who" }).fill("aki");
+    await shown(2);
+    await page.getByRole("combobox", { name: "Action" }).click();
+    await page.getByRole("option", { name: "Deleted" }).click();
+    await shown(1);
+    assert.match(await rows.first().innerText(), /weir-legacy/);
+    assert.deepEqual(Object.fromEntries(new URLSearchParams(page.url().split("?")[1])), { actor: "aki", action: "delete", kind: "route" });
+    await page.reload();
+    await shown(1);
+    await page.getByRole("textbox", { name: "Name" }).fill("nothing");
+    await page.getByText("No matches").waitFor();
+    await page.getByRole("button", { name: "Clear" }).click();
+    await shown(8);
+    // A client policy has no page here: its name leads nowhere.
+    assert.equal(await rows.filter({ hasText: "Client policy" }).getByRole("link").count(), 0);
+    // A day asks for its first moment and for that of the day after.
+    const [asked] = await Promise.all([page.waitForRequest((r) => r.url().includes("/v1/audit") && r.url().includes("from=")), page.goto(`${base}/#/audit?from=2026-03-01&to=2026-03-01`)]);
+    const q = new URL(asked.url()).searchParams;
+    assert.equal(Date.parse(q.get("to")!) - Date.parse(q.get("from")!), 86_400_000);
+    assert.deepEqual(problems, []);
+    await close();
+  });
+
+  test("a gateway that is behind is a warning, and no alarm", async () => {
+    const { page, close } = await open("gateways");
+    const color = (of: string) => page.locator(of).first().evaluate((e) => getComputedStyle(e).color);
+    await page.getByRole("table").getByText("Behind").waitFor();
+    assert.equal(await page.locator("main .text-2xl, main [class*=text-\\[1\\.375rem\\]]").filter({ hasText: /^1$/ }).locator(".text-warning").count(), 1);
+    assert.notEqual(await color(".text-warning"), await color("h1"));
+    await close();
+  });
+
+  test("somebody without a role is told which ones count", async () => {
+    const { page, close } = await open("", {}, "denied");
+    await page.getByText("quay.viewer").first().waitFor();
     await close();
   });
 

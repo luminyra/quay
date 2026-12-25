@@ -1,0 +1,26 @@
+/* What a page that embeds this console adds to its own stylesheet, after
+   @luminyra/console's: where Tailwind finds the classes used here, and quay's
+   own colors, beside the shared ones. */
+@source "./";
+
+@layer theme {
+  :root,
+  .light,
+  .dark {
+    /* The diff view: lines added wash
+       green, lines removed red, and the hunk headers blue. */
+    --diff-add: light-dark(#e1efec, #183a3a);
+    --diff-add-ink: var(--lm-ok);
+    --diff-del: light-dark(#fdeceb, #3a2024);
+    --diff-del-ink: var(--lm-bad);
+    --diff-hunk: var(--lm-brand-wash);
+  }
+}
+
+@theme inline {
+  --color-diff-add: var(--diff-add);
+  --color-diff-add-ink: var(--diff-add-ink);
+  --color-diff-del: var(--diff-del);
+  --color-diff-del-ink: var(--diff-del-ink);
+  --color-diff-hunk: var(--diff-hunk);
+}

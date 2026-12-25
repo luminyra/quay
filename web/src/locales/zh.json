@@ -13,7 +13,8 @@
   "kinds": {
     "route": "路由",
     "cluster": "集群",
-    "provider": "认证方式"
+    "provider": "认证方式",
+    "client_policy": "客户端策略"
   },
   "changes": {
     "added": "新增",
@@ -59,7 +60,7 @@
   },
   "login": {
     "title": "登录 quay",
-    "wardHint": "用 ward 账号登录。你在控制平面 ward 应用中的角色决定了你能做什么。",
+    "wardHint": "用 ward 账号登录。你能做什么取决于你在 ward 中的角色，也就是 quay 配置的角色，例如 quay.viewer。",
     "keyHint": "使用控制平面密钥登录。密钥的角色决定了你能做什么。",
     "withWard": "用 ward 登录",
     "or": "或",
@@ -79,8 +80,8 @@
     "VERSION_REQUIRED": "请求没有说明针对哪个版本。请刷新页面后重试。",
     "MESSAGE_REQUIRED": "请说明这个修订版本改了什么。",
     "UNAUTHENTICATED": "控制平面没有接受这个凭据，它可能有误或已过期。",
-    "NO_ROLE": "你的 ward 账号在控制平面应用中没有查看者、编辑者或发布者角色。",
-    "ROLE_REQUIRED": "这个操作需要{{required}}角色。",
+    "NO_ROLE": "你的 ward 账号没有 quay 配置的任何角色，例如 quay.viewer、quay.editor 或 quay.publisher。",
+    "ROLE_REQUIRED": "这个操作需要{{required}}角色，即 ward 中 quay 为此配置的角色，例如 {{example}}。",
     "ENDPOINT_NOT_FOUND": "控制平面不认识这个请求，它和控制台的版本可能不一致。",
     "UNKNOWN_KIND": "控制平面没有这种资源。",
     "RESOURCE_NOT_FOUND": "草稿中没有{{kind}} {{name}}。",
@@ -101,7 +102,7 @@
   },
   "noRole": {
     "title": "无权访问此控制平面",
-    "description": "你已登录 ward，但你的账号在控制平面的应用中没有 viewer、editor 或 publisher 中的任何角色。请管理员为你分配一个角色后重新登录。",
+    "description": "你已登录 ward，但你的账号没有 quay 配置的任何角色，例如 quay.viewer、quay.editor 或 quay.publisher。请管理员为你分配一个角色后重新登录。",
     "signOut": "退出 ward"
   },
   "problems": {
@@ -191,7 +192,7 @@
     "reload": "重新加载",
     "rejected": "控制平面拒绝了这个资源",
     "draftProblems": "草稿中阻止发布的问题",
-    "readOnly": "你可以查看配置；编辑需要 editor 角色。",
+    "readOnly": "你可以查看配置；编辑需要 quay 为此配置的角色，例如 quay.editor。",
     "form": "设置",
     "advanced": "高级（TOML）",
     "inDraft": "在草稿中查看",
@@ -481,6 +482,8 @@
     "actor": "操作者",
     "action": "操作",
     "target": "对象",
+    "kind": "类型",
+    "name": "名称",
     "detail": "详情",
     "empty": "还没有记录。",
     "actions": {

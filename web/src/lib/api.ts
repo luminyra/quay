@@ -1,8 +1,10 @@
+import type { Connection } from "@luminyra/console/embed";
 import { shareLook } from "@luminyra/console/lib/look";
 import { serverURL } from "@luminyra/console/lib/server";
-import i18next from "i18next";
+import { SessionOver } from "@luminyra/console/lib/ward";
 
 import { inWords, readAnswer, type Words } from "@/lib/errors";
+import { i18n } from "@/lib/text";
 
 // The console is deployed apart from the control plane. config.json,
 // beside index.html, names the control plane it talks to; without it, or
@@ -43,7 +45,7 @@ async function ask(url: URL, init: RequestInit): Promise<Response> {
 }
 
 function unreachable(cause: unknown): ApiError {
-  const e = new ApiError(0, i18next.t("errors.UNREACHABLE"), [], "UNREACHABLE");
+  const e = new ApiError(0, i18n.t("errors.UNREACHABLE"), [], "UNREACHABLE");
   e.cause = cause;
   return e;
 }
@@ -62,6 +64,16 @@ export function setBearer(get: () => Promise<string>, onRejected: () => void = (
   bearer = get;
   rejected = onRejected;
 }
+
+// connect takes the place of config.json and of signing in, with ward or with a
+// key, in a page that this console is embedded in.
+export function connect(to: Connection) {
+  root = new URL(to.server);
+  setBearer(to.bearer, to.expired);
+}
+
+// settled is the configuration in force.
+export const settled = (): ConsoleConfig => ({ server: root.href });
 
 // config reads config.json and points the API at its server.
 export async function config(): Promise<ConsoleConfig> {
@@ -105,12 +117,13 @@ export async function request<T>(method: string, path: string, opts: Options = {
   const token =
     opts.token ??
     (await bearer().catch((e: unknown) => {
-      rejected();
-      throw e;
+      const error = e instanceof SessionOver ? new ApiError(401, e.message) : e;
+      if (error instanceof ApiError && error.status === 401) rejected();
+      throw error;
     }));
   // The gateway in front, if there is one, answers in this language; the
   // control plane gives a reason, which the console puts into words.
-  const headers: Record<string, string> = { "Accept-Language": i18next.resolvedLanguage === "zh" ? "zh-CN" : "en" };
+  const headers: Record<string, string> = { "Accept-Language": i18n.resolvedLanguage === "zh" ? "zh-CN" : "en" };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (opts.body !== undefined) headers["Content-Type"] = opts.raw ?? "application/json";
   const res = await ask(url(path, opts.query), {
@@ -131,8 +144,8 @@ export async function request<T>(method: string, path: string, opts: Options = {
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
-const i18n = i18next as unknown as { exists: (key: string) => boolean; t: (key: string, values: Record<string, string>) => string };
-const words: Words = { has: (key) => i18n.exists(key), say: (key, values) => i18n.t(key, values) };
+const catalog = i18n as unknown as { exists: (key: string) => boolean; t: (key: string, values: Record<string, string>) => string };
+const words: Words = { has: (key) => catalog.exists(key), say: (key, values) => catalog.t(key, values) };
 
 function failure(status: number, text: string, fallback: string): ApiError {
   const answer = readAnswer(text);
@@ -161,6 +174,9 @@ export interface Me {
   role: Role;
   via: "ward" | "key";
 }
+
+// whoami is who signed in, and what they may do.
+export const whoami = () => api.get<Me>("/v1/me");
 
 export interface LoginInfo {
   ward: { issuer: string; client_id: string } | null;
@@ -245,7 +261,8 @@ export interface AuditEntry {
   at: string;
   actor: string;
   action: string;
-  kind?: Kind;
+  // kind may be one that this console has no pages for.
+  kind?: Kind | "client_policy";
   name?: string;
   revision?: number;
   detail?: Record<string, unknown>;

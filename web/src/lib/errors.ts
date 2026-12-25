@@ -61,6 +61,9 @@ export interface Words {
 export function inWords({ reason, about, detail }: Answer, fallback: string, { has, say }: Words): string {
   const key = `errors.${reason}`;
   if (!reason || !has(key)) return detail || fallback;
+  // A role's name in ward is as the control plane is configured; this is what
+  // it is by default.
+  const example = `quay.${about.required}`;
   const named = (group: string, value = "") => (has(`${group}.${value}`) ? say(`${group}.${value}`, {}) : value);
-  return say(key, { ...about, kind: named("kinds", about.kind), required: named("roles", about.required), role: named("roles", about.role) });
+  return say(key, { ...about, example, kind: named("kinds", about.kind), required: named("roles", about.required), role: named("roles", about.role) });
 }
