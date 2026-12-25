@@ -2,19 +2,19 @@ import { StateBar } from "@luminyra/console/charts/state-bar";
 import { ErrorAlert } from "@luminyra/console/error-alert";
 import { Facts } from "@luminyra/console/facts";
 import { useMediaQuery } from "@luminyra/console/lib/use-media-query";
-import { Count, Counts, moreLink, overviewColumns, Picture, Todo, Todos } from "@luminyra/console/overview";
+import { moreLink, overviewColumns, Picture, Todo, Todos } from "@luminyra/console/overview";
 import { PageHeader } from "@luminyra/console/page-header";
-import { List, ListItem, Section } from "@luminyra/console/section";
+import { Figure, Figures, List, ListItem, Section } from "@luminyra/console/section";
 import { Badge } from "@luminyra/console/ui/badge";
 import { Button } from "@luminyra/console/ui/button";
 import { When } from "@luminyra/console/when";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { FileDiff, Plus, Server, Unplug } from "lucide-react";
+import { FileDiff, History, Plus, Radio, Server, Unplug } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { useSession } from "@/context/session";
-import { type NodeState, nodeStates, type Overview as Figures } from "@/lib/api";
+import { type NodeState, nodeStates, type Overview as Stand } from "@/lib/api";
 import { newName } from "@/lib/kinds";
 import { nodesQuery, overviewQuery, recentRevisionsQuery } from "@/lib/queries";
 
@@ -25,7 +25,7 @@ const resources = ["routes", "clusters", "providers"] as const;
 const tones = { current: "ok", behind: "warn", failing: "bad", offline: "off" } as const;
 const late = ["failing", "behind", "offline"] as const satisfies NodeState[];
 
-// Overview is where the configuration stands: its figures in a line, how far it
+// Overview is where the configuration stands: its figures, how far it
 // got, which address goes where, the latest revisions, and beside them what
 // waits for somebody.
 // The control plane knows no traffic, and the page says where that is.
@@ -63,17 +63,6 @@ export function Overview() {
     <>
       <PageHeader
         title={t("nav.pages.overview")}
-        description={
-          <Counts>
-            {d && (
-              <>
-                <Count label={t("overview.active")} note={d.active && <When value={d.active.created_at} ago />}>{d.active ? `#${d.active.number}` : "—"}</Count>
-                <Count label={t("overview.unpublished")} tone={changes > 0 ? "warn" : undefined}>{changes}</Count>
-                <Count label={t("overview.onActive")} tone={!d.nodes.total ? undefined : states?.failing ? "bad" : waiting.length > 0 ? "warn" : undefined}>{d.nodes.total ? `${d.nodes.states.current}/${d.nodes.total}` : "—"}</Count>
-              </>
-            )}
-          </Counts>
-        }
         actions={
           changes > 0 ? (
             <Button nativeButton={false} render={<Link to="/draft" />}><FileDiff />{t("overview.review")}</Button>
@@ -82,6 +71,13 @@ export function Overview() {
           )
         }
       />
+      {!o.error && (
+        <Figures columns={3} className="mb-5">
+          <Figure icon={History} label={t("overview.active")} loading={o.isPending} value={d?.active ? `#${d.active.number}` : "—"} sub={d?.active && <When value={d.active.created_at} ago />} />
+          <Figure icon={FileDiff} label={t("overview.unpublished")} loading={o.isPending} value={changes} sub={t(changes > 0 ? "overview.draftWaiting" : "overview.draftClean")} />
+          <Figure icon={Radio} label={t("overview.onActive")} loading={o.isPending} value={d?.nodes.total ? `${d.nodes.states.current}/${d.nodes.total}` : "—"} tone={states?.failing ? "alert" : undefined} sub={waiting.length > 0 ? t(`overview.late.${waiting[0]}`, { count: states![waiting[0]] }) : undefined} />
+        </Figures>
+      )}
       <div className={overviewColumns}>
         <div>
           {!wide && todos}
@@ -131,7 +127,7 @@ export function Overview() {
 
 // Consul is how far the mirror got; what went wrong with it is among what
 // needs doing.
-function Consul({ consul: c }: { consul: NonNullable<Figures["consul"]> }) {
+function Consul({ consul: c }: { consul: NonNullable<Stand["consul"]> }) {
   const { t } = useTranslation();
   return (
     <Section title={t("overview.consul")} description={t("overview.consulNote")}>

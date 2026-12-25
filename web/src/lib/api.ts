@@ -1,4 +1,5 @@
 import { shareLook } from "@luminyra/console/lib/look";
+import { nameConsoles } from "@luminyra/console/lib/products";
 import { serverURL } from "@luminyra/console/lib/server";
 
 // The console is deployed apart from the control plane. config.json,
@@ -52,11 +53,13 @@ export async function config(): Promise<ConsoleConfig> {
   const json = res.headers.get("content-type")?.includes("json") ?? false;
   if (res.status === 404 || (res.ok && !json)) {
     shareLook();
+    nameConsoles();
     return { server: root.href };
   }
   if (!res.ok) throw new ApiError(res.status, res.statusText);
-  const cfg: Partial<ConsoleConfig & { look_domain: string }> = await res.json();
+  const cfg: Partial<ConsoleConfig & { look_domain: string; consoles: unknown }> = await res.json();
   shareLook(cfg.look_domain);
+  nameConsoles(cfg.consoles);
   if (cfg.server) root = serverURL(cfg.server, window.location.href);
   return { server: root.href };
 }
