@@ -21,6 +21,7 @@ import (
 	"github.com/luminyra/conf"
 	"github.com/luminyra/mint"
 	"github.com/luminyra/quay/internal/config"
+	"github.com/luminyra/quay/internal/problem"
 	"github.com/luminyra/resil"
 )
 
@@ -163,9 +164,11 @@ func (c *controlClient) fetch(ctx context.Context, have int64, wait time.Duratio
 		return 0, nil, err
 	case resp.StatusCode == http.StatusNotModified:
 		return 0, nil, nil
-	case resp.StatusCode == http.StatusNotFound:
-		return 0, nil, errNothingPublished
 	case resp.StatusCode != http.StatusOK:
+		// Any other 404 is not the control plane's API.
+		if p, _ := problem.Read(data); p.Reason() == problem.NothingPublished {
+			return 0, nil, errNothingPublished
+		}
 		return 0, nil, fmt.Errorf("the control plane answered %s: %s", resp.Status, message(data))
 	case len(data) > maxConfigBytes:
 		return 0, nil, errors.New("the control plane sent a document larger than 1 MiB")
@@ -178,11 +181,8 @@ func (c *controlClient) fetch(ctx context.Context, have int64, wait time.Duratio
 }
 
 func message(data []byte) string {
-	var e struct {
-		Error string `json:"error"`
-	}
-	if json.Unmarshal(data, &e) == nil && e.Error != "" {
-		return e.Error
+	if p, ok := problem.Read(data); ok {
+		return p.Detail
 	}
 	return strings.TrimSpace(string(data))
 }

@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/luminyra/writ"
@@ -31,7 +32,7 @@ func (h rollback) Handle(ctx context.Context, c Rollback) (Revision, error) {
 		return Revision{}, err
 	}
 	if active == c.Number {
-		return Revision{}, fmt.Errorf("revision %d: %w", c.Number, ErrNoChanges)
+		return Revision{}, ErrNoChanges.with(fmt.Sprintf("revision %d is the active one", c.Number), "revision", strconv.FormatInt(c.Number, 10))
 	}
 	if !c.Force {
 		items, err := h.store.Draft(ctx)

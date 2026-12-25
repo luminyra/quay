@@ -11,8 +11,8 @@ import (
 const masked = "***"
 
 // Redacted returns c as TOML with its secrets masked: the identity secret,
-// HMAC secrets, API key hashes, discovery tokens and header rules that look
-// like credentials.
+// HMAC secrets, API key hashes, the Consul tokens of discovery and
+// registration, and header rules that look like credentials.
 func (c *Config) Redacted() ([]byte, error) {
 	d := c.clone()
 	if d.Admin.WriteToken != "" {
@@ -20,6 +20,9 @@ func (c *Config) Redacted() ([]byte, error) {
 	}
 	if d.Auth.Identity.Secret != "" {
 		d.Auth.Identity.Secret = masked
+	}
+	if d.Registration.Consul.Token != "" {
+		d.Registration.Consul.Token = masked
 	}
 	for i, p := range d.Auth.Providers {
 		if p.HMAC != nil {

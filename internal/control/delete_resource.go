@@ -14,7 +14,7 @@ type DeleteResource struct {
 // Validate requires the version.
 func (c DeleteResource) Validate() error {
 	if c.Version <= 0 {
-		return badRequest("version is required: the version of the resource you read")
+		return ErrVersionRequired
 	}
 	return nil
 }

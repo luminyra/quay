@@ -100,6 +100,9 @@ func (c *Config) validateServer(p *veto.Collector) {
 			p.Addf("admin.address", "must be host:port")
 		}
 	}
+	if c.Registration.Enabled {
+		c.validateRegistration(p)
+	}
 	if t := c.Admin.WriteToken; t != "" && len(t) < 16 {
 		p.Addf("admin.write_token", "must be at least 16 characters")
 	}

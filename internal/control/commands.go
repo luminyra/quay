@@ -3,7 +3,6 @@ package control
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 
 	"github.com/luminyra/obs/telemetry"
@@ -76,27 +75,22 @@ func (a Acting) acting() Caller { return a.By }
 func requires(need Role) writ.Middleware {
 	return func(ctx context.Context, call writ.Call, next func(context.Context) error) error {
 		in, ok := call.Input.(interface{ acting() Caller })
-		if !ok || !in.acting().Role.Allows(need) {
-			return fmt.Errorf("this needs the %s role: %w", need, writ.ErrForbidden)
+		if !ok {
+			return refusedAs{roleRequired(need, ""), writ.ErrForbidden}
+		}
+		if have := in.acting().Role; !have.Allows(need) {
+			return refusedAs{roleRequired(need, have), writ.ErrForbidden}
 		}
 		return next(ctx)
 	}
 }
 
-// refused reports whether err is the caller's doing rather than a failure,
-// for writ.Log: a rejected configuration or one of the store's conflicts.
-// Errors with an HTTPStatus method, such as apiError, writ recognizes
-// itself.
+// refused reports whether err is a rejected configuration, which for writ.Log
+// is the caller's doing rather than a failure. writ recognizes an Error by its
+// HTTPStatus method.
 func refused(err error) bool {
-	if _, ok := errors.AsType[Problems](err); ok {
-		return true
-	}
-	for _, known := range []error{ErrNotFound, ErrExists, ErrStale, ErrNoChanges, ErrDraftChanged, ErrDirty} {
-		if errors.Is(err, known) {
-			return true
-		}
-	}
-	return false
+	_, ok := errors.AsType[Problems](err)
+	return ok
 }
 
 // audited is a change that a command made, as writ's event: the commit

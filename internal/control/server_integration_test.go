@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -24,6 +23,7 @@ import (
 
 	"github.com/luminyra/cask"
 	"github.com/luminyra/cask/casktest"
+	"github.com/luminyra/quay/internal/problem"
 	"github.com/luminyra/seal"
 )
 
@@ -50,16 +50,6 @@ func newStore(t testing.TB) *Store {
 		t.Fatal(err)
 	}
 	return s
-}
-
-// key makes a control plane key of role.
-func key(t testing.TB, name string, role Role) (string, Key) {
-	t.Helper()
-	secret, record, err := seal.GenerateAPIKey(KeyPrefix)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return secret, Key{ID: record.ID, SHA256: hex.EncodeToString(record.Hash[:]), Name: name, Role: role}
 }
 
 type harness struct {
@@ -260,12 +250,10 @@ func TestAPI(t *testing.T) {
 	if len(draft.Problems) == 0 || draft.Problems[0].Name != "orphan" || len(draft.Changes) != 2 {
 		t.Fatalf("draft = %+v", draft)
 	}
-	var problems struct {
-		Problems Problems `json:"problems"`
-	}
-	h.want(h.call(RolePublisher, http.MethodPost, "/v1/revisions", map[string]string{"message": "broken"}), http.StatusUnprocessableEntity).json(t, &problems)
-	if len(problems.Problems) == 0 {
-		t.Error("no problems")
+	rejected, _ := problem.Read(h.want(h.call(RolePublisher, http.MethodPost, "/v1/revisions", map[string]string{"message": "broken"}), http.StatusUnprocessableEntity).body)
+	var problems problemsDetail
+	if !rejected.Decode(problemsType, &problems) || len(problems.Problems) == 0 || problems.Problems[0].Name != "orphan" {
+		t.Errorf("rejected = %+v", rejected)
 	}
 	var orphan Item
 	h.want(h.call(RoleViewer, http.MethodGet, "/v1/resources/route/orphan", nil), http.StatusOK).json(t, &orphan)
@@ -368,7 +356,7 @@ func TestAPI(t *testing.T) {
 
 	// Roll back, which a dirty draft blocks unless forced.
 	h.want(h.call(RoleEditor, http.MethodPut, "/v1/resources/cluster/extra", map[string]any{"spec": map[string]any{"name": "extra"}}), http.StatusCreated)
-	if r := h.want(h.call(RolePublisher, http.MethodPost, "/v1/revisions/1/rollback", map[string]any{}), http.StatusConflict); !strings.Contains(string(r.body), `"code":"dirty"`) {
+	if r := h.want(h.call(RolePublisher, http.MethodPost, "/v1/revisions/1/rollback", map[string]any{}), http.StatusConflict); !strings.Contains(string(r.body), `"reason":"UNPUBLISHED_CHANGES"`) {
 		t.Errorf("dirty rollback = %s", r.body)
 	}
 	h.want(h.call(RolePublisher, http.MethodPost, "/v1/revisions/2/rollback", map[string]any{"force": true}), http.StatusConflict)
@@ -863,4 +851,74 @@ func TestRunErrors(t *testing.T) {
 			t.Errorf("Run(%q) = %v, want %q", c.content, err, c.want)
 		}
 	}
+}
+
+// Every error of the API is a problem with a reason, whichever endpoint it
+// comes from.
+func TestReasons(t *testing.T) {
+	h := newHarness(t, nil)
+	reason := func(r result, status int, want string) {
+		t.Helper()
+		p, ok := problem.Read(r.body)
+		if !ok || r.status != status || p.Reason() != want || r.header.Get("Content-Type") != "application/problem+json" || r.header.Get("Cache-Control") != "no-store" {
+			t.Errorf("%d %v %s, want %d %s", r.status, r.header, r.body, status, want)
+		}
+	}
+	get := func(role Role, path string) result { return h.call(role, http.MethodGet, path, nil) }
+
+	reason(get("", "/v1/me"), 401, "UNAUTHENTICATED")
+	reason(get(RoleNode, "/v1/me"), 403, "ROLE_REQUIRED")
+	reason(get(RolePublisher, "/v1/node/config?node=gw"), 403, "ROLE_REQUIRED")
+	reason(get(RoleNode, "/v1/node/config?node=gw&wait=0s"), 404, "NOTHING_PUBLISHED")
+	reason(get(RoleNode, "/v1/node/config?node=-"), 400, "INVALID_PARAMETER")
+	reason(get(RoleNode, "/v1/node/config?node=gw&wait=soon"), 400, "INVALID_PARAMETER")
+	reason(h.call(RoleNode, http.MethodPost, "/v1/node/report", map[string]any{"node": "-"}), 400, "INVALID_PARAMETER")
+	reason(h.call(RoleNode, http.MethodPost, "/v1/node/report", map[string]any{"nodes": "gw"}), 400, "INVALID_BODY")
+
+	for _, path := range []string{"/v1/resources?kind=x", "/v1/export?revision=x", "/v1/revisions?before=x", "/v1/revisions?limit=0", "/v1/audit?limit=201"} {
+		reason(get(RoleViewer, path), 400, "INVALID_PARAMETER")
+	}
+	reason(get(RoleViewer, "/v1/resources/x/a"), 404, "UNKNOWN_KIND")
+	reason(get(RoleViewer, "/v1/resources/route/a"), 404, "RESOURCE_NOT_FOUND")
+	for _, path := range []string{"/v1/revisions/9", "/v1/revisions/x", "/v1/revisions/9/diff", "/v1/export?revision=9"} {
+		reason(get(RoleViewer, path), 404, "REVISION_NOT_FOUND")
+	}
+	reason(h.call(RolePublisher, http.MethodDelete, "/v1/nodes/gone", nil), 404, "GATEWAY_NOT_FOUND")
+
+	cluster := func(version int, spec any) result {
+		return h.call(RoleEditor, http.MethodPut, "/v1/resources/cluster/echo", map[string]any{"version": version, "spec": spec})
+	}
+	spec := map[string]any{"name": "echo", "endpoints": []any{map[string]any{"address": "127.0.0.1:1"}}}
+	reason(h.call(RoleViewer, http.MethodPut, "/v1/resources/cluster/echo", map[string]any{}), 403, "ROLE_REQUIRED")
+	reason(cluster(0, nil), 400, "SPEC_REQUIRED")
+	reason(cluster(0, map[string]any{"name": "echo", "nope": 1}), 422, "CONFIGURATION_REJECTED")
+	reason(cluster(3, spec), 404, "RESOURCE_NOT_FOUND")
+	h.want(cluster(0, spec), http.StatusCreated)
+	reason(cluster(0, spec), 409, "RESOURCE_EXISTS")
+	reason(cluster(3, spec), 409, "RESOURCE_STALE")
+	reason(h.call(RoleEditor, http.MethodDelete, "/v1/resources/cluster/echo", nil), 400, "VERSION_REQUIRED")
+	reason(h.call(RoleEditor, http.MethodDelete, "/v1/resources/cluster/echo?version=9", nil), 409, "RESOURCE_STALE")
+
+	reason(h.call(RoleEditor, http.MethodPost, "/v1/draft/import", "routes = [1]"), 422, "CONFIGURATION_REJECTED")
+	reason(h.call(RoleEditor, http.MethodPost, "/v1/draft/import", strings.Repeat("#", maxBody+1)), 413, "BODY_TOO_LARGE")
+	h.want(h.call(RoleEditor, http.MethodPost, "/v1/draft/import", imported), http.StatusOK)
+
+	publish := func(in map[string]any) result { return h.call(RolePublisher, http.MethodPost, "/v1/revisions", in) }
+	reason(h.call(RoleEditor, http.MethodPost, "/v1/revisions", map[string]any{"message": "m"}), 403, "ROLE_REQUIRED")
+	reason(publish(map[string]any{}), 400, "MESSAGE_REQUIRED")
+	reason(publish(map[string]any{"message": "m", "draft_sha256": "old"}), 409, "DRAFT_CHANGED")
+	h.want(publish(map[string]any{"message": "m"}), http.StatusCreated)
+	reason(publish(map[string]any{"message": "m"}), 409, "NO_CHANGES")
+
+	rollback := func(n int) result {
+		return h.call(RolePublisher, http.MethodPost, fmt.Sprintf("/v1/revisions/%d/rollback", n), map[string]any{})
+	}
+	reason(get(RoleViewer, "/v1/revisions/1/diff?against=x"), 400, "INVALID_PARAMETER")
+	reason(rollback(1), 409, "NO_CHANGES")
+	reason(rollback(9), 404, "REVISION_NOT_FOUND")
+	h.want(h.call(RoleEditor, http.MethodPut, "/v1/resources/cluster/spare", map[string]any{"version": 0,
+		"spec": map[string]any{"name": "spare", "endpoints": []any{map[string]any{"address": "127.0.0.1:1"}}}}), http.StatusCreated)
+	h.want(publish(map[string]any{"message": "m"}), http.StatusCreated)
+	h.want(h.call(RoleEditor, http.MethodDelete, "/v1/resources/cluster/spare?version=1", nil), http.StatusNoContent)
+	reason(rollback(1), 409, "UNPUBLISHED_CHANGES")
 }

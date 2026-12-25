@@ -155,7 +155,10 @@ const audit = (): AuditEntry[] => [
 ];
 
 const text = (status: number, body: string) => ({ status, text: body });
-const fail = (status: number, error: string, more: object = {}) => ({ status, json: { error, ...more } });
+const fail = (status: number, reason: string, detail: string, metadata: Record<string, string> = {}, more: object[] = []) => ({
+  status,
+  json: { title: String(status), status, detail, details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason, domain: "quay.luminyra.dev", metadata }, ...more] },
+});
 
 function answer(method: string, url: URL, body: string, state: string): { status?: number; json?: unknown; text?: string } | undefined {
   const p = decodeURIComponent(url.pathname);
@@ -188,14 +191,14 @@ function answer(method: string, url: URL, body: string, state: string): { status
     const at = draft.get(key);
     if (method === "PUT") {
       const { spec, version } = JSON.parse(body) as { spec: Spec; version: number };
-      if (version !== (at?.version ?? 0)) return fail(409, at ? `${kind} ${name} already exists` : `${kind} ${name} is gone`);
+      if (version !== (at?.version ?? 0)) return at ? fail(409, version ? "RESOURCE_STALE" : "RESOURCE_EXISTS", `${kind} ${name}: in the way`, { kind, name: name! }) : fail(404, "RESOURCE_NOT_FOUND", `${kind} ${name}: not found`, { kind, name: name! });
       const next: Item = { kind: kind as Kind, name, spec, version: ++edits, updated_by: "lin.xia", updated_at: ago(0) };
       const wrong = problems([...now.filter((r) => id(r) !== key), next]).filter((x) => x.name === name);
-      if (wrong.length) return fail(422, "the resource is not valid", { problems: wrong });
+      if (wrong.length) return fail(422, "CONFIGURATION_REJECTED", "the configuration is rejected", {}, [{ "@type": "quay.luminyra.dev/ConfigurationProblems", problems: wrong }]);
       draft.set(key, next);
       return { json: next };
     }
-    if (!at) return fail(404, `no ${kind} named ${name}`);
+    if (!at) return fail(404, "RESOURCE_NOT_FOUND", `${kind} ${name}: not found`, { kind, name: name! });
     if (method === "DELETE") return draft.delete(key), { status: 204, text: "" };
     return { json: at };
   }
@@ -219,7 +222,7 @@ function answer(method: string, url: URL, body: string, state: string): { status
   }
   if (rest === "rollback") {
     const { message, force } = JSON.parse(body) as { message: string; force: boolean };
-    if (!force && changes(active().resources, now).length) return fail(409, "the draft has unpublished changes", { code: "dirty" });
+    if (!force && changes(active().resources, now).length) return fail(409, "UNPUBLISHED_CHANGES", "the draft has unpublished changes");
     revisions.push(revision(active().number + 1, message || `Roll back to revision ${rev.number}`, "lin.xia", rev.resources, ago(0), rev.number));
     draft = toDraft(rev.resources, "lin.xia", 0);
     return { json: plain(active()) };
@@ -245,12 +248,12 @@ export function mock(): Plugin {
     url.pathname = path;
     const known = path === "/v1/login" || path === "/v1/me";
     if (state === "slow" && !known) return;
-    if (state === "error" && !known) return json({ error: "the database did not answer" }, 500);
+    if (state === "error" && !known) return json({ title: "Internal Server Error", status: 500, detail: "Internal Server Error", code: "INTERNAL" }, 500);
     let body = "";
     req.on("data", (c: Buffer) => (body += c.toString()));
     req.on("end", () => {
       const a = answer(req.method ?? "GET", url, body, state);
-      if (!a) return json({ error: "not found" }, 404);
+      if (!a) return json(fail(404, "ENDPOINT_NOT_FOUND", "the API has no such endpoint").json, 404);
       if (a.text !== undefined) send(a.status ?? 200, "text/plain", a.text);
       else json(a.json, a.status);
     });

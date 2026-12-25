@@ -55,7 +55,7 @@ registered() { [ "$(passing "$1")" -ge 1 ]; }
 withdrawn() { [ "$(passing "$1")" -eq 0 ]; }
 
 echo "1. Consul"
-for s in ward ward-http bell lark pier weir till mast coffer atoll; do
+for s in quay ward ward-http bell lark pier weir till mast coffer atoll; do
     eventually registered "$s" || fail "$s is not registered in Consul"
     echo "   $s: $(passing "$s") instance(s) passing"
 done
