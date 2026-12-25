@@ -2,16 +2,18 @@
 node_id = 1
 operators = { ops = "@MAST_OPERATOR@" }
 
-[[apps]]
-id = "@APP_ID@"
-# The key of the app's backend: it syncs flags and reports events, and
-# publishes nothing.
-read_keys = { prod = ["@MAST_KEY@"] }
+# The Demo app and its key are in mast's database, where up.sh sets them up.
+[secrets]
+key = "@MAST_SEAL@"
 
 [auth]
 issuer = "http://auth.localhost:8080"
 jwks_url = "https://ward:8080/.well-known/jwks.json"
 gateway_secrets = ["@IDENTITY@"]
+
+# mast asks ward itself, over mutual TLS, whether it has an app.
+[ward]
+origin = "https://ward:8080"
 
 [http]
 # quay, whose X-Forwarded-For mast believes: without it all visitors have

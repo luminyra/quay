@@ -132,6 +132,7 @@ func (p *platform) makeSecrets() error {
 		"IDENTITY":       b64(48),
 		"BELL_SECRETS":   b64(32),
 		"WEIR_KEY":       b64(32),
+		"MAST_SEAL":      b64(32),
 		"TILL_KEY":       "till_sk_" + hex.EncodeToString(random(24)),
 		"TILL_HOOK":      "whsec_" + b64(32),
 		"TILL_SEAL":      b64(32),

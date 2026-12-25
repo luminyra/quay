@@ -27,6 +27,7 @@ func (s *suite) setup() {
 		{"start the other services", s.setupServices},
 		{"weir: providers, routes, prices, application", s.setupWeir},
 		{"bell: the app, its key, channels and templates", s.setupBell},
+		{"mast: the app and its keys", s.setupMast},
 		{"start the example app", s.setupApp},
 	}
 	for _, st := range steps {
@@ -43,13 +44,11 @@ func (s *suite) build1() (string, error) {
 	if err := s.build(); err != nil {
 		return "", err
 	}
-	for name, args := range map[string][]string{"MAST_OPERATOR": {"key", "-operator"}, "MAST_KEY": {"key"}, "MAST_READ_KEY": {"key", "-read-only"}} {
-		out, err := exec.Command(s.path("bin", "mast"), args...).Output()
-		if err != nil {
-			return "", fmt.Errorf("mast %s: %w", strings.Join(args, " "), err)
-		}
-		s.secrets[name] = strings.TrimSpace(string(out))
+	out, err := exec.Command(s.path("bin", "mast"), "key", "-operator").Output()
+	if err != nil {
+		return "", fmt.Errorf("mast key -operator: %w", err)
 	}
+	s.secrets["MAST_OPERATOR"] = strings.TrimSpace(string(out))
 	return "13 programs", nil
 }
 

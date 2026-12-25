@@ -26,6 +26,7 @@ set -a
 . ./local/secrets.env
 . ./local/app.env
 . ./local/bell.env
+. ./local/mast.env
 . ./local/stripe.env
 set +a
 

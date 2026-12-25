@@ -65,11 +65,11 @@ if ! grep -q '^COFFER_SERVICE_SECRET=' local/secrets.env; then
         echo "COFFER_DIGEST_KEY=$(openssl rand -base64 32)"
     } >> local/secrets.env
 fi
-if ! grep -q '^MAST_KEY=' local/secrets.env; then
-    {
-        echo "MAST_OPERATOR=mo_$(openssl rand -hex 24)"
-        echo "MAST_KEY=mr_$(openssl rand -hex 24)"
-    } >> local/secrets.env
+if ! grep -q '^MAST_OPERATOR=' local/secrets.env; then
+    echo "MAST_OPERATOR=mo_$(openssl rand -hex 24)" >> local/secrets.env
+fi
+if ! grep -q '^MAST_SEAL=' local/secrets.env; then
+    echo "MAST_SEAL=$(openssl rand -base64 32)" >> local/secrets.env
 fi
 if ! grep -q '^CRATE_KEY=' local/secrets.env; then
     {
@@ -83,6 +83,8 @@ set -a
 [ -e local/app.env ] && . ./local/app.env
 unset BELL_KEY # bell makes it now, and local/bell.env has it.
 [ -e local/bell.env ] && . ./local/bell.env
+unset MAST_KEY # and mast makes this one, in local/mast.env.
+[ -e local/mast.env ] && . ./local/mast.env
 set +a
 SIGNING_KEY=$(cat local/signing-key.pem)
 export SIGNING_KEY
@@ -303,6 +305,26 @@ if [ -z "${BELL_KEY:-}" ]; then
     [ -n "$BELL_KEY" ] || { echo "could not set the Demo app up at bell" >&2; exit 1; }
     printf 'BELL_KEY=%s\n' "$BELL_KEY" >> local/bell.env
     echo "set the Demo app up at bell"
+fi
+
+# The Demo app at mast, with an operator's key: the read-only key of its
+# backend, which syncs flags and reports events, and publishes nothing.
+if [ -z "${MAST_KEY:-}" ]; then
+    mast_admin() {
+        mtls -sf -X "$1" -H "Authorization: Bearer $MAST_OPERATOR" -H 'Content-Type: application/json' -d "$3" "https://127.0.0.1:18084/v1/admin/apps$2"
+    }
+    i=0
+    until mtls -sf -o /dev/null -H "Authorization: Bearer $MAST_OPERATOR" https://127.0.0.1:18084/v1/admin/apps; do
+        i=$((i + 1))
+        [ "$i" -le 60 ] || { echo "mast does not take its operator" >&2; exit 1; }
+        sleep 1
+    done
+    # It is there already when a run before this one stopped here.
+    mast_admin POST "" '{"appId":"'"$APP_ID"'"}' > /dev/null || mast_admin GET "/$APP_ID" '{}' > /dev/null
+    MAST_KEY=$(mast_admin POST "/$APP_ID/keys" '{"name":"check.sh","kind":"APP_KEY_KIND_READ","env":"prod"}' | field secret)
+    [ -n "$MAST_KEY" ] || { echo "could not set the Demo app up at mast" >&2; exit 1; }
+    printf 'MAST_KEY=%s\n' "$MAST_KEY" > local/mast.env
+    echo "set the Demo app up at mast"
 fi
 
 cat <<EOF

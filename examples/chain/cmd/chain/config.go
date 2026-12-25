@@ -271,10 +271,11 @@ database = { url = "postgres://luminyra@127.0.0.1:27032/mast?sslmode=disable", p
 nats = { url = "nats://127.0.0.1:27042" }
 rollup = { every = "2s" }
 
-[[apps]]
-id = "@APP_ID@"
-keys = ["@MAST_KEY@"]                 # may publish: no service has it
-read_keys = { prod = ["@MAST_READ_KEY@"] } # the example app's
+[secrets]
+key = "@MAST_SEAL@"
+
+[ward]
+origin = "http://127.0.0.1:27101"
 
 [auth]
 issuer = "@ISSUER@"
