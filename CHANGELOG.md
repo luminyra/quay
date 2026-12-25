@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `ward.viewer_roles`, `ward.editor_roles` and `ward.publisher_roles` of the control plane name the roles in the ward app of `ward.app` that make somebody a viewer, an editor or a publisher. The defaults take `quay.viewer`, `quay.editor` and `quay.publisher` besides `viewer`, `editor` and `publisher`, so nothing changes until you set them. In an app that several services share, give people only the new names, and [stop taking the plain ones](README.md#running-the-control-plane): a `publisher` there could publish in every service. An older control plane refuses the three settings: take them out before going back.
+
 ## [0.19.0] - 2026-12-26
 
 Released as `v0.19.0`.

@@ -808,7 +808,7 @@ Secrets are not stored in the control plane. HMAC key secrets and `api_key.store
 ```toml
 [http]
 address = ":9902"
-cors_origins = ["https://quay-console.example.com"]   # the web console's origin
+cors_origins = ["https://quay-console.example.com"]   # every origin that a console is served from
 # tls = {cert_file, key_file, client_ca_file}         # HTTPS, and certificates from the gateways
 
 [database]
@@ -817,7 +817,7 @@ password = "${QUAY_CONTROL_DATABASE_PASSWORD}"
 
 [ward]
 issuer = "https://auth.example.com"
-app = "01J9ZQ4M3V6B7N8P9R0S1T2U3W"   # the console's ward app
+app = "0193a4c2-7d1e-7c3a-9b1f-2a3b4c5d6e7f"   # the console's ward app, in lower case as ward writes it
 
 [[keys]]                              # quay apikey -role node -name gateways
 id = "eEyiAtar2DBW"
@@ -834,10 +834,11 @@ shared_store = true      # the gateways have a shared_store
 | --- | --- | --- |
 | `http.address` | `:9902` | serves the API, `/livez`, `/readyz` and `/metrics` |
 | `http.tls` | none | like a [listener's](#listeners) `tls`: HTTPS, and with `client_ca_file` the gateways' certificates |
-| `http.cors_origins` | none | origins of the web console |
+| `http.cors_origins` | none | origins of the web console, and of any other console that calls this API |
 | `http.long_poll` | `30s` | how long a gateway's request for a new revision is held |
 | `database` | required | PostgreSQL, as [cask](https://github.com/luminyra/cask)'s `PoolConfig`: `url`, `password`, pool sizes. The schema is created at start |
 | `ward` | none | `{issuer, app, jwks_url, jwks}`: sign people in at [ward](https://github.com/luminyra/ward) |
+| `ward.viewer_roles`, `ward.editor_roles`, `ward.publisher_roles` | `["quay.viewer", "viewer"]`, `["quay.editor", "editor"]`, `["quay.publisher", "publisher"]` | the roles in `ward.app` that make somebody a viewer, an editor or a publisher; an empty list gives nobody the role |
 | `keys` | | `[{id, sha256, name, role, expires_at}]`: keys for the command line, automation and the gateways. Without `ward`, at least one |
 | `validation` | | `{discovery, shared_store, shared_max_window}`: what the gateways' files provide, which a revision may use |
 | `consul` | none | `{addr, key, token, interval}`: also write the active revision to a Consul KV entry |
@@ -846,7 +847,18 @@ shared_store = true      # the gateways have a shared_store
 
 `QUAY_CONTROL_` variables override the file, such as `QUAY_CONTROL_DATABASE_URL`. Several control planes can share one database; each learns of the others' publications within two seconds.
 
-**Roles.** A caller is a **viewer**, who reads everything; an **editor**, who also changes the draft; or a **publisher**, who also publishes, rolls back and removes gateways from the list. A key carries its role. People sign in at ward's login page from the console, and their roles in the console's ward app say which they are; someone with none of the three is refused. A **node** key lets a gateway fetch revisions and report, and nothing else. The audit log names each change's author: a key as `key:` and its subject, a person by the `preferred_username`, `email` or `name` claim of their token, whichever comes first and does not start with `key:`, else by their subject.
+**Roles.** A caller is a **viewer**, who reads everything; an **editor**, who also changes the draft; or a **publisher**, who also publishes, rolls back and removes gateways from the list. A key carries its role. People sign in at ward's login page from the console, and their roles in the console's ward app say which they are: `quay.viewer`, `quay.editor` or `quay.publisher`, or the plain `viewer`, `editor` or `publisher`. The strongest counts, and someone with none of them is refused. A **node** key lets a gateway fetch revisions and report, and nothing else. The audit log names each change's author: a key as `key:` and its subject, a person by the `preferred_username`, `email` or `name` claim of their token, whichever comes first and does not start with `key:`, else by their subject.
+
+**An app shared by several services.** `ward.app` may be an app for quay alone, or one that the consoles of several services share, so that operators sign in once. In a shared app, give people only the names that start with `quay.`, never `publisher`: every service that takes the plain name would let them publish there too. Once nobody needs the plain names, have the control plane stop taking them:
+
+```toml
+[ward]
+issuer = "https://auth.example.com"
+app = "0193a4c2-7d1e-7c3a-9b1f-2a3b4c5d6e7f"
+viewer_roles = ["quay.viewer"]
+editor_roles = ["quay.editor"]
+publisher_roles = ["quay.publisher"]
+```
 
 **Validation.** The control plane checks every revision as a gateway checks its file, with the discovery entries and shared store that `validation` declares. It cannot read the files that a revision names, such as certificates and descriptor sets; a gateway that lacks one rejects the revision and reports it.
 
@@ -932,7 +944,7 @@ Act on the `reason`, which does not change; `detail` is for people, in English, 
 | `VERSION_REQUIRED` | 400 | `INVALID_ARGUMENT` | a removal without the version that was read | |
 | `MESSAGE_REQUIRED` | 400 | `INVALID_ARGUMENT` | a publication without a message | |
 | `UNAUTHENTICATED` | 401 | `UNAUTHENTICATED` | no token or key, or one that is wrong or has expired | |
-| `NO_ROLE` | 403 | `PERMISSION_DENIED` | a person with none of the three roles | |
+| `NO_ROLE` | 403 | `PERMISSION_DENIED` | a person with none of the roles that `ward` lists | |
 | `ROLE_REQUIRED` | 403 | `PERMISSION_DENIED` | the caller's role does not allow this | `required`, `role` |
 | `ENDPOINT_NOT_FOUND` | 404 | `NOT_FOUND` | no such path under `/v1/` | |
 | `UNKNOWN_KIND` | 404 | `NOT_FOUND` | a resource path with another kind | |

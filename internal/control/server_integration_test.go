@@ -668,6 +668,10 @@ func TestWardSignIn(t *testing.T) {
 	if me.Role != RoleEditor || me.Name != "ada@example.com" {
 		t.Errorf("me = %+v", me)
 	}
+	h.want(call(w.token(t, "console", map[string]any{"roles": []string{"mast.viewer", "quay.publisher"}})), http.StatusOK).json(t, &me)
+	if me.Role != RolePublisher {
+		t.Errorf("me = %+v, want the role by its plain name", me)
+	}
 	h.want(call(w.token(t, "console", map[string]any{"roles": []string{"admin"}})), http.StatusForbidden)
 	h.want(call(w.token(t, "other-app", map[string]any{"roles": []string{"viewer"}})), http.StatusUnauthorized)
 	h.want(call("qcp_not_a_key"), http.StatusUnauthorized)

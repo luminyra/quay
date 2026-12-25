@@ -33,7 +33,7 @@ var (
 	ErrMessageRequired  = refusal(http.StatusBadRequest, trans.InvalidArgument, "MESSAGE_REQUIRED", "message is required: say what the revision changes")
 
 	ErrUnauthenticated = refusal(http.StatusUnauthorized, trans.Unauthenticated, "UNAUTHENTICATED", "sign in: send a ward access token or a control plane key as a bearer token")
-	ErrNoRole          = refusal(http.StatusForbidden, trans.PermissionDenied, "NO_ROLE", "your ward account has none of the roles viewer, editor and publisher in this app")
+	ErrNoRole          = refusal(http.StatusForbidden, trans.PermissionDenied, "NO_ROLE", "your ward account has none of the roles that quay takes in the console's app")
 	ErrRoleRequired    = refusal(http.StatusForbidden, trans.PermissionDenied, "ROLE_REQUIRED", "this needs another role")
 
 	ErrEndpointNotFound = refusal(http.StatusNotFound, trans.NotFound, "ENDPOINT_NOT_FOUND", "the API has no such endpoint")

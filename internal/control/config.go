@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/luminyra/cask"
@@ -47,16 +48,48 @@ type HTTP struct {
 }
 
 // Ward signs people in to the console: they sign in at ward's login page as
-// users of App, whose roles viewer, editor and publisher grant access.
+// users of App, whose roles there grant access.
 type Ward struct {
 	Issuer string `toml:"issuer"`
 	// App is the console's ward app: its client_id, and the audience of the
 	// access tokens it gets.
 	App string `toml:"app"`
+	// ViewerRoles, EditorRoles and PublisherRoles are the roles in App that
+	// make somebody a viewer, an editor or a publisher here; the strongest
+	// counts. The default is quay.viewer and viewer, and so on; an empty list
+	// gives nobody the role. Where other services share App, list only names
+	// that are quay's own: their publishers would be quay's too.
+	ViewerRoles    []string `toml:"viewer_roles"`
+	EditorRoles    []string `toml:"editor_roles"`
+	PublisherRoles []string `toml:"publisher_roles"`
 	// JWKSURL fetches the keys elsewhere, such as at ward's address inside
 	// the network; the default is <issuer>/.well-known/jwks.json.
 	JWKSURL string          `toml:"jwks_url"`
 	JWKS    seal.JWKSConfig `toml:"jwks"`
+}
+
+// roleList is the names in ward's app of a role here, and their setting.
+type roleList struct {
+	role  Role
+	field string
+	names []string
+}
+
+// roleLists are the names of each role that people have, the strongest first.
+// The defaults are here since conf leaves the default tags of an optional
+// section alone.
+func (w Ward) roleLists() []roleList {
+	lists := []roleList{
+		{RolePublisher, "ward.publisher_roles", w.PublisherRoles},
+		{RoleEditor, "ward.editor_roles", w.EditorRoles},
+		{RoleViewer, "ward.viewer_roles", w.ViewerRoles},
+	}
+	for i, l := range lists {
+		if l.names == nil {
+			lists[i].names = []string{"quay." + string(l.role), string(l.role)}
+		}
+	}
+	return lists
 }
 
 // Role is what a caller may do. Each role may do what the ones before it
@@ -127,6 +160,18 @@ func (c Config) Validate() error {
 		}
 		if w.App == "" {
 			add("ward.app", "is required")
+		}
+		some := false
+		for _, l := range w.roleLists() {
+			some = some || len(l.names) > 0
+			for i, name := range l.names {
+				if name == "" || strings.TrimSpace(name) != name {
+					add(fmt.Sprintf("%s[%d]", l.field, i), "must name a role, without space around it")
+				}
+			}
+		}
+		if !some {
+			add("ward.publisher_roles", "must name a role, or ward.viewer_roles or ward.editor_roles must, or nobody could sign in")
 		}
 	}
 	ids := map[string]bool{}

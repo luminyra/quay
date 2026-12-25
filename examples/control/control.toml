@@ -9,11 +9,15 @@ cors_origins = ["http://localhost:5173"]
 [database]
 url = "postgres://postgres:quay@127.0.0.1:5432/quay?sslmode=disable"
 
-# People sign in to the console at ward; their roles in this ward app,
-# viewer, editor or publisher, say what they may do.
+# People sign in to the console at ward; their roles in this ward app say what
+# they may do. The defaults also take viewer, editor and publisher. Where other
+# services share the app, take only quay's own names, as here.
 # [ward]
 # issuer = "https://auth.example.com"
-# app = "01J9ZQ4M3V6B7N8P9R0S1T2U3W"
+# app = "0193a4c2-7d1e-7c3a-9b1f-2a3b4c5d6e7f"
+# viewer_roles = ["quay.viewer"]
+# editor_roles = ["quay.editor"]
+# publisher_roles = ["quay.publisher"]
 
 # Keys for the command line, automation and the gateways, made with
 # quay apikey -role ROLE -name NAME. These two are public knowledge:

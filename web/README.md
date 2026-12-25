@@ -32,7 +32,7 @@ The console asks the control plane (`GET /v1/login`) whether it takes ward's tok
 
 - the console's address, such as `https://console.example.com/`, as a redirect URI and a post-logout redirect URI; ward sends the browser back there with the code in the query, and the pages live in the hash;
 - the console's origin among its allowed origins, since the browser calls the token endpoint;
-- users with one of the roles `viewer`, `editor` or `publisher`. Viewers read; editors change the draft; publishers also publish, roll back and forget gateways. The console hides what a role cannot do. A user with none of them is told so.
+- users with one of the roles `quay.viewer`, `quay.editor` or `quay.publisher`, or the plain names, which [an app shared with other services must not use](../README.md#running-the-control-plane). Viewers read; editors change the draft; publishers also publish, roll back and forget gateways. The console hides what a role cannot do. A user with none of them is told so.
 
 Opened without a session, the console goes straight to ward and comes back to the page asked for. Its own sign-in page shows only when signing in failed, after signing out, when the control plane has no `ward`, and at `/#/sign-in`.
 

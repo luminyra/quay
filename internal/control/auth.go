@@ -28,6 +28,8 @@ type Caller struct {
 type authenticator struct {
 	keys *seal.APIKeyVerifier
 	ward *seal.Verifier
+	// roles are what ward's roles are worth here, the strongest first.
+	roles []roleList
 }
 
 func newAuthenticator(cfg Config) (*authenticator, error) {
@@ -56,7 +58,7 @@ func newAuthenticator(cfg Config) (*authenticator, error) {
 		if err != nil {
 			return nil, err
 		}
-		a.ward = v
+		a.ward, a.roles = v, w.roleLists()
 	}
 	return a, nil
 }
@@ -90,12 +92,14 @@ func (a *authenticator) authenticate(r *http.Request) (Caller, error) {
 	if err != nil {
 		return Caller{}, ErrUnauthenticated
 	}
-	return wardCaller(claims)
+	return wardCaller(claims, a.roles)
 }
 
-func wardCaller(claims *seal.Claims) (Caller, error) {
-	var roles []string
-	_ = json.Unmarshal(claims.Raw["roles"], &roles)
+// wardCaller returns the person that ward's claims are of, with the first of
+// roles that they have a name of.
+func wardCaller(claims *seal.Claims, roles []roleList) (Caller, error) {
+	var held []string
+	_ = json.Unmarshal(claims.Raw["roles"], &held)
 	c := Caller{Subject: claims.Subject, Name: claims.Subject, Via: "ward"}
 	for _, key := range []string{"preferred_username", "email", "name"} {
 		var s string
@@ -106,9 +110,9 @@ func wardCaller(claims *seal.Claims) (Caller, error) {
 			break
 		}
 	}
-	for _, r := range slices.Backward(people) {
-		if slices.Contains(roles, string(r)) {
-			c.Role = r
+	for _, l := range roles {
+		if slices.ContainsFunc(l.names, func(name string) bool { return slices.Contains(held, name) }) {
+			c.Role = l.role
 			return c, nil
 		}
 	}
