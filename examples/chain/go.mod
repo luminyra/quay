@@ -13,6 +13,8 @@ require (
 	github.com/luminyra/toll v0.5.0
 	github.com/luminyra/vane v0.2.2
 	github.com/luminyra/ward/sdk v0.9.0
+	github.com/luminyra/weir/sdk v0.0.0-20261225135527-96ab1c90e631
+	github.com/luminyra/weir/sdk/meter v0.0.0-20261225135558-727b9ec7ce47
 	github.com/nats-io/nats.go v1.56.0
 )
 

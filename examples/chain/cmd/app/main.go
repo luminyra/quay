@@ -6,9 +6,9 @@
 // model.
 //
 // weir knows what a request cost and till keeps the credit, but neither
-// knows of the other. The app connects them with till/sdk/usage: billing.go
-// says what a request may cost and what it did, and the package does the
-// rest.
+// knows of the other. The app connects them with their SDKs: weir/sdk gives
+// each request a trace and reads what it cost, till/sdk/usage holds and takes
+// that much, and billing.go says what a request may cost.
 //
 // All of it runs on one machine, where the app talks to till, bell and mast
 // without TLS (Insecure) and to ward and weir over HTTP. Between machines,
@@ -19,9 +19,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,15 +41,18 @@ import (
 	"github.com/luminyra/till/event"
 	till "github.com/luminyra/till/sdk"
 	"github.com/luminyra/till/sdk/usage"
+	"github.com/luminyra/toll"
 	"github.com/luminyra/vane"
 	ward "github.com/luminyra/ward/sdk"
+	weir "github.com/luminyra/weir/sdk"
+	"github.com/luminyra/weir/sdk/meter"
 )
 
 type app struct {
 	ward, appID, secret, self, models string
 
 	verifier    *ward.Verifier
-	billing     *ward.MachineTokens // reads costs at weir
+	costs       *weir.Client        // reads what requests cost
 	provisioner *ward.MachineTokens // makes keys there
 	till        *till.Client
 	bell        *bell.Client
@@ -62,13 +63,12 @@ type app struct {
 	http        *http.Client // for calls that answer at once
 	streams     *http.Client // for models, which take their time
 
-	mu       sync.Mutex
-	logins   map[string]login       // pending sign-ins by state
-	keys     map[string]string      // each user's weir key
-	making   map[string]*sync.Mutex // held while a user's key is made
-	answered map[string]bool        // charges of requests that got an answer
-	paid     map[string][]string    // payment ID -> IDs of till's events about it
-	dir      string
+	mu     sync.Mutex
+	logins map[string]login       // pending sign-ins by state
+	keys   map[string]string      // each user's weir key
+	making map[string]*sync.Mutex // held while a user's key is made
+	paid   map[string][]string    // payment ID -> IDs of till's events about it
+	dir    string
 }
 
 func env(name string) string {
@@ -91,15 +91,19 @@ func main() {
 
 func run(ctx context.Context) error {
 	a := &app{ward: env("WARD_ISSUER"), appID: env("WARD_APP"), secret: env("WARD_SECRET_KEY"), self: env("APP_URL"),
-		models: env("MODELS_URL"), dir: env("STATE_DIR"), http: &http.Client{Timeout: 10 * time.Second}, streams: &http.Client{},
-		logins: map[string]login{}, keys: map[string]string{}, making: map[string]*sync.Mutex{}, answered: map[string]bool{}, paid: map[string][]string{}}
+		models: env("MODELS_URL"), dir: env("STATE_DIR"), http: &http.Client{Timeout: 10 * time.Second}, streams: &http.Client{Transport: &weir.Transport{}},
+		logins: map[string]login{}, keys: map[string]string{}, making: map[string]*sync.Mutex{}, paid: map[string][]string{}}
 	var err error
 	if a.verifier, err = ward.NewVerifier(ward.VerifierConfig{Issuer: a.ward, Apps: []string{a.appID}, GatewaySecrets: []string{env("IDENTITY_SECRET")},
 		JWKS: seal.JWKSConfig{AllowHTTP: true}}); err != nil {
 		return err
 	}
-	if a.billing, err = a.identify(ctx, "billing", env("BILLING_CODE")); err != nil {
+	billing, err := a.identify(ctx, "billing", env("BILLING_CODE"))
+	if err != nil {
 		return fmt.Errorf("the backend's own identity: %w", err)
+	}
+	if a.costs, err = weir.New(weir.ClientConfig{URL: a.models, Insecure: true, Tokens: billing}); err != nil {
+		return err
 	}
 	if err := a.checkCosts(ctx); err != nil {
 		return err
@@ -136,7 +140,11 @@ func run(ctx context.Context) error {
 	if _, err := db.ExecContext(ctx, usage.Schema); err != nil {
 		return fmt.Errorf("the table of charges: %w", err)
 	}
-	if a.charges, err = usage.New(a.till.Credits, usage.MeterFunc(a.cost), usage.NewPostgres(db), a.charging()); err != nil {
+	costs, err := meter.New(a.costs, meter.Config{Price: meter.RoundUp(toll.Micro)}, a.charging())
+	if err != nil {
+		return err
+	}
+	if a.charges, err = usage.New(a.till.Credits, costs, usage.NewPostgres(db), a.charging()); err != nil {
 		return err
 	}
 	hook, err := till.Webhook{Secrets: []string{env("TILL_HOOK")},
@@ -245,9 +253,9 @@ func (a *app) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	// The trace is the app's own, never one that came with the request: with
 	// that, a user could mix up the costs of several.
-	trace := hex.EncodeToString(random(16))
+	trace := weir.NewTrace()
 	c, err := a.charges.Hold(r.Context(), usage.Request{ID: chargeID(who.UserID, in.ID), Customer: who.UserID, Currency: currency,
-		Max: maxCost(in.Prompt), Ref: trace, Note: "Model request " + in.ID})
+		Max: maxCost(in.Prompt), Ref: trace.ID(), Note: "Model request " + in.ID})
 	switch {
 	case errors.Is(err, usage.ErrNoCredit):
 		a.lowCredit(r.Context(), who.UserID)
@@ -267,22 +275,26 @@ func (a *app) chat(w http.ResponseWriter, r *http.Request) {
 	// Whatever comes of the call, it is charged by what weir says it cost,
 	// also when the user leaves half way: weir then reads the answer to its
 	// end, for 30 seconds at most, and the vendor charges for all of it.
-	defer func() { a.charges.Done(r.Context(), c) }()
+	defer func() {
+		c.Ref = recorded(trace)
+		if !trace.Answered() {
+			slog.Warn("weir did not answer a request", slog.String("charge", c.ID), slog.String("trace", c.Ref))
+		}
+		a.charges.Done(r.Context(), c)
+	}()
 	body, _ := json.Marshal(map[string]any{"model": model, "stream": in.Stream, "max_tokens": maxTokens,
 		"messages": []any{map[string]string{"role": "user", "content": in.Prompt}}})
-	ctx, cancel := context.WithDeadline(r.Context(), c.EndsAt)
+	ctx, cancel := context.WithDeadline(weir.WithTrace(r.Context(), trace), c.EndsAt)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "POST", a.models+"/v1/chat/completions", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Traceparent", "00-"+trace+"-"+trace[:16]+"-01")
 	resp, err := a.streams.Do(req)
 	if err != nil {
 		refuse(w, 502, "models_unavailable")
 		return
 	}
 	defer resp.Body.Close()
-	c.Ref = answeredBy(trace, resp.Header)
 	if resp.StatusCode == 403 {
 		// weir does not serve this to the app at all, as when the model has
 		// no price. That is for the app's operator, not for its user.
@@ -290,11 +302,6 @@ func (a *app) chat(w http.ResponseWriter, r *http.Request) {
 		slog.Error("weir refuses the app a model", slog.String("model", model), slog.String("charge", c.ID), slog.String("error", string(why)))
 		refuse(w, 503, "models_unavailable")
 		return
-	}
-	if resp.StatusCode == 200 {
-		a.mu.Lock()
-		a.answered[c.ID] = true
-		a.mu.Unlock()
 	}
 	h := w.Header()
 	h.Set("X-Charge-Id", c.ID)
@@ -313,12 +320,6 @@ func (f flushing) Write(b []byte) (int, error) {
 	n, err := f.ResponseWriter.Write(b)
 	f.ResponseWriter.(http.Flusher).Flush()
 	return n, err
-}
-
-func random(n int) []byte {
-	b := make([]byte, n)
-	rand.Read(b)
-	return b
 }
 
 func (a *app) charge(w http.ResponseWriter, r *http.Request) {

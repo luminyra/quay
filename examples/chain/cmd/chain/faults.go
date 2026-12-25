@@ -119,6 +119,10 @@ func (s *suite) faults() {
 	})
 	s.check("bell is down: charged and paid; told once it is back", func() (string, error) {
 		s.prefer(s.ada, map[string]any{})
+		// The mails of the charges before may still be on their way.
+		if err := eventually(s.ctx, 20*time.Second, s.told); err != nil {
+			return "", err
+		}
 		told, err := mails(s.ctx, s.ada.email)
 		if err := errors.Join(err, s.stop("bell", kill)); err != nil {
 			return "", err
