@@ -117,6 +117,7 @@ func (p *platform) makeSecrets() error {
 		"TILL_KEY":       "till_sk_" + hex.EncodeToString(random(24)),
 		"TILL_HOOK":      "whsec_" + b64(32),
 		"STRIPE_HOOK":    "whsec_" + hex.EncodeToString(random(24)),
+		"NATS_APP":       hex.EncodeToString(random(16)),
 	}
 	return nil
 }
@@ -209,6 +210,9 @@ func (p *platform) compose(args ...string) (string, error) {
 
 func (p *platform) startContainers(ctx context.Context) error {
 	if err := os.WriteFile(p.path("state", "postgres-password"), []byte(p.secrets["PG_PASSWORD"]), 0o600); err != nil {
+		return err
+	}
+	if err := p.accounts(""); err != nil {
 		return err
 	}
 	if _, err := p.compose("up", "-d", "--wait", "--wait-timeout", "90"); err != nil {

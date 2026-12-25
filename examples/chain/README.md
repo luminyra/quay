@@ -5,7 +5,7 @@ An example app, Scribe, on the whole platform, and a program that checks the cha
 ```sh
 ./run.sh                  # build, start, check, stop, delete: a few minutes
 ./run.sh -keep            # the same, but leave it running until Ctrl-C
-./run.sh -only login,pay  # some groups: login, pay, models, credit, notify, flags, faults, books
+./run.sh -only login,pay  # some groups: login, pay, models, credit, notify, flags, faults, events, books
 ./run.sh clean            # remove what an interrupted run left behind
 ```
 
@@ -17,7 +17,7 @@ One run at a time: a second one, from any directory, ends before it touches anyt
 | --- | --- |
 | [`cmd/app`](cmd/app) | The example app. It uses the services' SDKs and public APIs alone. |
 | [`cmd/app/billing.go`](cmd/app/billing.go) | How it charges for model calls: [`till/sdk/usage`](https://github.com/luminyra/till/tree/main/sdk#charging-for-usage) holds, takes, retries and recovers, and the app says what a call may cost and what weir says it did. |
-| [`cmd/chain`](cmd/chain) | Starts everything and checks it. `config.go` has every service's configuration, `normal.go` the checks of the working chain, `faults.go` those with services stopped, events repeated and clocks moved. |
+| [`cmd/chain`](cmd/chain) | Starts everything and checks it. `config.go` has every service's configuration, `normal.go` the checks of the working chain, `faults.go` those with services stopped, events repeated and clocks moved, and `events.go` those of an app that reads its own events from NATS. |
 | [`compose.yaml`](compose.yaml) | PostgreSQL, NATS and Mailpit, those of `../platform`. |
 
 The services run as processes rather than in the containers of `../platform`, because the checks kill them in the middle of a request and move their clocks over midnight, without touching the machine's. `clock/clock.c` does that on macOS; elsewhere the check of midnight is skipped, and says so.
@@ -45,3 +45,4 @@ The app runs as one process on one machine, and says so where that shows: it cal
 - **weir.** The app's backend is a machine at ward with the role `weir.usage.read`: it reads what the app's own requests cost and nothing else. The application at weir has `durable_usage`, so that a call's usage is stored before its answer ends. Making its users' weir keys takes `weir.admin`, so that is a second identity, used for nothing else.
 - **mast.** It has a read-only key, `mr_`, for its environment, which syncs flags and reports events and cannot publish.
 - **till** and **bell** take the app's own keys.
+- **NATS.** The app's account may create one consumer in ward's stream and one in till's, each over the subjects of its own app, `ward.events.<app ID>.>`, and reads its answers on an inbox of its own. It cannot read another app's events, however it asks. `accounts` in [`cmd/chain/events.go`](cmd/chain/events.go) has the permissions.

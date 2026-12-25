@@ -10,6 +10,8 @@ services:
     ports: ["127.0.0.1:27032:5432"]
   nats:
     extends: { file: ../platform/compose.yaml, service: nats }
+    command: ["-c", "/etc/nats-chain/nats.conf"] # with an account of the app's
+    volumes: ["${CHAIN_DIR}/state/nats:/etc/nats-chain:ro"]
     ports: ["127.0.0.1:27042:4222"]
   mailpit:
     extends: { file: ../platform/compose.yaml, service: mailpit }

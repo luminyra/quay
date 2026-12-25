@@ -80,6 +80,13 @@ func (s *suite) setupWard() (string, error) {
 		map[string]any{"redirectUris": []string{appURL + "/auth/callback"}, "postLogoutRedirectUris": []string{appURL + "/"}}); err != nil {
 		return "", err
 	}
+	// Now that the app has an ID, its account at NATS can be held to it.
+	if err := s.accounts(s.app); err != nil {
+		return "", err
+	}
+	if _, err := s.compose("kill", "-s", "HUP", "nats"); err != nil {
+		return "", err
+	}
 	return "app " + s.app, nil
 }
 
