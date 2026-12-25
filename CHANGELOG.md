@@ -11,8 +11,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `[registration]` lists a gateway in Consul, as `quay`, while it is ready: gateways are told apart by an ID of host name, port and process and by their `node`, and leave Consul before their listeners close. Nothing that the gateway serves waits for Consul, and a Consul that never answers holds up the exit by seconds, less than `docker stop` allows. A binary upgrade registers the new process before the old one leaves. It is off unless `enabled`. `examples/platform` turns it on.
 - The control plane answers a handler's panic with 500 instead of closing the connection, and unknown paths and methods under `/v1/` in the form of its other errors.
 - `examples/chain`: an example app on ward, weir, till, bell, mast and quay, and a program that checks the chain from signing in to being charged, told and switched, also while services are killed. `examples/chain/run.sh` builds, runs, checks and removes it all. The app charges for model calls with till's `sdk/usage` and weir's `sdk/meter`: it holds what the prompt and the longest answer may cost, takes what weir says the call did cost, and nothing for an answer that weir withheld.
-- `examples/chain` has an account at NATS of the example app's own, with a consumer that the platform makes for it in ward's stream and one in till's. It reads the events of its own app with the SDKs of ward and till, and can neither read nor write any other's. The checks hold it to that, and to each event once, over restarts of NATS and with every event sent twice.
+- `examples/chain` has an account at NATS of the example app's own, with a consumer that the platform makes for it in each of ward's, till's and murmur's streams. It reads the events of its own app with their SDKs, and can neither read nor write any other's. The checks hold it to that, and to each event once, over restarts of NATS and with every event sent twice.
 - `examples/platform` has mast, behind quay at `flags.localhost`, with till's payments among its events. `up.sh` adds its secrets, certificate and database to a platform that ran before.
+- `examples/chain` has crate, murmur and SeaweedFS, and its app lets users post files: it checks with crate that they are uploaded and the author's, and deletes a file once no post has it, over edits, files in several posts, and events that come twice or out of order. Before it deletes one, crate is to say that the file is for posts and murmur that no post has it, so that neither a database restored from a backup nor another backend's posts cost a file that is in use. The checks take a file from its upload into a post, and see it go with the last post and with its user.
+- `examples/platform` has crate and murmur, behind quay at `files.localhost` and `feed.localhost`, with SeaweedFS as the object storage. `up.sh` adds their secrets, certificates and databases to a platform that ran before.
+- CI runs `examples/chain` on the main branches of all services, every night and for changes to quay or the example, and the integration tests of its app.
 
 ### Changed
 
@@ -21,13 +24,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Breaking:** the control plane answers errors as `application/problem+json`, like the gateway and the other Luminyra services, instead of `{"error", "code", "problems"}`. Each has a fixed reason in the domain `quay.luminyra.dev`, which the README lists, in place of `code`: `not_found` is now `RESOURCE_NOT_FOUND`, `REVISION_NOT_FOUND` or `GATEWAY_NOT_FOUND`; `exists` `RESOURCE_EXISTS`; `stale` `RESOURCE_STALE`; `no_changes` `NO_CHANGES`; `draft_changed` `DRAFT_CHANGED`; and `dirty` `UNPUBLISHED_CHANGES`. The problems of a rejected configuration are in a detail. Statuses are as before. Replace the control plane, its console and `quay ctl` together; gateways of either version work with either control plane.
 - The web console says why a request failed in its own language, by the reason, and so that the server cannot be reached. `quay ctl` prints the reason after the message.
 - A gateway takes a 404 for a control plane without a revision only if the control plane says so, and logs any other, such as that of a wrong `control.url`.
+- `examples/chain/run.sh` runs groups of checks beside each other where they do not affect each other. It works without a `go.work`.
 - The web console is violet until another color is picked, so that one sees which console it is. The crumbs stand in the top bar. The overview's figures stand in a card of their own.
 - The web console says how many routes use a cluster or a provider, and which none uses; both are edited, deleted and restored from their row. The gateways begin with how many are up to date.
 
 ### Fixed
 
+- `examples/platform/up.sh` starts services whose configuration changed in new containers. quay kept its configuration of before, and answered 404 for services that a newer checkout added, until it was restarted by hand.
 - The control plane no longer repeats a provider's secret in an error, or its log, when it was written without quotes or as another type.
 - `examples/platform` and `examples/chain` list quay in mast's `http.trusted_proxies`. mast took all visitors for one address, quay's, with one limit on events between them.
+- `examples/platform` waits for PostgreSQL to have made the databases before it starts ward, which failed now and then on the first run.
 
 ## [0.18.0] - 2026-12-24
 

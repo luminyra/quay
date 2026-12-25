@@ -1,0 +1,1 @@
+{"identities": [{"name": "crate", "credentials": [{"accessKey": "crate", "secretKey": "@S3_SECRET@"}], "actions": ["Read:files", "Write:files", "List:files"]}]}

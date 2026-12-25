@@ -12,6 +12,7 @@ import (
 
 	"github.com/luminyra/dove"
 	dovenats "github.com/luminyra/dove/nats"
+	murmur "github.com/luminyra/murmur/sdk"
 	tillevent "github.com/luminyra/till/event"
 	till "github.com/luminyra/till/sdk"
 	wardevent "github.com/luminyra/ward/event"
@@ -31,8 +32,11 @@ const (
 // natsStreams are the streams that the app reads its own events from, with
 // the filter of those.
 func natsStreams(app string) map[string]string {
-	return map[string]string{"WARD_EVENTS": ward.Subjects("", app), "TILL_EVENTS": till.Subjects("", app)}
+	return map[string]string{"WARD_EVENTS": ward.Subjects("", app), "TILL_EVENTS": till.Subjects("", app), postStream: murmur.Subjects("", app)}
 }
+
+// postStream is read by the app itself, and the others by the listener.
+const postStream = "MURMUR_EVENTS"
 
 // accounts writes NATS's configuration: the services connect without a
 // password, to the account that has the streams, and app, once it has an ID,
@@ -68,17 +72,30 @@ accounts {
 `, strings.Join(exports, ", "), account), 0o644)
 }
 
-// grant makes the app's consumers, each over the app's own events, as the
-// operator of the platform: the app may not.
-func grant(ctx context.Context, js jetstream.JetStream, app string) error {
-	for stream, filter := range natsStreams(app) {
-		if err := eventually(ctx, 20*time.Second, func() error { // Its service makes the stream.
-			_, err := js.CreateOrUpdateConsumer(ctx, stream, jetstream.ConsumerConfig{
+// grant makes the app's consumers in the streams, each over the app's own
+// events, as the operator of the platform: the app may not. A service makes
+// its stream with its first event, so this makes those that are not there yet.
+func grant(ctx context.Context, app string, streams ...string) error {
+	nc, err := nats.Connect(fmt.Sprintf("nats://127.0.0.1:%d", portNATS))
+	if err != nil {
+		return err
+	}
+	defer nc.Close()
+	js, err := jetstream.New(nc)
+	if err != nil {
+		return err
+	}
+	for _, stream := range streams {
+		filter := natsStreams(app)[stream]
+		all := strings.TrimSuffix(filter, app+".>") + ">"
+		err := dovenats.EnsureStream(ctx, js, jetstream.StreamConfig{Name: stream, Subjects: []string{all}})
+		if err == nil {
+			_, err = js.CreateOrUpdateConsumer(ctx, stream, jetstream.ConsumerConfig{
 				Durable: natsApp, FilterSubject: filter, AckPolicy: jetstream.AckExplicitPolicy, AckWait: ackWait,
 				MaxAckPending: 256, MaxWaiting: 16, MaxRequestBatch: 64, MaxRequestExpires: time.Minute,
 			})
-			return err
-		}); err != nil {
+		}
+		if err != nil {
 			return fmt.Errorf("consumer of %s: %w", stream, err)
 		}
 	}
@@ -121,7 +138,7 @@ func (s *suite) listener() (*listener, error) {
 	return l, err
 }
 
-// start reads both streams, from where the consumers stand.
+// start reads ward's and till's streams, from where the consumers stand.
 func (l *listener) start(ctx context.Context, app string) error {
 	record := func(stream, id, typ, app, user string) error {
 		l.mu.Lock()
@@ -248,7 +265,7 @@ func (s *suite) events() {
 		}
 		other = a.str("appId")
 		_, err = s.register(other, "olga")
-		if err := errors.Join(err, grant(s.ctx, all, s.app), l.start(s.ctx, s.app)); err != nil {
+		if err := errors.Join(err, grant(s.ctx, s.app, "WARD_EVENTS", "TILL_EVENTS"), l.start(s.ctx, s.app)); err != nil {
 			return "", err
 		}
 		eve, err := s.register(s.app, "eve")
@@ -340,6 +357,10 @@ func (s *suite) events() {
 		if _, err := s.register(s.app, "gil"); err != nil {
 			return "", err
 		}
+		before, err := stream.Info(s.ctx)
+		if err != nil {
+			return "", err
+		}
 		// NATS sends an event to the reply subject of whoever asks for it. The
 		// app names that of an event of the other app, and one of its own.
 		for _, reply := range []string{wardevent.Subject("", other, wardevent.UserDeleted), wardevent.Subject("", s.app, wardevent.UserDeleted)} {
@@ -348,12 +369,21 @@ func (s *suite) events() {
 			}
 		}
 		time.Sleep(3 * time.Second)
-		info, err := stream.Info(s.ctx, jetstream.WithSubjectFilter(wardevent.Filter("", "", string(wardevent.UserDeleted))))
+		after, err := stream.Info(s.ctx)
 		if err != nil {
 			return "", err
 		}
-		if len(info.State.Subjects) != 0 {
-			return "", fmt.Errorf("the app made events: %v", info.State.Subjects)
+		// ward's own events, which come in meanwhile, are of the type that
+		// their subject says; gil's is not one of a deletion.
+		for seq := before.State.LastSeq + 1; seq <= after.State.LastSeq; seq++ {
+			m, err := stream.GetMsg(s.ctx, seq)
+			if err != nil {
+				return "", err
+			}
+			typ, err := wardevent.TypeOf(m.Data)
+			if err != nil || !strings.HasSuffix(m.Subject, "."+string(typ)) {
+				return "", errors.Join(err, fmt.Errorf("the app made an event: %s of type %q", m.Subject, typ))
+			}
 		}
 		return "2 ways", nil
 	})
@@ -411,6 +441,9 @@ func (s *suite) events() {
 func (l *listener) drained(ctx context.Context, js jetstream.JetStream, app string) error {
 	want := map[string]bool{}
 	for name, filter := range natsStreams(app) {
+		if name == postStream {
+			continue
+		}
 		stream, err := js.Stream(ctx, name)
 		if err != nil {
 			return err

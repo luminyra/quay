@@ -277,20 +277,6 @@ func (s *suite) faults() {
 		return fmt.Sprintf("the user got 503; weir: %v, cost %v; till: %s", rec[0]["error_kind"], rec[0]["cost"], c.State),
 			errors.Join(err, err2, err3, same("weir's cost", mcu(rec[0]["cost"]), standard), same("the kind", fmt.Sprint(rec[0]["error_kind"]), withheld), same("state", c.State, usage.Free), same("balance", after, before))
 	})
-	// weir needs over a minute to say that nobody knows what it cost.
-	var lost reply
-	s.check("weir is killed during a request", func() (string, error) {
-		s.a.set("slow")
-		r := s.background(s.ada, false)
-		time.Sleep(time.Second)
-		err := s.stop("weir", kill)
-		s.a.set("")
-		lost = <-r
-		if lost.a.status == 200 {
-			err = errors.Join(err, errors.New("answered 200"))
-		}
-		return fmt.Sprintf("the user got %d", lost.a.status), errors.Join(err, s.restart(s.ctx, "weir"))
-	})
 	s.check("ward is down: signed-in users go on", func() (string, error) {
 		for _, u := range []*user{s.ada, s.ops} { // unexpired tokens to go on with
 			u.mu.Lock()
@@ -346,7 +332,22 @@ func (s *suite) faults() {
 		}
 		took := time.Since(start)
 		c, err := s.agreed(s.ada, id)
-		return "served again after " + took.Round(10*time.Millisecond).String(), errors.Join(err, same("charge", c.Paid, standard))
+		err = errors.Join(err, same("charge", c.Paid, standard))
+		if s.pia != nil {
+			// A service may answer an error for each connection that the
+			// restart broke and that was used less than a second before;
+			// older ones are tried before they are used again.
+			time.Sleep(time.Until(start.Add(time.Second)))
+			err = errors.Join(err, eventually(s.ctx, 30*time.Second, func() error {
+				f, err := s.uploaded(s.pia, "after the restart")
+				if err != nil {
+					return err
+				}
+				_, err = s.posted(s.pia, s.id("restart"), f...)
+				return err
+			}))
+		}
+		return "served again after " + took.Round(10*time.Millisecond).String(), err
 	})
 	if !s.quietEnd.IsZero() {
 		s.check("quiet hours end: the chat message goes out once", func() (string, error) {
@@ -356,9 +357,41 @@ func (s *suite) faults() {
 			return time.Since(s.quietEnd).Round(100*time.Millisecond).String() + " after their end", err
 		})
 	}
+	if s.pia != nil {
+		s.check("posts, while the app or crate is away", s.postsWithout)
+	}
+	s.check("every event of till's is delivered again", s.redeliver)
+}
+
+// killDuring kills weir during a request of a user who makes no other.
+func (s *suite) killDuring() {
+	s.check("weir is killed during a request", func() (string, error) {
+		var err error
+		if s.mia, err = s.signUp("mia", "en"); err != nil {
+			return "", err
+		}
+		g, err := s.till("POST", "/v1/customers/"+s.mia.id+"/balances/MCU:grant", map[string]any{"amount": 100_000, "idempotencyKey": "mia", "reason": "Trial"})
+		if err := errors.Join(err, same("the grant", g.status, 200)); err != nil {
+			return "", err
+		}
+		s.a.set("slow")
+		r := s.background(s.mia, false)
+		time.Sleep(time.Second)
+		err = s.stop("weir", kill)
+		s.a.set("")
+		s.lost = <-r
+		if s.lost.a.status == 200 {
+			err = errors.Join(err, errors.New("answered 200"))
+		}
+		return fmt.Sprintf("the user got %d", s.lost.a.status), errors.Join(err, s.restart(s.ctx, "weir"))
+	})
+}
+
+// afterwards is what takes time to show, and the one that moves the clocks.
+func (s *suite) afterwards() {
 	s.check("what weir was killed during is known as unpriced", func() (string, error) {
-		c, err := s.settled(s.ada, lost.id)
-		b, err2 := s.balance(s.ada)
+		c, err := s.settled(s.mia, s.lost.id)
+		b, err2 := s.balance(s.mia)
 		return "no charge, the hold given back, the charge kept to look into", errors.Join(err, err2, same("state", c.State, usage.Unpriced), same("paid", c.Paid, 0), same("held", b.held, 0))
 	})
 	s.check("an expired token is refused", func() (string, error) {
@@ -369,9 +402,8 @@ func (s *suite) faults() {
 			s.status("bell", 401, "GET", "http://notify.localhost:27080/v1/inbox", bearer(s.old), nil),
 			s.status("weir", 401, "GET", modelsURL+"/weir/v1/me", bearer(s.old), nil))
 	})
-	s.check("every event of till's is delivered again", s.redeliver)
 	if runtime.GOOS != "darwin" {
-		fmt.Println("  skip the clock passes midnight, UTC: clock.c works on macOS alone")
+		fmt.Fprintln(s.out, "  skip the clock passes midnight, UTC: clock.c works on macOS alone")
 		return
 	}
 	s.check("the clock passes midnight, UTC", s.midnight)
@@ -593,7 +625,10 @@ func (s *suite) midnight() (string, error) {
 func (s *suite) books() {
 	s.check("every user: the app's charges, till's ledger, weir's costs", func() (string, error) {
 		var evidence []string
-		for name, u := range map[string]*user{"ada": s.ada, "li": s.li, "bob": s.bob, "the job": {id: s.jobID}} {
+		for name, u := range map[string]*user{"ada": s.ada, "li": s.li, "bob": s.bob, "mia": s.mia, "the job": {id: s.jobID}} {
+			if u == nil {
+				continue
+			}
 			err := eventually(s.ctx, 45*time.Second, func() error {
 				_, _, open, err := s.chargesOf(u)
 				return errors.Join(err, same(name+": open charges", open, 0))
