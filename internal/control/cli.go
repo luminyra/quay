@@ -15,6 +15,8 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+
+	"github.com/luminyra/quay/internal/problem"
 )
 
 // CLI runs quay ctl, which drives a control plane from the command line.
@@ -127,17 +129,22 @@ func (a client) call(ctx context.Context, method, path, contentType string, body
 		return err
 	}
 	if resp.StatusCode >= 300 {
-		var e struct {
-			Error    string   `json:"error"`
-			Problems Problems `json:"problems"`
-		}
-		if json.Unmarshal(data, &e) != nil || e.Error == "" {
+		p, ok := problem.Read(data)
+		if !ok {
 			return fmt.Errorf("%s %s: %s", method, path, resp.Status)
 		}
-		if len(e.Problems) > 0 {
-			return fmt.Errorf("%s:\n  %s", e.Error, strings.ReplaceAll(e.Problems.Error(), "; ", "\n  "))
+		var message strings.Builder
+		message.WriteString(p.Detail)
+		if reason := p.Reason(); reason != "" {
+			message.WriteString(" (" + reason + ")")
 		}
-		return errors.New(e.Error)
+		var rejected problemsDetail
+		if p.Decode(problemsType, &rejected) {
+			for _, problem := range rejected.Problems {
+				message.WriteString("\n  " + problem.String())
+			}
+		}
+		return errors.New(message.String())
 	}
 	switch out := out.(type) {
 	case nil:

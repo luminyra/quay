@@ -25,11 +25,6 @@ type Caller struct {
 	Via string `json:"via"`
 }
 
-var (
-	errUnauthenticated = errors.New("sign in: send a ward access token or a control plane key as a bearer token")
-	errNoRole          = errors.New("your ward account has none of the roles viewer, editor and publisher in this app")
-)
-
 type authenticator struct {
 	keys *seal.APIKeyVerifier
 	ward *seal.Verifier
@@ -67,33 +62,33 @@ func newAuthenticator(cfg Config) (*authenticator, error) {
 }
 
 // authenticate returns the caller of r, or an error that matches
-// errUnauthenticated, errNoRole or seal.ErrKeysUnavailable.
+// ErrUnauthenticated, ErrNoRole or seal.ErrKeysUnavailable.
 func (a *authenticator) authenticate(r *http.Request) (Caller, error) {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	token = strings.TrimSpace(token)
 	if !ok || token == "" {
-		return Caller{}, errUnauthenticated
+		return Caller{}, ErrUnauthenticated
 	}
 	ctx := r.Context()
 	if strings.HasPrefix(token, KeyPrefix+"_") {
 		if a.keys == nil {
-			return Caller{}, errUnauthenticated
+			return Caller{}, ErrUnauthenticated
 		}
 		claims, err := a.keys.Verify(ctx, token)
 		if err != nil {
-			return Caller{}, errUnauthenticated
+			return Caller{}, ErrUnauthenticated
 		}
 		return Caller{Subject: claims.Subject, Name: "key:" + claims.Subject, Role: Role(claims.Scopes[0]), Via: "key"}, nil
 	}
 	if a.ward == nil {
-		return Caller{}, errUnauthenticated
+		return Caller{}, ErrUnauthenticated
 	}
 	claims, err := a.ward.Verify(ctx, token)
 	if errors.Is(err, seal.ErrKeysUnavailable) {
 		return Caller{}, err
 	}
 	if err != nil {
-		return Caller{}, errUnauthenticated
+		return Caller{}, ErrUnauthenticated
 	}
 	return wardCaller(claims)
 }
@@ -117,7 +112,7 @@ func wardCaller(claims *seal.Claims) (Caller, error) {
 			return c, nil
 		}
 	}
-	return c, errNoRole
+	return c, ErrNoRole
 }
 
 type callerKey struct{}

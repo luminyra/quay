@@ -10,27 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/luminyra/cask"
 	"github.com/luminyra/quay/internal/control/migrations"
 	"github.com/luminyra/writ"
-)
-
-// The store's errors. Each is reported with the HTTP status in brackets.
-var (
-	// ErrNotFound: no such resource, revision or gateway [404].
-	ErrNotFound = errors.New("not found")
-	// ErrExists: a resource of that kind and name exists already [409].
-	ErrExists = errors.New("exists already")
-	// ErrStale: the resource changed since the caller read it [409].
-	ErrStale = errors.New("changed since it was read; read it again")
-	// ErrNoChanges: the draft is the published revision [409].
-	ErrNoChanges = errors.New("the draft has no changes to publish")
-	// ErrDraftChanged: the draft is not the one the caller reviewed [409].
-	ErrDraftChanged = errors.New("the draft changed since it was reviewed; review it again")
-	// ErrDirty: rolling back would discard changes to the draft [409].
-	ErrDirty = errors.New("the draft has unpublished changes; publish or discard them first")
 )
 
 // Store keeps the control plane's data in PostgreSQL.
@@ -157,7 +142,7 @@ func (s *Store) Item(ctx context.Context, k Kind, name string) (Item, error) {
 	r, err := s.db.Get[itemRow](ctx, "SELECT "+itemColumns+" FROM quay_resources WHERE kind = @kind AND name = @name",
 		cask.Args{"kind": string(k), "name": name})
 	if errors.Is(err, cask.ErrNotFound) {
-		return Item{}, fmt.Errorf("%s %s: %w", k, name, ErrNotFound)
+		return Item{}, aboutResource(ErrResourceNotFound, k, name)
 	}
 	return r.item(), err
 }
@@ -173,7 +158,7 @@ func (s *Store) saveResource(ctx context.Context, r *draftResource) (Item, error
 		res, err = s.db.Get[itemRow](ctx, `INSERT INTO quay_resources (kind, name, spec, version, updated_by, updated_at)
 			VALUES (@kind, @name, @spec, 1, @actor, @now) ON CONFLICT DO NOTHING RETURNING `+itemColumns, args)
 		if errors.Is(err, cask.ErrNotFound) {
-			return Item{}, fmt.Errorf("%s %s: %w", r.Kind, r.Name, ErrExists)
+			return Item{}, aboutResource(ErrExists, r.Kind, r.Name)
 		}
 	} else {
 		res, err = s.db.Get[itemRow](ctx, `UPDATE quay_resources SET spec = @spec, version = version + 1, updated_by = @actor, updated_at = @now
@@ -208,15 +193,8 @@ func (s *Store) stale(ctx context.Context, r *draftResource) error {
 	if _, err := s.Item(ctx, r.Kind, r.Name); err != nil {
 		return err
 	}
-	return staleError{fmt.Errorf("%s %s: %w", r.Kind, r.Name, ErrStale), writ.Conflict(string(r.Kind), r.Name, r.Version())}
+	return refusedAs{aboutResource(ErrStale, r.Kind, r.Name), writ.Conflict(string(r.Kind), r.Name, r.Version())}
 }
-
-// staleError is ErrStale, as the API reports it, and writ's conflict, which
-// writ's log and telemetry recognize.
-type staleError struct{ stale, conflict error }
-
-func (e staleError) Error() string   { return e.stale.Error() }
-func (e staleError) Unwrap() []error { return []error{e.stale, e.conflict} }
 
 // replaceDraft makes rs the whole draft, in the transaction of ctx.
 func (s *Store) replaceDraft(ctx context.Context, actor string, rs []Resource) error {
@@ -298,7 +276,7 @@ type stateRow struct {
 func (s *Store) Revision(ctx context.Context, n int64) (Revision, error) {
 	r, err := s.db.Get[revisionRow](ctx, "SELECT "+revisionColumns+" FROM quay_revisions WHERE number = @n", cask.Args{"n": n})
 	if errors.Is(err, cask.ErrNotFound) {
-		return Revision{}, fmt.Errorf("revision %d: %w", n, ErrNotFound)
+		return Revision{}, ErrRevisionNotFound.with(fmt.Sprintf("revision %d: not found", n), "revision", strconv.FormatInt(n, 10))
 	}
 	return r.revision(), err
 }
@@ -431,7 +409,7 @@ func (s *Store) forgetNode(ctx context.Context, name string) error {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("gateway %s: %w", name, ErrNotFound)
+		return ErrGatewayNotFound.with("gateway "+name+": not found", "name", name)
 	}
 	return nil
 }

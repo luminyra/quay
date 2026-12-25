@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/luminyra/quay/internal/app"
+	"github.com/luminyra/quay/internal/control"
+	"github.com/luminyra/trans"
 )
 
 // controlPlane is a fake control plane that serves one revision at a time
@@ -39,7 +41,7 @@ func newControlPlane(t *testing.T) *controlPlane {
 	mux.HandleFunc("GET /v1/node/config", c.config)
 	mux.HandleFunc("POST /v1/node/report", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+nodeKey {
-			http.Error(w, `{"error":"no"}`, http.StatusUnauthorized)
+			trans.WriteError(w, r, control.ErrUnauthenticated)
 			return
 		}
 		var report map[string]any
@@ -60,11 +62,11 @@ func newControlPlane(t *testing.T) *controlPlane {
 
 func (c *controlPlane) config(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "Bearer "+nodeKey {
-		http.Error(w, `{"error":"sign in"}`, http.StatusUnauthorized)
+		trans.WriteError(w, r, control.ErrUnauthenticated)
 		return
 	}
 	if r.URL.Query().Get("node") != "gw-test" {
-		http.Error(w, `{"error":"node"}`, http.StatusBadRequest)
+		trans.WriteError(w, r, control.ErrInvalidParameter)
 		return
 	}
 	have, _ := strconv.ParseInt(r.URL.Query().Get("revision"), 10, 64)
@@ -85,7 +87,7 @@ func (c *controlPlane) config(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case n == 0:
-		http.Error(w, `{"error":"no revision is published yet"}`, http.StatusNotFound)
+		trans.WriteError(w, r, control.ErrNothingPublished)
 	case n == have:
 		w.Header().Set("Quay-Revision", strconv.FormatInt(n, 10))
 		w.WriteHeader(http.StatusNotModified)

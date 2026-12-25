@@ -20,7 +20,7 @@ type Publish struct {
 // Validate requires a message.
 func (c Publish) Validate() error {
 	if strings.TrimSpace(c.Message) == "" {
-		return badRequest("message is required: say what the revision changes")
+		return ErrMessageRequired
 	}
 	return nil
 }
