@@ -45,6 +45,9 @@ fi
 if ! grep -q '^TILL_KEY=' local/secrets.env; then
     echo "TILL_KEY=till_sk_$(openssl rand -hex 24)" >> local/secrets.env
 fi
+if ! grep -q '^TILL_SEAL=' local/secrets.env; then
+    echo "TILL_SEAL=$(openssl rand -base64 32)" >> local/secrets.env
+fi
 if ! grep -q '^STRIPE_FAKE_WEBHOOK_SECRET=' local/secrets.env; then
     echo "STRIPE_FAKE_WEBHOOK_SECRET=whsec_$(openssl rand -hex 24)" >> local/secrets.env
 fi
@@ -228,6 +231,19 @@ render stripe-fake.env stripe
 for s in bell lark pier weir till mast crate murmur coffer atoll quay; do
     render "$s.toml" "$s"
 done
+# The Demo app and Stripe go into till's database once. till stays with the
+# Stripe account that its payments are at.
+render till-setup.toml till
+if [ ! -e local/till.env ]; then
+    docker compose up -d --build stripe
+    docker compose run --rm --build --no-deps -v "$PWD/local/till-setup.toml:/etc/till/setup.toml:ro" till \
+        import /etc/till/setup.toml -yes -config /etc/till/till.toml
+    printf 'TILL_STRIPE_MODE=%s\n' "$STRIPE_MODE" > local/till.env
+elif ! grep -qx "TILL_STRIPE_MODE=$STRIPE_MODE" local/till.env; then
+    echo "till is set up with the other Stripe account, and stays with it. To begin anew, delete its data:" >&2
+    echo "  docker compose rm -sf till && docker compose exec postgres psql -U luminyra -d postgres -c 'DROP DATABASE till' && rm local/till.env" >&2
+    exit 1
+fi
 # shellcheck disable=SC2086 # profiles is empty or one flag and its value
 docker compose $profiles up -d --build
 wait_for http://127.0.0.1:9901/readyz

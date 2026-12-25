@@ -183,14 +183,9 @@ insecure = true
 secret_keys = { "@APP_ID@" = "@APP_SECRET@" }
 events = { url = "nats://127.0.0.1:27042" }
 `,
-	"till.toml": `
-http = { addr = "127.0.0.1:27121" }
-grpc = { addr = "127.0.0.1:27122" }
-internal = { addr = "127.0.0.1:27123" }
-database = { url = "postgres://luminyra@127.0.0.1:27032/till?sslmode=disable", password = "@PG_PASSWORD@", max_open_conns = 20 }
-events = { enabled = true, nats = { url = "nats://127.0.0.1:27042" } }
-webhooks = { allow_private_networks = true }
-
+	// What till import moves into till's database once; operators would enter it
+	// in till's console.
+	"till-setup.toml": `
 [[apps]]
 id = "@APP_ID@"
 keys = ["@TILL_KEY@"]
@@ -217,16 +212,25 @@ credit = 50000
 credit_currency = "mcu"
 user_selectable = true
 
-[auth]
-issuer = "@ISSUER@"
-jwks_url = "http://127.0.0.1:27101/.well-known/jwks.json"
-gateway_secrets = ["@IDENTITY@"]
-
 [stripe]
 base_url = "http://127.0.0.1:27161"
 secret_key = "sk_test_fake"
 webhook_secrets = ["@STRIPE_HOOK@"]
 api_version = "2026-11-17.clover"
+`,
+	"till.toml": `
+http = { addr = "127.0.0.1:27121" }
+grpc = { addr = "127.0.0.1:27122" }
+internal = { addr = "127.0.0.1:27123" }
+database = { url = "postgres://luminyra@127.0.0.1:27032/till?sslmode=disable", password = "@PG_PASSWORD@", max_open_conns = 20 }
+events = { enabled = true, nats = { url = "nats://127.0.0.1:27042" } }
+secrets = { key = "@TILL_SEAL@" }
+channels = { allow_networks = ["127.0.0.0/8"] } # the fake Stripe and the app
+
+[auth]
+issuer = "@ISSUER@"
+jwks_url = "http://127.0.0.1:27101/.well-known/jwks.json"
+gateway_secrets = ["@IDENTITY@"]
 
 [payments]
 currencies = ["usd"]

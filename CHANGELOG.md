@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `ward.viewer_roles`, `ward.editor_roles` and `ward.publisher_roles` of the control plane name the roles in the ward app of `ward.app` that make somebody a viewer, an editor or a publisher. The defaults take `quay.viewer`, `quay.editor` and `quay.publisher` besides `viewer`, `editor` and `publisher`, so nothing changes until you set them. In an app that several services share, give people only the new names, and [stop taking the plain ones](README.md#running-the-control-plane): a `publisher` there could publish in every service. An older control plane refuses the three settings: take them out before going back.
 
+### Changed
+
+- `examples/platform` and `examples/chain` set till up with `till import`, as its apps and providers are in its database now. A platform from before needs a new database of till's.
+
 ### Fixed
 
 - The app of `examples/chain` opens its database with `cask/postgres`, so that its first requests after a restart of PostgreSQL do not fail; the checks no longer wait before they make them.

@@ -1,35 +1,16 @@
-# till, the payment service. up.sh fills the @...@ values: by default
-# stripe.base_url is the fake Stripe of compose.yaml (stripe-fake), with its
-# made-up key and signing secret; with STRIPE_SECRET_KEY set, Stripe's own
-# test mode, with the secret of stripe listen and the prices up.sh found or
-# made there.
-[[apps]]
-id = "@APP_ID@"
-keys = ["@TILL_KEY@"]
-top_up = { currencies = ["usd"], min = 500, max = 50000 }
+# till, the payment service. The Demo app and Stripe are in its database, from
+# till-setup.toml. up.sh fills the @...@ values.
+[secrets]
+key = "@TILL_SEAL@"
 
-[[apps.plans]]
-id = "pro-monthly"
-name = "Pro"
-stripe_price = "@PRICE_PRO@"
-trial_days = 14
-user_selectable = true
-
-[[apps.plans]]
-id = "team-monthly"
-name = "Team"
-stripe_price = "@PRICE_TEAM@"
+# The fake Stripe is on Docker's network.
+[channels]
+allow_networks = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]
 
 [auth]
 issuer = "http://auth.localhost:8080"
 jwks_url = "https://ward:8080/.well-known/jwks.json"
 gateway_secrets = ["@IDENTITY@"]
-
-[stripe]
-base_url = "@STRIPE_BASE_URL@"
-secret_key = "@STRIPE_KEY@"
-webhook_secrets = ["@STRIPE_WEBHOOK_SECRET@"]
-api_version = "2026-11-17.clover"
 
 # Short, so that the demo settles what no webhook told within seconds.
 [payments]

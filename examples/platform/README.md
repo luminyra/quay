@@ -70,6 +70,8 @@ curl -s http://127.0.0.1:18082/v1/customers/user-1/balances/USD -H "Authorizatio
 
 The fake forgets everything when its container restarts; till's poller then finds the old Stripe objects missing. Disputes, payouts and refunds that settle later are not simulated. till polls Stripe every 5 seconds here, for what no event settled after 15.
 
+The app, its plans and Stripe are in till's database, where `up.sh` puts them once with `till import` from [`config/till-setup.toml`](config/till-setup.toml). till stays with the Stripe account that it was set up with: to go from the fake to test mode or back, delete till's database first, as `up.sh` then says.
+
 **Stripe's test mode.** With a key of your account's test mode, till pays through Stripe itself:
 
 ```sh

@@ -96,7 +96,7 @@ func (s *suite) setupWard() (string, error) {
 }
 
 func (s *suite) setupServices() (string, error) {
-	if err := s.render("quay.toml", "weir.toml", "till.toml", "bell.toml", "mast.toml", "crate.toml", "murmur.toml", "templates/en.toml", "templates/zh-CN.toml"); err != nil {
+	if err := s.render("quay.toml", "weir.toml", "till.toml", "till-setup.toml", "bell.toml", "mast.toml", "crate.toml", "murmur.toml", "templates/en.toml", "templates/zh-CN.toml"); err != nil {
 		return "", err
 	}
 	config := func(n string) []string { return []string{"-config", s.path("config", n+".toml")} }
@@ -109,6 +109,14 @@ func (s *suite) setupServices() (string, error) {
 		if err := serve(port, h); err != nil {
 			return "", err
 		}
+	}
+	// The apps and Stripe are in till's database. The fake answers meanwhile:
+	// till asks it whose account the key is of.
+	if err := s.ready(s.ctx, "stripe-fake"); err != nil {
+		return "", err
+	}
+	if out, err := exec.Command(s.path("bin", "till"), append([]string{"import", s.path("config", "till-setup.toml"), "-yes"}, config("till")...)...).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("till import: %w: %s", err, out)
 	}
 	// Each configuration passes its own service's check first.
 	for _, n := range []string{"till", "bell", "mast", "crate", "murmur", "quay"} {
