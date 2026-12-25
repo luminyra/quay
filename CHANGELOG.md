@@ -6,8 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-26
+
+Released as `v0.19.0`.
+
 ### Added
 
+- quay tells systemd when it is ready, if its unit has `Type=notify`: `systemctl start` and `restart` wait for that, and fail if quay does not start.
 - `[registration]` lists a gateway in Consul, as `quay`, while it is ready: gateways are told apart by an ID of host name, port and process and by their `node`, and leave Consul before their listeners close. Nothing that the gateway serves waits for Consul, and a Consul that never answers holds up the exit by seconds, less than `docker stop` allows. A binary upgrade registers the new process before the old one leaves. It is off unless `enabled`. `examples/platform` turns it on.
 - The control plane answers a handler's panic with 500 instead of closing the connection, and unknown paths and methods under `/v1/` in the form of its other errors.
 - `examples/chain`: an example app on ward, weir, till, bell, mast and quay, and a program that checks the chain from signing in to being charged, told and switched, also while services are killed. `examples/chain/run.sh` builds, runs, checks and removes it all. The app charges for model calls with till's `sdk/usage` and weir's `sdk/meter`: it holds what the prompt and the longest answer may cost, takes what weir says the call did cost, and nothing for an answer that weir withheld.
