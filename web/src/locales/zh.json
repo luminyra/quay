@@ -96,7 +96,8 @@
     "BODY_TOO_LARGE": "请求太大，控制平面最多接受 {{limit}} 字节。",
     "CONFIGURATION_REJECTED": "网关不会接受这份配置。",
     "KEYS_UNAVAILABLE": "控制平面暂时连不上 ward，无法确认你的身份。请稍后重试。",
-    "INTERNAL": "控制平面出错了，原因在它的日志里。"
+    "INTERNAL": "控制平面出错了，原因在它的日志里。",
+    "UNREACHABLE": "连不上服务器。请检查网络，并确认控制平面正在运行，然后重试。"
   },
   "noRole": {
     "title": "无权访问此控制平面",

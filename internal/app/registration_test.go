@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -191,7 +192,50 @@ func TestRegistrationSilentConsul(t *testing.T) {
 		t.Errorf("not serving after %v", time.Since(began))
 	}
 	began = time.Now()
-	if err := q.stop(); err != nil || time.Since(began) > 9*time.Second {
+	// docker stop kills after ten seconds.
+	if err := q.stop(); err != nil || time.Since(began) > 7*time.Second {
 		t.Errorf("stop took %v: %v", time.Since(began), err)
+	}
+}
+
+// A lifecycle.withdraw_timeout shorter than the announce timeout shortens the
+// exit, and does not make it a failure.
+func TestRegistrationShortWithdrawal(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	q := start(t, registering("http://"+l.Addr().String(), "gateway.internal:8080")+"lifecycle: {withdraw_timeout: 600ms}\n")
+	began := time.Now()
+	if err := q.stop(); err != nil || time.Since(began) > 5*time.Second {
+		t.Errorf("stop took %v: %v", time.Since(began), err)
+	}
+}
+
+// A section that is off is not looked at, whatever it says.
+func TestRegistrationOff(t *testing.T) {
+	q := start(t, strings.Replace(registering("consul:8500", "nonsense"), "enabled: true", "enabled: false", 1),
+		map[string]string{"QUAY_REGISTRATION_ANNOUNCE_TIMEOUT": "-1s"})
+	if !q.serves() {
+		t.Error("does not serve")
+	}
+}
+
+// Under a control plane the entry has the node name that the control plane
+// lists the gateway by.
+func TestRegistrationNode(t *testing.T) {
+	agent, url := newConsulAgent(t)
+	c := newControlPlane(t)
+	c.publish(managedDoc("http://127.0.0.1:1", "/only"))
+	startTOML(t, nodeFile(c.server.URL, filepath.Join(t.TempDir(), "revision"))+`
+[registration]
+enabled = true
+address = "gateway.internal:8080"
+consul.addr = "`+url+`"
+`, map[string]string{"GREETING": "hello"})
+	waitFor(t, func() bool { return len(agent.entries()) == 1 })
+	if got := agent.entries()[0].Meta["node"]; got != "gw-test" {
+		t.Errorf("node %q, want control.node, gw-test", got)
 	}
 }

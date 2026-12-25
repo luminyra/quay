@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"syscall"
+	"time"
 
 	"github.com/luminyra/conf"
 	"github.com/luminyra/disc"
@@ -165,6 +167,11 @@ func newService(c *ioc.Container) (*Service, error) {
 		return nil, srv.UsageError(err)
 	}
 
+	announcer, err := newRegistration(cfg.Config, w, logger)
+	if err != nil {
+		return nil, srv.UsageError(fmt.Errorf("registration: %w", err))
+	}
+
 	var binder srv.Binder = srv.ListenConfig{}
 	if u := cfg.Upgrade; u.Enabled {
 		upgrader, err := srv.NewUpgrader(srv.UpgradeConfig{
@@ -174,7 +181,13 @@ func newService(c *ioc.Container) (*Service, error) {
 			return nil, err
 		}
 		binder = upgrader
-		service.Add(srv.Serve("upgrader", upgrader))
+		if announcer != nil {
+			// Half the time that the old process allows for all of it.
+			patience := cmp.Or(u.ReadyTimeout, time.Minute) / 2
+			service.Add(srv.Serve("upgrader", handover{upgrader, announcer.attempted, patience}))
+		} else {
+			service.Add(srv.Serve("upgrader", upgrader))
+		}
 	}
 
 	servers := map[string]interface{ Addr() net.Addr }{}
@@ -248,10 +261,6 @@ func newService(c *ioc.Container) (*Service, error) {
 			}
 		}),
 	)
-	announcer, err := newRegistration(cfg.Config, w, logger)
-	if err != nil {
-		return nil, srv.UsageError(fmt.Errorf("registration: %w", err))
-	}
 	if announcer != nil {
 		// After the listeners, so that it leaves Consul before they close.
 		service.Add(srv.Serve("announce", announcer))

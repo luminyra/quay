@@ -1,7 +1,6 @@
 package config
 
 import (
-	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -85,38 +84,6 @@ func (c *Config) Validate() error {
 	c.validateRoutes(p, providers, clients, clusters)
 	c.validateShared(p)
 	return p.Err()
-}
-
-// WithdrawTimeout is how long a shutdown waits for the gateway to leave
-// Consul, while it still serves: lifecycle.withdraw_timeout when set, or else
-// long enough for a registration still under way and the withdrawal after it
-// to time out, so that a Consul that never answers is no failure.
-func (c *Config) WithdrawTimeout() time.Duration {
-	if !c.Registration.Enabled || c.Lifecycle.WithdrawTimeout != 0 {
-		return c.Lifecycle.WithdrawTimeout
-	}
-	return 2*cmp.Or(c.Registration.Announce.Timeout, 5*time.Second) + time.Second
-}
-
-// validateRegistration finds now what would otherwise stop the gateway once
-// its listeners are open.
-func (c *Config) validateRegistration(p *veto.Collector) {
-	host, port, err := net.SplitHostPort(c.Registration.Address)
-	ip := net.ParseIP(host)
-	n, portErr := strconv.ParseUint(port, 10, 16)
-	switch {
-	case c.Registration.Address == "":
-		p.Addf("registration.address", "is required: the host:port at which others reach this gateway")
-	case err != nil || host == "" || portErr != nil || n == 0:
-		p.Addf("registration.address", "must be host:port")
-	case ip != nil && ip.IsUnspecified():
-		p.Addf("registration.address", "must name a reachable host, not a wildcard")
-	}
-	life := c.Lifecycle
-	life.WithdrawTimeout = c.WithdrawTimeout()
-	if c.Lifecycle.Validate() == nil && life.Validate() != nil {
-		p.Addf("registration.announce.timeout", "leaves no time to shut down: twice it, a second and lifecycle.drain_delay must be less than lifecycle.shutdown_timeout")
-	}
 }
 
 func (c *Config) validateServer(p *veto.Collector) {

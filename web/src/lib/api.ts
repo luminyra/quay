@@ -32,6 +32,22 @@ export class ApiError extends Error {
   }
 }
 
+// ask is a fetch whose failure says that no answer came. The browser's own
+// words for that, such as "Failed to fetch", are English and explain nothing.
+async function ask(url: URL, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (cause) {
+    throw unreachable(cause);
+  }
+}
+
+function unreachable(cause: unknown): ApiError {
+  const e = new ApiError(0, i18next.t("errors.UNREACHABLE"), [], "UNREACHABLE");
+  e.cause = cause;
+  return e;
+}
+
 export interface ConsoleConfig {
   server: string;
 }
@@ -49,7 +65,7 @@ export function setBearer(get: () => Promise<string>, onRejected: () => void = (
 
 // config reads config.json and points the API at its server.
 export async function config(): Promise<ConsoleConfig> {
-  const res = await fetch(new URL("config.json", document.baseURI), { cache: "no-store" });
+  const res = await ask(new URL("config.json", document.baseURI), { cache: "no-store" });
   // No config.json means the console's own origin. A host that answers
   // every path with index.html, as single-page hosts and the dev server
   // do, says so with an HTML page rather than a 404.
@@ -97,14 +113,16 @@ export async function request<T>(method: string, path: string, opts: Options = {
   const headers: Record<string, string> = { "Accept-Language": i18next.resolvedLanguage === "zh" ? "zh-CN" : "en" };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (opts.body !== undefined) headers["Content-Type"] = opts.raw ?? "application/json";
-  const res = await fetch(url(path, opts.query), {
+  const res = await ask(url(path, opts.query), {
     method,
     headers,
     credentials: "omit",
     body: opts.body === undefined ? undefined : opts.raw ? String(opts.body) : JSON.stringify(opts.body),
   });
   if (res.status === 204) return undefined as T;
-  const text = await res.text();
+  const text = await res.text().catch((cause: unknown) => {
+    throw unreachable(cause); // the connection broke off
+  });
   if (!res.ok) {
     if (res.status === 401 && opts.token === undefined) rejected();
     throw failure(res.status, text, res.statusText);

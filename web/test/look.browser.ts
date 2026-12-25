@@ -205,6 +205,20 @@ describe("what people come to do", () => {
     }
   });
 
+  test("no connection is said in the console's language, not the browser's", async () => {
+    for (const [locale, words] of [["zh-CN", "连不上服务器。请检查网络，并确认控制平面正在运行，然后重试。"], ["en-US", "The server cannot be reached. Check your network and that the control plane is running, then try again."]] as const) {
+      for (const path of ["**/v1/draft", "**/config.json"]) {
+        const { page, close } = await open("overview", { locale });
+        await page.route(path, (route) => route.abort("internetdisconnected"));
+        await page.goto(`${base}/#/draft`);
+        await page.reload();
+        await page.getByText(words).first().waitFor();
+        assert.equal(await page.getByText("Failed to fetch").count(), 0, path);
+        await close();
+      }
+    }
+  });
+
   test("the flow of routes cuts no name on a small laptop", async () => {
     const { page, close } = await open("routes");
     for (const width of [1024, 1280]) {

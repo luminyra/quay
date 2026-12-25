@@ -335,12 +335,16 @@ func TestRegistration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := cfg.WithdrawTimeout(); got != 11*time.Second {
+	if got := cfg.WithdrawTimeout(); got != 5*time.Second {
 		t.Errorf("withdraw timeout %v", got)
 	}
 	cfg.Lifecycle.WithdrawTimeout = 3 * time.Second
 	if got := cfg.WithdrawTimeout(); got != 3*time.Second {
 		t.Errorf("lifecycle's withdraw timeout became %v", got)
+	}
+	// A registration under way and the withdrawal after it fit in it.
+	if got := cfg.ServiceConfig().Announce.Timeout; got != time.Second {
+		t.Errorf("announce timeout %v within lifecycle's", got)
 	}
 	if data, err := cfg.Redacted(); err != nil || strings.Contains(string(data), "agent-secret") {
 		t.Errorf("redacted: %v\n%s", err, data)
@@ -351,7 +355,9 @@ func TestRegistration(t *testing.T) {
 		"no host":     {`{enabled: true, address: ":8080"}`, "registration.address"},
 		"named port":  {`{enabled: true, address: "gateway:http"}`, "registration.address"},
 		"slow":        {`{enabled: true, address: "gateway:8080", announce: {timeout: 15s}}`, "registration.announce.timeout"},
-		"disabled":    {`{enabled: false, address: "nonsense"}`, ""},
+		"agent":       {`{enabled: true, address: "gateway:8080", consul: {addr: "consul:8500"}}`, "registration.consul.addr"},
+		"negative":    {`{enabled: true, address: "gateway:8080", announce: {timeout: -1s}}`, "registration.announce.timeout"},
+		"disabled":    {`{enabled: false, address: "nonsense", consul: {addr: "consul:8500", ttl: -1s}, announce: {timeout: -1s}}`, ""},
 		"unknown key": {`{enabled: true, addres: x}`, "addres"},
 	} {
 		_, err := decode(t, valid+"\nregistration: "+c.section+"\n")

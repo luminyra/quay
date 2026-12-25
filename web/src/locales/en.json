@@ -96,7 +96,8 @@
     "BODY_TOO_LARGE": "The request is larger than the {{limit}} bytes that the control plane takes.",
     "CONFIGURATION_REJECTED": "The gateways would refuse this configuration.",
     "KEYS_UNAVAILABLE": "The control plane cannot reach ward to check who you are. Try again in a moment.",
-    "INTERNAL": "Something went wrong in the control plane. Its log says what."
+    "INTERNAL": "Something went wrong in the control plane. Its log says what.",
+    "UNREACHABLE": "The server cannot be reached. Check your network and that the control plane is running, then try again."
   },
   "noRole": {
     "title": "No access to this control plane",

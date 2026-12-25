@@ -5,10 +5,13 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"sync"
+	"time"
 
 	"github.com/luminyra/disc"
 	discconsul "github.com/luminyra/disc/consul"
 	"github.com/luminyra/quay/internal/config"
+	"github.com/luminyra/srv"
 )
 
 // serviceName is what gateways register as in Consul. The control plane is
@@ -20,12 +23,27 @@ const serviceName = "quay"
 // neither delays the start nor makes the shutdown fail.
 type registration struct {
 	*disc.Announcer
-	logger *slog.Logger
+	logger    *slog.Logger
+	once      sync.Once
+	attempted chan struct{} // closed after the first attempt to register
+}
+
+// leaveTimeout bounds the last try to leave Consul, after the withdrawal
+// that SetReady(false) waited for has failed.
+const leaveTimeout = time.Second
+
+// SetReady registers or withdraws the gateway, for at most the announce
+// timeout.
+func (r *registration) SetReady(ready bool) {
+	r.Announcer.SetReady(ready)
+	r.once.Do(func() { close(r.attempted) })
 }
 
 // Shutdown leaves Consul. An entry that cannot be withdrawn fails its check
 // and goes by itself, so that is worth a warning, not a failed exit.
 func (r *registration) Shutdown(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, leaveTimeout)
+	defer cancel()
 	if err := r.Announcer.Shutdown(ctx); err != nil {
 		r.logger.Warn("cannot leave Consul; the entry expires by itself", slog.Any("error", err))
 	}
@@ -50,11 +68,33 @@ func newRegistration(cfg *config.Config, w wiring, logger *slog.Logger) (*regist
 	if w.options.Version != "" {
 		meta["version"] = w.options.Version
 	}
-	_, announcer, err := discconsul.Join(cfg.Registration, serviceName, meta, logger)
+	_, announcer, err := discconsul.Join(cfg.ServiceConfig(), serviceName, meta, logger)
 	if err != nil {
 		return nil, err
 	}
-	return &registration{announcer, logger}, nil
+	return &registration{Announcer: announcer, logger: logger, attempted: make(chan struct{})}, nil
+}
+
+// handover is the upgrader of a gateway that registers. In a binary upgrade
+// the new process tries to register before it tells the old one to leave, so
+// that Consul lists one of them throughout.
+type handover struct {
+	*srv.Upgrader
+	announced <-chan struct{}
+	patience  time.Duration
+}
+
+// SetReady waits for the registration only in the new process of an upgrade,
+// and for no more than patience, so that a Consul that never answers does not
+// make the upgrade fail.
+func (h handover) SetReady(ready bool) {
+	if ready && h.HasParent() {
+		select {
+		case <-h.announced:
+		case <-time.After(h.patience):
+		}
+	}
+	h.Upgrader.SetReady(ready)
 }
 
 // registeredProtocol is what the listener on the registered port speaks. A

@@ -212,13 +212,15 @@ consul = { addr = "http://127.0.0.1:8500", token = "${CONSUL_HTTP_TOKEN}" }
 | `name` | `quay` | the service name |
 | `zone` | none | locality of the instance, for balancers that prefer nearby ones |
 | `consul` | | `addr` (`http://127.0.0.1:8500`), `token`, `ttl` (`15s`), `deregister_after` (`1m`), `zone_meta` (`zone`) |
-| `announce.timeout` | `5s` | time limit of each registration and withdrawal |
+| `announce.timeout` | `2s` | time limit of each registration and withdrawal |
 
 `QUAY_REGISTRATION_` variables set the same, such as `QUAY_REGISTRATION_ENABLED`, `QUAY_REGISTRATION_ADDRESS` and `QUAY_REGISTRATION_CONSUL_TOKEN`. With ACLs, the token needs `service:write` on the name.
 
 - **Instances.** All gateways share the name. Each entry's ID is `quay-<host name>-<port>-<process ID>`, so gateways on one host, and the two processes of a binary upgrade, stay apart. Its metadata has `node`, which is `control.node` or else the host name, as the control plane lists the gateway; `version`; and `protocol`: `https` or `tcp` when the listener on the address's port has `tls` or `tcp`, else `http`.
 - **Health.** The entry has a TTL check that the gateway renews every third of `ttl`. It registers once every listener accepts, and withdraws before the listeners close. A gateway that is killed fails its check after `ttl` and is removed `deregister_after` later; the one started in its place has an entry of its own.
-- **Without Consul.** Nothing that quay serves waits for Consul: the gateway starts, is ready and forwards without it, logs a warning, and retries with pauses of up to 30 seconds until it is registered, also after Consul restarts empty. Stopping without Consul logs a warning and exits cleanly. An agent that accepts connections but never answers can hold up the exit for about twice `announce.timeout`, during which the listeners still serve; `lifecycle.withdraw_timeout` sets another limit.
+- **Without Consul.** Nothing that quay serves waits for Consul: the gateway starts, is ready and forwards without it, logs a warning, and retries with pauses of up to 30 seconds until it is registered, also after Consul restarts empty. Stopping without Consul logs a warning and exits cleanly. An agent that accepts connections but never answers holds up the exit by 3 seconds, or 6 while a registration is under way, during which the listeners still serve. Requests in flight drain after that, so where the platform kills a process after a grace period, as `docker stop` does after 10 seconds, give it more time (`stop_grace_period` in Compose), or shorten the wait with `announce.timeout` or `lifecycle.withdraw_timeout`, which allows each step a third of itself.
+- **Binary upgrade.** The new process tries to register before the old one leaves, so Consul lists a gateway throughout. When Consul does not take the registration within `announce.timeout`, the upgrade goes on without it.
+- **Off.** Without `enabled`, nothing in the section is checked.
 
 ### auth.providers
 
