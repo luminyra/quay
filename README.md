@@ -908,9 +908,21 @@ JSON over HTTP under `/v1/`, with `Authorization: Bearer` and a ward access toke
 | `POST /v1/revisions/{n}/rollback` | publisher | `{message, force}`: publishes revision `n`'s content again |
 | `GET /v1/nodes` | viewer | the gateways: `current`, `behind`, `failing` (rejected the active revision) or `offline` (not heard from for twice the long poll and 30 seconds) |
 | `DELETE /v1/nodes/{name}` | publisher | forgets a gateway, which reappears when it next asks |
-| `GET /v1/audit?before=&limit=` | viewer | who changed what, newest first |
+| `GET /v1/audit?actor=&action=&kind=&name=&from=&to=&before=&limit=` | viewer | who changed what, newest first, all of it or what the [filters](#the-audit-log) pick |
 | `GET /v1/node/config?node=&revision=&wait=` | node | the active revision as TOML with `Quay-Revision`, once it is not `revision`; 304 after the wait |
 | `POST /v1/node/report` | node | `{node, quay_version, revision, rejected_revision, error, started_at}` |
+
+#### The audit log
+
+`GET /v1/audit` answers `{items, next}`, newest first; give `next` as `before` for the page after, with the same filters. Without filters it lists the whole log. Of several, an entry fits all:
+
+| Parameter | Picks |
+| --- | --- |
+| `actor` | the changes of one person or key, by the exact name that the log has, such as `key:ci` |
+| `action` | `create`, `update`, `delete`, `import`, `discard_draft`, `publish`, `rollback`, `reset_draft` or `forget_node` |
+| `kind` | changes to resources of a kind: `provider`, `client_policy`, `cluster` or `route` |
+| `name` | changes to what has exactly this name, a resource or a gateway |
+| `from`, `to` | changes from a time on, and before one: RFC 3339, or `YYYY-MM-DD` for the start of that day in UTC |
 
 #### Errors
 

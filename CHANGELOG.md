@@ -6,8 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Before you deploy
+
+- The control plane's `0001_init` changes in place: the audit log gains indexes. A database made by v0.18.0 or v0.19.0 fails cask's checksum check. Stop the control plane, back the database up and run this before the new version starts:
+
+  ```sql
+  BEGIN;
+  CREATE INDEX quay_audit_actor ON quay_audit (actor, id);
+  CREATE INDEX quay_audit_action ON quay_audit (action, id);
+  CREATE INDEX quay_audit_kind ON quay_audit (kind, id);
+  CREATE INDEX quay_audit_name ON quay_audit (name, id);
+  CREATE INDEX quay_audit_at ON quay_audit (at);
+  UPDATE cask_migrations SET checksum = 'c8c983c2272e79703f924c60e33784ef6fdfd8c177feebe12d423f6dfa14d376' WHERE version = 1;
+  COMMIT;
+  ```
+
+  An older control plane does not start on it. To go back, set the checksum to `0252d1c2896c78c6637ec595b98a50e5d09243d41c30146c5aedefb068d431bd` again; the indexes do no harm. Gateways keep the revision they have meanwhile.
+
 ### Added
 
+- `GET /v1/audit` of the control plane takes [`actor`, `action`, `kind`, `name`, `from` and `to`](README.md#the-audit-log), and pages through what they pick. Without them it lists the whole log, as before.
 - examples/chain gives weir the key of another app at ward, and sees that `weir check` names the app and that no application is linked to it.
 - examples/chain kills a flag while its app is turned off at mast, and sees that reach the app's backend.
 - `examples/platform` takes other ports of the machine, and another Compose project: `PORT_CONSUL` and the like in the environment or in `.env`. The defaults stay.

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/luminyra/cask"
@@ -448,11 +449,55 @@ func (s *Store) audit(ctx context.Context, e Entry) error {
 	return err
 }
 
-// Audit returns up to limit entries older than before, newest first. Before
-// 0 starts at the newest.
-func (s *Store) Audit(ctx context.Context, before int64, limit int) ([]Entry, error) {
+// AuditFilter selects entries of the audit log; its zero value selects all.
+type AuditFilter struct {
+	Actor, Action string
+	// Kind and Name are of what was changed. A gateway has a name alone.
+	Kind Kind
+	Name string
+	// From is included, To is not; a zero time is no bound.
+	From, To time.Time
+}
+
+// where is the condition of f and its arguments. It names only what f asks
+// for, so that PostgreSQL finds the index that fits.
+func (f AuditFilter) where(before int64) (string, cask.Args) {
+	conds, args := []string{"TRUE"}, cask.Args{}
+	add := func(cond, name string, v any) {
+		conds = append(conds, cond)
+		args[name] = v
+	}
+	if before != 0 {
+		add("id < @before", "before", before)
+	}
+	if f.Actor != "" {
+		add("actor = @actor", "actor", f.Actor)
+	}
+	if f.Action != "" {
+		add("action = @action", "action", f.Action)
+	}
+	if f.Kind != "" {
+		add("kind = @kind", "kind", string(f.Kind))
+	}
+	if f.Name != "" {
+		add("name = @name", "name", f.Name)
+	}
+	if !f.From.IsZero() {
+		add("at >= @from", "from", f.From.UTC())
+	}
+	if !f.To.IsZero() {
+		add("at < @to", "to", f.To.UTC())
+	}
+	return strings.Join(conds, " AND "), args
+}
+
+// Audit returns up to limit of the entries that f selects and that are older
+// than before, newest first. Before 0 starts at the newest.
+func (s *Store) Audit(ctx context.Context, f AuditFilter, before int64, limit int) ([]Entry, error) {
+	where, args := f.where(before)
+	args["limit"] = limit
 	rows, err := s.db.List[entryRow](ctx, `SELECT id, at, actor, action, kind, name, revision, detail FROM quay_audit
-		WHERE @before = 0 OR id < @before ORDER BY id DESC LIMIT @limit`, cask.Args{"before": before, "limit": limit})
+		WHERE `+where+` ORDER BY id DESC LIMIT @limit`, args)
 	if err != nil {
 		return nil, err
 	}

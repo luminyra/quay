@@ -16,7 +16,7 @@ import (
 // actions returns the actions of the audit log, oldest first.
 func actions(t *testing.T, s *Store) []string {
 	t.Helper()
-	entries, err := s.Audit(t.Context(), 0, 200)
+	entries, err := s.Audit(t.Context(), AuditFilter{}, 0, 200)
 	if err != nil {
 		t.Fatal(err)
 	}

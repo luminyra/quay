@@ -11,11 +11,13 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/seal"
@@ -725,12 +727,52 @@ func (s *Server) forgetNode(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// auditFilter reads which entries of the audit log a request asks for.
+func auditFilter(r *http.Request) (AuditFilter, error) {
+	q := r.URL.Query()
+	f := AuditFilter{Actor: q.Get("actor"), Action: q.Get("action"), Kind: Kind(q.Get("kind")), Name: q.Get("name")}
+	if f.Kind != "" && !f.Kind.Valid() {
+		return f, invalidParameter("kind", "must be provider, client_policy, cluster or route")
+	}
+	// PostgreSQL takes no NUL in a text, which no entry has either.
+	for _, name := range []string{"actor", "action", "name"} {
+		if v := q.Get(name); strings.ContainsRune(v, 0) || !utf8.ValidString(v) {
+			return f, invalidParameter(name, "must be text")
+		}
+	}
+	var err error
+	if f.From, err = moment(q, "from"); err != nil {
+		return f, err
+	}
+	f.To, err = moment(q, "to")
+	return f, err
+}
+
+// moment reads a time, or a day in UTC as its first moment; zero when the
+// query has none.
+func moment(q url.Values, name string) (time.Time, error) {
+	v := q.Get(name)
+	if v == "" {
+		return time.Time{}, nil
+	}
+	for _, layout := range []string{time.RFC3339, time.DateOnly} {
+		if t, err := time.Parse(layout, v); err == nil {
+			return t, nil
+		}
+	}
+	return time.Time{}, invalidParameter(name, "must be RFC 3339 or YYYY-MM-DD")
+}
+
 func (s *Server) auditLog(w http.ResponseWriter, r *http.Request) error {
 	before, limit, err := page(r)
 	if err != nil {
 		return err
 	}
-	entries, err := s.store.Audit(r.Context(), before, limit)
+	f, err := auditFilter(r)
+	if err != nil {
+		return err
+	}
+	entries, err := s.store.Audit(r.Context(), f, before, limit)
 	if err != nil {
 		return err
 	}

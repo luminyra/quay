@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -420,6 +421,105 @@ func TestAPI(t *testing.T) {
 		}
 	}
 	h.want(h.call(RoleViewer, http.MethodGet, "/v1/audit?limit=x", nil), http.StatusBadRequest)
+}
+
+// The audit log is filtered by who, what, on what and when, and paged under
+// the same filters.
+func TestAuditFilters(t *testing.T) {
+	h := newHarness(t, nil)
+	day := time.Date(2026, 3, 9, 23, 30, 0, 0, time.UTC)
+	for i, e := range []Entry{
+		{Actor: "ada", Action: "create", Kind: KindRoute, Name: "echo"},
+		{Actor: "ada", Action: "create", Kind: KindCluster, Name: "echo"},
+		{Actor: "key:ci", Action: "update", Kind: KindRoute, Name: "echo"},
+		{Actor: "key:ci", Action: "publish", Revision: 1},
+		{Actor: "ada", Action: "update", Kind: KindRoute, Name: "other"},
+		{Actor: "ada", Action: "forget_node", Name: "gw-1"},
+	} {
+		h.store.now = func() time.Time { return day.Add(time.Duration(i) * 20 * time.Minute) }
+		if err := h.store.audit(t.Context(), e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.store.now = time.Now
+	type listed struct {
+		Items []Entry `json:"items"`
+		Next  *int64  `json:"next"`
+	}
+	list := func(query string) (out listed) {
+		t.Helper()
+		h.want(h.call(RoleViewer, http.MethodGet, "/v1/audit?"+query, nil), http.StatusOK).json(t, &out)
+		return out
+	}
+	for query, want := range map[string][]int64{
+		"":                                     {6, 5, 4, 3, 2, 1},
+		"actor=&action=&kind=&name=&from=&to=": {6, 5, 4, 3, 2, 1},
+		"actor=ada":                            {6, 5, 2, 1},
+		"actor=key:ci&action=update":           {3},
+		"actor=ad":                             {},
+		"action=nothing":                       {},
+		"kind=route":                           {5, 3, 1},
+		"kind=route&name=echo":                 {3, 1},
+		"name=echo":                            {3, 2, 1},
+		"name=gw-1":                            {6},
+		"from=2026-03-10":                      {6, 5, 4, 3},
+		"to=2026-03-10":                        {2, 1},
+		"from=2026-03-09T23:50:00Z&to=2026-03-10T00:30:00Z": {3, 2},
+		"from=2026-03-10T08:10:00%2B08:00&actor=ada":        {6, 5},
+	} {
+		got := []int64{}
+		for _, e := range list(query).Items {
+			got = append(got, e.ID)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("audit?%s = %v, want %v", query, got, want)
+		}
+	}
+	first := list("actor=ada&limit=3")
+	if len(first.Items) != 3 || first.Next == nil || *first.Next != 2 {
+		t.Fatalf("first page = %+v", first)
+	}
+	if rest := list("actor=ada&limit=3&before=2"); len(rest.Items) != 1 || rest.Items[0].ID != 1 || rest.Next != nil {
+		t.Errorf("second page = %+v", rest)
+	}
+	for _, query := range []string{"kind=x", "from=yesterday", "to=2026-3-1", "actor=%00", "name=%FF"} {
+		h.want(h.call(RoleViewer, http.MethodGet, "/v1/audit?"+query, nil), http.StatusBadRequest)
+	}
+}
+
+// Each filter of the audit log has an index to read by.
+func TestAuditIndexes(t *testing.T) {
+	store := newStore(t)
+	ctx := t.Context()
+	if _, err := store.db.Exec(ctx, `INSERT INTO quay_audit (at, actor, action, kind, name)
+		SELECT TIMESTAMPTZ '2026-01-01' + n * INTERVAL '1 minute', 'a' || n % 500, 'x' || n % 500, 'k' || n % 500, 'n' || n % 500
+		FROM generate_series(1, 50000) n`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.Exec(ctx, "ANALYZE quay_audit"); err != nil {
+		t.Fatal(err)
+	}
+	from := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	for index, f := range map[string]AuditFilter{
+		"quay_audit_actor":  {Actor: "a7"},
+		"quay_audit_action": {Action: "x7"},
+		"quay_audit_kind":   {Kind: "k7"},
+		"quay_audit_name":   {Name: "n7"},
+		"quay_audit_at":     {From: from, To: from.Add(time.Hour)},
+		"quay_audit_pkey":   {},
+	} {
+		where, args := f.where(0)
+		type row struct {
+			Line string `db:"QUERY PLAN"`
+		}
+		plan, err := store.db.List[row](ctx, "EXPLAIN SELECT id FROM quay_audit WHERE "+where+" ORDER BY id DESC LIMIT 50", args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(fmt.Sprint(plan), index) {
+			t.Errorf("%+v does not read by %s: %v", f, index, plan)
+		}
+	}
 }
 
 // Client policies are drafted, checked, published and removed like the other

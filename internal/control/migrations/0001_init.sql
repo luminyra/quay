@@ -59,3 +59,11 @@ CREATE TABLE quay_audit (
 	revision BIGINT NOT NULL DEFAULT 0,
 	detail JSONB NOT NULL DEFAULT '{}'
 );
+-- The log is read a page at a time, newest first, by who made a change, what
+-- they did, what they did it to, or when. A mix of these reads the index of
+-- one and checks the rest.
+CREATE INDEX quay_audit_actor ON quay_audit (actor, id);
+CREATE INDEX quay_audit_action ON quay_audit (action, id);
+CREATE INDEX quay_audit_kind ON quay_audit (kind, id);
+CREATE INDEX quay_audit_name ON quay_audit (name, id);
+CREATE INDEX quay_audit_at ON quay_audit (at);
