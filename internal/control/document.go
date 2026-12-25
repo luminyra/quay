@@ -113,7 +113,7 @@ type managed struct {
 func Parse(data []byte) ([]Resource, error) {
 	var m managed
 	if err := toml.Unmarshal(data, &m); err != nil {
-		return nil, Problems{{Message: "the document holds auth.providers, client_policies, clusters and routes alone: " + withoutValue(err)}}
+		return nil, Problems{{Message: "the document holds auth.providers, client_policies, clusters and routes alone: " + err.Error()}}
 	}
 	var out []Resource
 	var problems Problems
@@ -159,16 +159,6 @@ func Parse(data []byte) ([]Resource, error) {
 		return nil, problems
 	}
 	return out, nil
-}
-
-// tomlValue is a value that a TOML syntax error repeats, such as an unquoted
-// string.
-var tomlValue = regexp.MustCompile(`(invalid [a-z -]+|integer|float) (?:"(?:[^"\\]|\\.)*"|\S+ (out of range))`)
-
-// withoutValue is a syntax error without the value it is about, which may be
-// a secret; the error names the line.
-func withoutValue(err error) string {
-	return strings.TrimSpace(tomlValue.ReplaceAllString(err.Error(), "$1 $2"))
 }
 
 var namePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$`)
