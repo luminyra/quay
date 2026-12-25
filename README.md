@@ -95,6 +95,7 @@ The file is [TOML](https://toml.io). Durations are strings such as `"500ms"`, `"
 | `load_shedding.cpu_threshold` | restart | above 0, at most 1: shed requests with 503 when the process runs short of CPU |
 | `i18n.default_language`, `i18n.directory` | yes | the language of quay's [error messages](#error-messages) |
 | `discovery` | restart | named sources of endpoints |
+| `registration` | restart | list this gateway in [Consul](#registration) |
 | `shared_store` | restart | where the counters of shared rate limits live |
 | `auth.providers` | yes | named ways to authenticate |
 | `auth.identity` | yes | `secret` or `secret_file` (base64 of 32 bytes or more, the file read again on each reload): signs the [identity headers](#identity-headers) |
@@ -192,6 +193,32 @@ Each entry has a name and exactly one of:
 | `dns` | `host` (DNS name, `{service}` replaced; default `{service}`), `port` (default `"9090"`), `srv` (use SRV records), `srv_name` (default `grpc`), `interval` (`15s`) |
 | `consul` | `addr` (`http://127.0.0.1:8500`), `token`, `datacenter`, `wait_time`, `zone_meta` |
 | `k8s` | `namespace` (the pod's own), `port` (Service port name; empty for a single port), `host`, `token_file`, `ca_file`, `watch_timeout` (`5m`); in a pod none is needed |
+
+### registration
+
+`discovery` finds the backends; `registration` lists the gateway itself in Consul, as `quay`, while it is ready, for monitoring and for callers inside the network. The [control plane](#control-plane) lists itself apart, as `quay-control`.
+
+```toml
+[registration]
+enabled = true
+address = "10.0.0.5:8080"                                    # where others reach this gateway
+consul = { addr = "http://127.0.0.1:8500", token = "${CONSUL_HTTP_TOKEN}" }
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `false` | register in Consul |
+| `address` | required | `host:port` at which others reach this gateway: a host they can reach, not a wildcard, and usually the port of a listener |
+| `name` | `quay` | the service name |
+| `zone` | none | locality of the instance, for balancers that prefer nearby ones |
+| `consul` | | `addr` (`http://127.0.0.1:8500`), `token`, `ttl` (`15s`), `deregister_after` (`1m`), `zone_meta` (`zone`) |
+| `announce.timeout` | `5s` | time limit of each registration and withdrawal |
+
+`QUAY_REGISTRATION_` variables set the same, such as `QUAY_REGISTRATION_ENABLED`, `QUAY_REGISTRATION_ADDRESS` and `QUAY_REGISTRATION_CONSUL_TOKEN`. With ACLs, the token needs `service:write` on the name.
+
+- **Instances.** All gateways share the name. Each entry's ID is `quay-<host name>-<port>-<process ID>`, so gateways on one host, and the two processes of a binary upgrade, stay apart. Its metadata has `node`, which is `control.node` or else the host name, as the control plane lists the gateway; `version`; and `protocol`: `https` or `tcp` when the listener on the address's port has `tls` or `tcp`, else `http`.
+- **Health.** The entry has a TTL check that the gateway renews every third of `ttl`. It registers once every listener accepts, and withdraws before the listeners close. A gateway that is killed fails its check after `ttl` and is removed `deregister_after` later; the one started in its place has an entry of its own.
+- **Without Consul.** Nothing that quay serves waits for Consul: the gateway starts, is ready and forwards without it, logs a warning, and retries with pauses of up to 30 seconds until it is registered, also after Consul restarts empty. Stopping without Consul logs a warning and exits cleanly. An agent that accepts connections but never answers can hold up the exit for about twice `announce.timeout`, during which the listeners still serve; `lifecycle.withdraw_timeout` sets another limit.
 
 ### auth.providers
 
@@ -757,7 +784,7 @@ The keys in `examples/control` are public knowledge. Make your own with `quay ap
 
 ### What stays in the gateway's file
 
-The control plane holds `auth.providers`, `client_policies`, `clusters` and `routes`. Everything else belongs to each machine and stays in its file: listeners and their certificates, the admin address, `discovery`, `shared_store`, `auth.identity`, telemetry and `trusted_proxies`. A gateway with a `control` section refuses a file that also has `routes`, `clusters`, `client_policies` or `auth.providers`.
+The control plane holds `auth.providers`, `client_policies`, `clusters` and `routes`. Everything else belongs to each machine and stays in its file: listeners and their certificates, the admin address, `discovery`, `registration`, `shared_store`, `auth.identity`, telemetry and `trusted_proxies`. A gateway with a `control` section refuses a file that also has `routes`, `clusters`, `client_policies` or `auth.providers`.
 
 ```toml
 [control]
@@ -821,7 +848,7 @@ shared_store = true      # the gateways have a shared_store
 
 **Validation.** The control plane checks every revision as a gateway checks its file, with the discovery entries and shared store that `validation` declares. It cannot read the files that a revision names, such as certificates and descriptor sets; a gateway that lacks one rejects the revision and reports it.
 
-**Changes.** Each change to the draft, publication, rollback and removal of a gateway is a command of [writ](https://github.com/luminyra/writ) (`control.PutResource`, `control.DeleteResource`, `control.ImportDraft`, `control.DiscardDraft`, `control.Publish`, `control.Rollback`, `control.ForgetNode`). It runs in one transaction with its audit entries, so a change that cannot be audited is not made. Editors change one resource at a time with the version they read, and a resource that changed meanwhile is refused as `stale`; publications, rollbacks and discards lock the published state and take turns. Waiting gateways and the Consul copy learn of a revision once it has committed. Each command is traced and measured as `writ.call.duration` by operation, and logged: refusals at info level, failures at error level. What gateways report and the Consul copy's progress are written directly.
+**Changes.** Each change to the draft, publication, rollback and removal of a gateway is a command of [writ](https://github.com/luminyra/writ) (`control.PutResource`, `control.DeleteResource`, `control.ImportDraft`, `control.DiscardDraft`, `control.Publish`, `control.Rollback`, `control.ForgetNode`). It runs in one transaction with its audit entries, so a change that cannot be audited is not made. Editors change one resource at a time with the version they read, and a resource that changed meanwhile is refused as `RESOURCE_STALE`; publications, rollbacks and discards lock the published state and take turns. Waiting gateways and the Consul copy learn of a revision once it has committed. Each command is traced and measured as `writ.call.duration` by operation, and logged: refusals at info level, failures at error level. What gateways report and the Consul copy's progress are written directly.
 
 **Consul.** With `consul`, the control plane also keeps a Consul KV entry equal to the active revision's document, checking it every `interval` (`30s`) and after each publication, and rewriting it when it differs. Gateways that read their routes from Consul with `QUAY_CONSUL_KEY` then follow the control plane too, though they do not report what they run.
 
@@ -845,7 +872,7 @@ To keep the routes in Git, run `quay ctl import routes.toml && quay ctl publish 
 
 ### API
 
-JSON over HTTP under `/v1/`, with `Authorization: Bearer` and a ward access token or a key. Errors are `{"error"}`, and conflicts add a `code`: `not_found`, `exists`, `stale`, `no_changes`, `draft_changed` or `dirty` (a rollback over unpublished draft changes); a rejected configuration is 422 with `problems: [{kind, name, field, message}]`.
+JSON over HTTP under `/v1/`, with `Authorization: Bearer` and a ward access token or a key. Errors are `application/problem+json`, [below](#errors).
 
 | Endpoint | Role | Does |
 | --- | --- | --- |
@@ -870,6 +897,58 @@ JSON over HTTP under `/v1/`, with `Authorization: Bearer` and a ward access toke
 | `GET /v1/audit?before=&limit=` | viewer | who changed what, newest first |
 | `GET /v1/node/config?node=&revision=&wait=` | node | the active revision as TOML with `Quay-Revision`, once it is not `revision`; 304 after the wait |
 | `POST /v1/node/report` | node | `{node, quay_version, revision, rejected_revision, error, started_at}` |
+
+#### Errors
+
+An error is [problem details](https://www.rfc-editor.org/rfc/rfc9457) as [trans](https://github.com/luminyra/trans) writes them, like the errors of the gateway and of the other Luminyra services:
+
+```json
+{
+  "type": "https://quay.luminyra.dev/problems/role-required",
+  "title": "Forbidden",
+  "status": 403,
+  "detail": "this needs the publisher role; you have editor",
+  "code": "PERMISSION_DENIED",
+  "details": [
+    {
+      "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+      "reason": "ROLE_REQUIRED",
+      "domain": "quay.luminyra.dev",
+      "metadata": { "required": "publisher", "role": "editor" }
+    }
+  ]
+}
+```
+
+Act on the `reason`, which does not change; `detail` is for people, in English, and the web console has its own words for each reason. `quay ctl` prints the detail with the reason after it.
+
+| Reason | Status | `code` | When | `metadata` |
+| --- | --- | --- | --- | --- |
+| `INVALID_BODY` | 400 | `INVALID_ARGUMENT` | the body is not the JSON that the endpoint takes | |
+| `INVALID_PARAMETER` | 400 | `INVALID_ARGUMENT` | a query parameter, or a report's `node`, is malformed | `parameter` |
+| `SPEC_REQUIRED` | 400 | `INVALID_ARGUMENT` | a resource without `spec` | |
+| `VERSION_REQUIRED` | 400 | `INVALID_ARGUMENT` | a removal without the version that was read | |
+| `MESSAGE_REQUIRED` | 400 | `INVALID_ARGUMENT` | a publication without a message | |
+| `UNAUTHENTICATED` | 401 | `UNAUTHENTICATED` | no token or key, or one that is wrong or has expired | |
+| `NO_ROLE` | 403 | `PERMISSION_DENIED` | a person with none of the three roles | |
+| `ROLE_REQUIRED` | 403 | `PERMISSION_DENIED` | the caller's role does not allow this | `required`, `role` |
+| `ENDPOINT_NOT_FOUND` | 404 | `NOT_FOUND` | no such path under `/v1/` | |
+| `UNKNOWN_KIND` | 404 | `NOT_FOUND` | a resource path with another kind | |
+| `RESOURCE_NOT_FOUND` | 404 | `NOT_FOUND` | the draft has no such resource | `kind`, `name` |
+| `REVISION_NOT_FOUND` | 404 | `NOT_FOUND` | no such revision | `revision` |
+| `GATEWAY_NOT_FOUND` | 404 | `NOT_FOUND` | no gateway of that name | `name` |
+| `NOTHING_PUBLISHED` | 404 | `NOT_FOUND` | a gateway asks before the first revision | |
+| `METHOD_NOT_ALLOWED` | 405 | `UNIMPLEMENTED` | the path takes other methods, which `Allow` lists | `allow` |
+| `RESOURCE_EXISTS` | 409 | `ALREADY_EXISTS` | a new resource whose name is taken | `kind`, `name` |
+| `RESOURCE_STALE` | 409 | `ABORTED` | the resource changed since it was read | `kind`, `name` |
+| `NO_CHANGES` | 409 | `FAILED_PRECONDITION` | the draft, or the revision to go back to, is the active one | `revision` on a rollback |
+| `DRAFT_CHANGED` | 409 | `ABORTED` | the draft is not the one that was reviewed | |
+| `UNPUBLISHED_CHANGES` | 409 | `FAILED_PRECONDITION` | a rollback without `force` would discard changes to the draft | |
+| `BODY_TOO_LARGE` | 413 | `RESOURCE_EXHAUSTED` | the body is larger than 1 MiB | `limit` |
+| `CONFIGURATION_REJECTED` | 422 | `INVALID_ARGUMENT` | a gateway would refuse the configuration | |
+| `KEYS_UNAVAILABLE` | 503 | `UNAVAILABLE` | ward's keys cannot be fetched to check a token | |
+
+A rejected configuration has a second detail, `{"@type": "quay.luminyra.dev/ConfigurationProblems", "problems": [{kind, name, field, message}]}`. A failure of the control plane itself is 500 with the `code` `INTERNAL` and no reason; its cause is in the log alone. A provider's secret that was written out instead of referred to is not repeated in the error or the log.
 
 A resource's `spec` has the keys of the configuration file, as in its `[[routes]]`, `[[clusters]]`, `[[client_policies]]` or `[[auth.providers]]` table, with durations as strings such as `"5s"`.
 
@@ -978,7 +1057,7 @@ discovery = { discoverer = "consul", service = "orders" }
 
 Only instances that pass their checks are used. The token needs `service:read` and `node:read`.
 
-ward, bell, lark, pier, till and weir register themselves in Consul while they are ready through their `[discovery]` section. [`examples/platform`](examples/platform) runs quay in front of them on one machine, with Consul, and checks that they find each other. [`examples/chain`](examples/chain) runs an app on them, with mast too, and checks what its users get, pay and hear, also while services are killed.
+ward, bell, lark, pier, till and weir register themselves in Consul while they are ready through their `[discovery]` section, and a gateway through its [`[registration]`](#registration). [`examples/platform`](examples/platform) runs quay in front of them on one machine, with Consul, and checks that they find each other. [`examples/chain`](examples/chain) runs an app on them, with mast too, and checks what its users get, pay and hear, also while services are killed.
 
 The configuration itself can also live in Consul KV, and quay reloads when the key changes:
 

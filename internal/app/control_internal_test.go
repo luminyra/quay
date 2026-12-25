@@ -16,6 +16,7 @@ import (
 
 	"github.com/luminyra/mint"
 	"github.com/luminyra/quay/internal/config"
+	"github.com/luminyra/quay/internal/problem"
 )
 
 func writeFiles(t *testing.T, files map[string][]byte) string {
@@ -114,12 +115,13 @@ func TestControlClientFetchErrors(t *testing.T) {
 		header, body string
 		want         string
 	}{
-		{http.StatusUnauthorized, "", `{"error":"sign in"}`, "sign in"},
+		{http.StatusUnauthorized, "", `{"title":"Unauthorized","status":401,"detail":"sign in","code":"UNAUTHENTICATED"}`, "sign in"},
 		{http.StatusBadGateway, "", "upstream down\n", "upstream down"},
 		{http.StatusOK, "", "doc", "no Quay-Revision"},
 		{http.StatusOK, "x", "doc", "no Quay-Revision"},
 		{http.StatusOK, "1", strings.Repeat("x", maxConfigBytes+1), "larger than 1 MiB"},
-		{http.StatusNotFound, "", "", "no published revision"},
+		{http.StatusNotFound, "", "404 page not found", "404 Not Found"},
+		{http.StatusNotFound, "", `{"status":404,"detail":"no revision is published yet","details":[` + string(problem.ErrorInfo("NOTHING_PUBLISHED", nil)) + `]}`, "no published revision"},
 	} {
 		status, header, body = tc.status, tc.header, tc.body
 		_, _, err := c.fetch(t.Context(), 0, 0)

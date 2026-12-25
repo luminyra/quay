@@ -37,6 +37,12 @@ otlp_insecure = true
 [discovery.consul]
 consul = { addr = "http://consul:8500" }
 
+# quay is in Consul too, as quay, while it is ready.
+[registration]
+enabled = true
+address = "quay:8080"
+consul = { addr = "http://consul:8500" }
+
 [auth.identity]
 secret_file = "/run/secrets/quay-identity"
 

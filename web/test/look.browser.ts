@@ -197,6 +197,14 @@ describe("what people come to do", () => {
     await close();
   });
 
+  test("a failure says why in the console's language", async () => {
+    for (const [locale, words] of [["zh-CN", "控制平面出错了，原因在它的日志里。"], ["en-US", "Something went wrong in the control plane. Its log says what."]] as const) {
+      const { page, close } = await open("draft", { locale }, "error");
+      await page.getByText(words).first().waitFor();
+      await close();
+    }
+  });
+
   test("the flow of routes cuts no name on a small laptop", async () => {
     const { page, close } = await open("routes");
     for (const width of [1024, 1280]) {

@@ -159,6 +159,7 @@ func newService(c *ioc.Container) (*Service, error) {
 	a := c.Need[*app]()
 	life := cfg.Lifecycle
 	life.Logger = logger
+	life.WithdrawTimeout = cfg.WithdrawTimeout()
 	service, err := srv.New(life)
 	if err != nil {
 		return nil, srv.UsageError(err)
@@ -247,6 +248,14 @@ func newService(c *ioc.Container) (*Service, error) {
 			}
 		}),
 	)
+	announcer, err := newRegistration(cfg.Config, w, logger)
+	if err != nil {
+		return nil, srv.UsageError(fmt.Errorf("registration: %w", err))
+	}
+	if announcer != nil {
+		// After the listeners, so that it leaves Consul before they close.
+		service.Add(srv.Serve("announce", announcer))
+	}
 	if started := w.options.Started; started != nil {
 		service.Add(srv.Hook("started", func(context.Context) error {
 			addrs := map[string]net.Addr{}

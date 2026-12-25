@@ -113,7 +113,7 @@ type managed struct {
 func Parse(data []byte) ([]Resource, error) {
 	var m managed
 	if err := toml.Unmarshal(data, &m); err != nil {
-		return nil, Problems{{Message: "the document holds auth.providers, client_policies, clusters and routes alone: " + err.Error()}}
+		return nil, Problems{{Message: "the document holds auth.providers, client_policies, clusters and routes alone: " + withoutValue(err)}}
 	}
 	var out []Resource
 	var problems Problems
@@ -143,6 +143,12 @@ func Parse(data []byte) ([]Resource, error) {
 			}
 			seen[k][name] = true
 			if err := CheckSpec(k, name, spec); err != nil {
+				// The decoder repeats a value of the wrong type, which must
+				// not be a secret written out.
+				if found := secrets(Resource{Kind: k, Name: name, Spec: spec}); len(found) > 0 {
+					problems = append(problems, found...)
+					continue
+				}
 				problems = append(problems, asProblems(err, Problem{Field: field})...)
 				continue
 			}
@@ -153,6 +159,16 @@ func Parse(data []byte) ([]Resource, error) {
 		return nil, problems
 	}
 	return out, nil
+}
+
+// tomlValue is a value that a TOML syntax error repeats, such as an unquoted
+// string.
+var tomlValue = regexp.MustCompile(`(invalid [a-z -]+|integer|float) (?:"(?:[^"\\]|\\.)*"|\S+ (out of range))`)
+
+// withoutValue is a syntax error without the value it is about, which may be
+// a secret; the error names the line.
+func withoutValue(err error) string {
+	return strings.TrimSpace(tomlValue.ReplaceAllString(err.Error(), "$1 $2"))
 }
 
 var namePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$`)
@@ -330,14 +346,15 @@ func locate(rs []Resource, v veto.Violation) Problem {
 	return p
 }
 
-// secrets reports secrets written into a provider instead of referred to.
+// secrets reports secrets written into a provider instead of referred to,
+// also those that are not even strings.
 func secrets(r Resource) []Problem {
 	if r.Kind != KindProvider {
 		return nil
 	}
 	var out []Problem
 	check := func(field string, v any) {
-		if s, ok := v.(string); ok && s != "" && !reference.MatchString(s) {
+		if s, ok := v.(string); v != nil && (!ok || s != "" && !reference.MatchString(s)) {
 			out = append(out, Problem{Kind: r.Kind, Name: r.Name, Field: field,
 				Message: "is a secret: write a ${NAME} reference that each gateway fills from its environment, or use the _file setting"})
 		}

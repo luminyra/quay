@@ -19,7 +19,7 @@ import (
 
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/seal"
-	"github.com/luminyra/writ"
+	"github.com/luminyra/trans"
 )
 
 // Server serves the control plane's API.
@@ -99,8 +99,39 @@ func (s *Server) Handler() http.Handler {
 
 	handle("GET /v1/node/config", RoleNode, s.nodeConfig)
 	handle("POST /v1/node/report", RoleNode, s.nodeReport)
-	return s.cors(mux)
+	return s.cors(trans.Recover(s.logger)(routed(mux)))
 }
+
+// routed answers what mux has no pattern for as a problem too: 404, or 405
+// with the methods that the path does take.
+func routed(mux *http.ServeMux) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h, pattern := mux.Handler(r)
+		if pattern != "" {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		answer := discarded{header: http.Header{}}
+		h.ServeHTTP(&answer, r)
+		if answer.status != http.StatusMethodNotAllowed {
+			fail(w, r, ErrEndpointNotFound)
+			return
+		}
+		allow := answer.header.Get("Allow")
+		w.Header().Set("Allow", allow)
+		fail(w, r, ErrMethodNotAllowed.with("the endpoint takes "+allow+", not "+r.Method, "allow", allow))
+	})
+}
+
+// discarded keeps the status and header of a response without its body.
+type discarded struct {
+	header http.Header
+	status int
+}
+
+func (d *discarded) Header() http.Header         { return d.header }
+func (d *discarded) WriteHeader(status int)      { d.status = status }
+func (d *discarded) Write(p []byte) (int, error) { return len(p), nil }
 
 // guard admits callers whose role allows need.
 func (s *Server) guard(need Role, h func(http.ResponseWriter, *http.Request) error) http.Handler {
@@ -109,17 +140,17 @@ func (s *Server) guard(need Role, h func(http.ResponseWriter, *http.Request) err
 		switch {
 		case errors.Is(err, seal.ErrKeysUnavailable):
 			s.logger.Warn("cannot fetch ward's keys", slog.Any("error", err))
-			fail(w, http.StatusServiceUnavailable, "ward's keys cannot be fetched; try again")
+			fail(w, r, ErrKeysUnavailable)
 			return
-		case errors.Is(err, errNoRole):
-			fail(w, http.StatusForbidden, err.Error())
+		case errors.Is(err, ErrNoRole):
+			fail(w, r, ErrNoRole)
 			return
 		case err != nil:
 			w.Header().Set("WWW-Authenticate", "Bearer")
-			fail(w, http.StatusUnauthorized, err.Error())
+			fail(w, r, ErrUnauthenticated)
 			return
 		case !c.Role.Allows(need):
-			fail(w, http.StatusForbidden, fmt.Sprintf("this needs the %s role; you have %s", need, c.Role))
+			fail(w, r, roleRequired(need, c.Role))
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
@@ -150,60 +181,31 @@ func (s *Server) cors(next http.Handler) http.Handler {
 	})
 }
 
-type apiError struct {
-	status int
-	msg    string
-}
+// errInternal is what a caller sees of a failure: trans answers an error that
+// says nothing about itself with 500 and the code INTERNAL.
+var errInternal = errors.New("internal error")
 
-func (e apiError) Error() string { return e.msg }
-
-// HTTPStatus lets writ.Log tell a refusal from a failure.
-func (e apiError) HTTPStatus() int { return e.status }
-
-func badRequest(format string, args ...any) error {
-	return apiError{http.StatusBadRequest, fmt.Sprintf(format, args...)}
-}
-
+// failure answers with err: a refusal says why, and anything else is logged
+// here and answered as an internal error that says nothing about it.
 func (s *Server) failure(w http.ResponseWriter, r *http.Request, err error) {
 	if problems, ok := errors.AsType[Problems](err); ok {
-		reply(w, http.StatusUnprocessableEntity, map[string]any{"error": "the configuration is rejected", "problems": problems})
+		fail(w, r, problems)
 		return
 	}
-	if e, ok := errors.AsType[apiError](err); ok {
-		fail(w, e.status, e.msg)
-		return
-	}
-	if errors.Is(err, writ.ErrForbidden) {
-		fail(w, http.StatusForbidden, err.Error())
+	if e, ok := errors.AsType[*Error](err); ok {
+		fail(w, r, e)
 		return
 	}
 	if mbe, ok := errors.AsType[*http.MaxBytesError](err); ok {
-		fail(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("the body is larger than %d bytes", mbe.Limit))
+		limit := strconv.FormatInt(mbe.Limit, 10)
+		fail(w, r, ErrBodyTooLarge.with("the body is larger than "+limit+" bytes", "limit", limit))
 		return
-	}
-	for _, known := range []struct {
-		err    error
-		status int
-		code   string
-	}{
-		{ErrNotFound, http.StatusNotFound, "not_found"}, {ErrExists, http.StatusConflict, "exists"},
-		{ErrStale, http.StatusConflict, "stale"}, {ErrNoChanges, http.StatusConflict, "no_changes"},
-		{ErrDraftChanged, http.StatusConflict, "draft_changed"}, {ErrDirty, http.StatusConflict, "dirty"},
-	} {
-		if errors.Is(err, known.err) {
-			reply(w, known.status, map[string]any{"error": err.Error(), "code": known.code})
-			return
-		}
 	}
 	if r.Context().Err() != nil {
 		return
 	}
 	s.logger.Error("request failed", slog.String("method", r.Method), slog.String("path", r.URL.Path), slog.Any("error", err))
-	fail(w, http.StatusInternalServerError, "internal error")
-}
-
-func fail(w http.ResponseWriter, status int, msg string) {
-	reply(w, status, map[string]any{"error": msg})
+	fail(w, r, errInternal)
 }
 
 func reply(w http.ResponseWriter, status int, v any) error {
@@ -226,12 +228,27 @@ func decode(r *http.Request, v any) error {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			return err
 		}
-		return badRequest("the body is not the JSON expected: %v", err)
+		return ErrInvalidBody.with(ErrInvalidBody.Message + ": " + decodeProblem(err))
 	}
 	if _, err := d.Token(); err != io.EOF {
-		return badRequest("the body is not the JSON expected: more follows the value")
+		return ErrInvalidBody.with(ErrInvalidBody.Message + ": more follows the value")
 	}
 	return nil
+}
+
+// decodeProblem says what is wrong with a body without repeating its values,
+// one of which may be a secret.
+func decodeProblem(err error) string {
+	if e, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
+		if e.Field == "" {
+			return "it is not an object"
+		}
+		return e.Field + " has the wrong type"
+	}
+	if name, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
+		return "unknown field " + name
+	}
+	return "it is not valid JSON"
 }
 
 func (s *Server) login(w http.ResponseWriter, _ *http.Request) {
@@ -369,7 +386,7 @@ func (s *Server) listResources(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	kind := Kind(r.URL.Query().Get("kind"))
 	if kind != "" && !kind.Valid() {
-		return badRequest("kind must be provider, client_policy, cluster or route")
+		return invalidParameter("kind", "must be provider, client_policy, cluster or route")
 	}
 	rev, err := s.published(ctx)
 	if err != nil {
@@ -401,7 +418,7 @@ func (s *Server) listResources(w http.ResponseWriter, r *http.Request) error {
 func pathKind(r *http.Request) (Kind, string, error) {
 	k, name := Kind(r.PathValue("kind")), r.PathValue("name")
 	if !k.Valid() {
-		return "", "", apiError{http.StatusNotFound, "kind must be provider, client_policy, cluster or route"}
+		return "", "", ErrUnknownKind
 	}
 	return k, name, nil
 }
@@ -431,7 +448,7 @@ func (s *Server) putResource(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if in.Spec == nil {
-		return badRequest("spec is required")
+		return ErrSpecRequired
 	}
 	spec, err := FromJSON(in.Spec)
 	if err != nil {
@@ -541,7 +558,7 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request) error {
 	if q := r.URL.Query().Get("revision"); q != "" {
 		n, err := strconv.ParseInt(q, 10, 64)
 		if err != nil {
-			return badRequest("revision must be a number")
+			return invalidParameter("revision", "must be a number")
 		}
 		rev, err := s.store.Revision(ctx, n)
 		if err != nil {
@@ -583,7 +600,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) error {
 func pathRevision(r *http.Request) (int64, error) {
 	n, err := strconv.ParseInt(r.PathValue("n"), 10, 64)
 	if err != nil || n <= 0 {
-		return 0, apiError{http.StatusNotFound, "no such revision"}
+		return 0, ErrRevisionNotFound.with("no such revision", "revision", r.PathValue("n"))
 	}
 	return n, nil
 }
@@ -592,13 +609,13 @@ func page(r *http.Request) (before int64, limit int, err error) {
 	q := r.URL.Query()
 	if v := q.Get("before"); v != "" {
 		if before, err = strconv.ParseInt(v, 10, 64); err != nil {
-			return 0, 0, badRequest("before must be a number")
+			return 0, 0, invalidParameter("before", "must be a number")
 		}
 	}
 	limit = 50
 	if v := q.Get("limit"); v != "" {
 		if limit, err = strconv.Atoi(v); err != nil || limit < 1 || limit > 200 {
-			return 0, 0, badRequest("limit must be between 1 and 200")
+			return 0, 0, invalidParameter("limit", "must be between 1 and 200")
 		}
 	}
 	return before, limit, nil
@@ -645,7 +662,7 @@ func (s *Server) revisionDiff(w http.ResponseWriter, r *http.Request) error {
 	against := n - 1
 	if q := r.URL.Query().Get("against"); q != "" {
 		if against, err = strconv.ParseInt(q, 10, 64); err != nil || against < 0 {
-			return badRequest("against must be a revision number")
+			return invalidParameter("against", "must be a revision number")
 		}
 	}
 	rev, err := s.store.Revision(ctx, n)
@@ -732,14 +749,14 @@ func (s *Server) nodeConfig(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	name := q.Get("node")
 	if !nodeName.MatchString(name) {
-		return badRequest("node must name the gateway: letters, digits, '.', '_', ':' and '-'")
+		return invalidParameter("node", "must name the gateway: letters, digits, '.', '_', ':' and '-'")
 	}
 	have, _ := strconv.ParseInt(q.Get("revision"), 10, 64)
 	wait := s.longPoll
 	if v := q.Get("wait"); v != "" {
 		d, err := time.ParseDuration(v)
 		if err != nil || d < 0 {
-			return badRequest("wait must be a duration such as 30s")
+			return invalidParameter("wait", "must be a duration such as 30s")
 		}
 		wait = min(d, s.longPoll)
 	}
@@ -762,7 +779,7 @@ func (s *Server) nodeConfig(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	if n == 0 {
-		return apiError{http.StatusNotFound, "no revision is published yet"}
+		return ErrNothingPublished
 	}
 	w.Header().Set("Quay-Revision", strconv.FormatInt(n, 10))
 	if n == have {
@@ -806,7 +823,7 @@ func (s *Server) nodeReport(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if !nodeName.MatchString(in.Node) {
-		return badRequest("node must name the gateway")
+		return invalidParameter("node", "must name the gateway")
 	}
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
 	in.Error, in.Version = clip(in.Error, 4096), clip(in.Version, 128)

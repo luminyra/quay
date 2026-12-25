@@ -167,7 +167,7 @@ function ResourceEditor<V extends FieldValues>({ kind, def }: { kind: Kind; def:
     await item.refetch();
   };
 
-  const conflict = save.error instanceof ApiError && save.error.status === 409;
+  const conflict = save.error instanceof ApiError && (save.error.reason === "RESOURCE_EXISTS" || save.error.reason === "RESOURCE_STALE");
   const serverProblems: Problem[] = save.error instanceof ApiError ? save.error.problems : [];
   const draftProblems = (draft.data?.problems ?? []).filter((p) => p.kind === kind && p.name === name);
   const key = kindKey[kind];

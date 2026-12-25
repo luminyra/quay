@@ -34,12 +34,15 @@ type Config struct {
 	TrustedProxies []string              `toml:"trusted_proxies" env:"TRUSTED_PROXIES" reload:"restart"`
 	LoadShedding   *LoadShedding         `toml:"load_shedding" reload:"restart"`
 	Discovery      map[string]Discoverer `toml:"discovery" reload:"restart"`
-	I18n           I18n                  `toml:"i18n" env:"I18N"`
-	SharedStore    *SharedStore          `toml:"shared_store" reload:"restart"`
-	Auth           Auth                  `toml:"auth"`
-	ClientPolicies []ClientPolicy        `toml:"client_policies"`
-	Clusters       []Cluster             `toml:"clusters"`
-	Routes         []Route               `toml:"routes"`
+	// Registration registers this gateway in Consul; Discovery only finds
+	// others.
+	Registration   consul.ServiceConfig `toml:"registration" env:"REGISTRATION" reload:"restart"`
+	I18n           I18n                 `toml:"i18n" env:"I18N"`
+	SharedStore    *SharedStore         `toml:"shared_store" reload:"restart"`
+	Auth           Auth                 `toml:"auth"`
+	ClientPolicies []ClientPolicy       `toml:"client_policies"`
+	Clusters       []Cluster            `toml:"clusters"`
+	Routes         []Route              `toml:"routes"`
 	// Control takes auth.providers, client_policies, clusters and routes from
 	// a control plane instead of this file.
 	Control Control `toml:"control" env:"CONTROL" reload:"restart"`

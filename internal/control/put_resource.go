@@ -10,17 +10,15 @@ type PutResource struct {
 	Version  int64
 }
 
-// Validate decodes the spec as a gateway would, and refuses secrets
-// written out.
+// Validate refuses secrets written out, and decodes the spec as a gateway
+// would.
 func (c PutResource) Validate() error {
 	r := c.Resource
-	if err := CheckSpec(r.Kind, r.Name, r.Spec); err != nil {
-		return err
-	}
+	// Secrets first: the decoder's errors repeat a value of the wrong type.
 	if problems := secrets(r); len(problems) > 0 {
 		return Problems(problems)
 	}
-	return nil
+	return CheckSpec(r.Kind, r.Name, r.Spec)
 }
 
 type putResource struct{ store *Store }

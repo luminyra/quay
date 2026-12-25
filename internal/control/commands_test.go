@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"github.com/luminyra/writ"
@@ -21,7 +19,7 @@ func TestRequires(t *testing.T) {
 	cmd := writ.NewCommand("test.Forget", h, requires(RolePublisher))
 	for _, role := range []Role{"", RoleViewer, RoleEditor, RoleNode} {
 		_, err := cmd.Handle(t.Context(), ForgetNode{By: Caller{Name: "x", Role: role}})
-		if !errors.Is(err, writ.ErrForbidden) || err.Error() != "this needs the publisher role: writ: forbidden" {
+		if !errors.Is(err, writ.ErrForbidden) || !errors.Is(err, ErrRoleRequired) {
 			t.Errorf("%q: %v", role, err)
 		}
 	}
@@ -56,11 +54,11 @@ func TestValidateInputs(t *testing.T) {
 		t.Error(err)
 	}
 	for _, v := range []int64{0, -1} {
-		if err := (DeleteResource{Version: v}).Validate(); !errors.As(err, new(apiError)) {
+		if err := (DeleteResource{Version: v}).Validate(); !errors.Is(err, ErrVersionRequired) {
 			t.Errorf("version %d: %v", v, err)
 		}
 	}
-	if err := (Publish{Message: " \n"}).Validate(); !errors.As(err, new(apiError)) {
+	if err := (Publish{Message: " \n"}).Validate(); !errors.Is(err, ErrMessageRequired) {
 		t.Errorf("blank message: %v", err)
 	}
 	if err := (Publish{Message: "m"}).Validate(); err != nil {
@@ -69,23 +67,18 @@ func TestValidateInputs(t *testing.T) {
 }
 
 func TestRefused(t *testing.T) {
-	for _, err := range []error{
-		Problems{{Message: "bad"}}, fmt.Errorf("x: %w", ErrNotFound), ErrExists, ErrNoChanges, ErrDraftChanged, ErrDirty,
-		staleError{fmt.Errorf("route a: %w", ErrStale), writ.Conflict("route", "a", 1)},
-	} {
-		if !refused(err) {
-			t.Errorf("%v is not refused", err)
-		}
+	if !refused(fmt.Errorf("x: %w", Problems{{Message: "bad"}})) {
+		t.Error("a rejected configuration is a failure")
 	}
 	if refused(errors.New("down")) {
 		t.Error("a failure is refused")
 	}
-	// writ.Log logs refusals, apiError's 4xx included, at info level.
+	// writ.Log logs refusals, an Error's 4xx included, at info level.
 	var levels []slog.Level
 	logger := slog.New(levelRecorder{&levels})
 	cmd := writ.NewCommand("test.Log", writ.Func[error, int](func(_ context.Context, err error) (int, error) { return 0, err }),
 		writ.Log(logger, writ.RefusedWhen(refused)))
-	for _, err := range []error{ErrDirty, badRequest("no"), apiError{http.StatusInternalServerError, "x"}, errors.New("down")} {
+	for _, err := range []error{ErrDirty, refusedAs{ErrStale, writ.Conflict("route", "a", 1)}, ErrKeysUnavailable, errors.New("down")} {
 		_, _ = cmd.Handle(t.Context(), err)
 	}
 	want := []slog.Level{slog.LevelInfo, slog.LevelInfo, slog.LevelError, slog.LevelError}
@@ -94,19 +87,10 @@ func TestRefused(t *testing.T) {
 	}
 }
 
-func TestStaleError(t *testing.T) {
-	err := error(staleError{fmt.Errorf("route a: %w", ErrStale), writ.Conflict("route", "a", 3)})
-	if !errors.Is(err, ErrStale) || !errors.Is(err, writ.ErrConflict) || err.Error() != "route a: "+ErrStale.Error() {
+func TestRefusedAs(t *testing.T) {
+	err := error(refusedAs{aboutResource(ErrStale, KindRoute, "a"), writ.Conflict("route", "a", 3)})
+	if !errors.Is(err, ErrStale) || errors.Is(err, ErrExists) || !errors.Is(err, writ.ErrConflict) || err.Error() != "route a: "+ErrStale.Error() {
 		t.Errorf("%v", err)
-	}
-}
-
-func TestFailureForbidden(t *testing.T) {
-	s := &Server{logger: slog.New(slog.DiscardHandler)}
-	w := httptest.NewRecorder()
-	s.failure(w, httptest.NewRequest(http.MethodGet, "/", nil), fmt.Errorf("this needs the editor role: %w", writ.ErrForbidden))
-	if w.Code != http.StatusForbidden {
-		t.Errorf("status %d: %s", w.Code, w.Body)
 	}
 }
 

@@ -55,7 +55,7 @@ export function RollbackDialog({ number, active, trigger }: { number: number; ac
           toast.success(t("revisions.rolledBack", { number: rev.number }));
           void navigate({ to: "/revisions/$number", params: { number: String(rev.number) } });
         } catch (e) {
-          if (e instanceof ApiError && e.code === "dirty") {
+          if (e instanceof ApiError && e.reason === "UNPUBLISHED_CHANGES") {
             setDirty(true);
             throw new Error(t("revisions.dirty"));
           }

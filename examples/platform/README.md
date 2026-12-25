@@ -75,7 +75,7 @@ STRIPE_SECRET_KEY=sk_test_... ./up.sh
 
 `check.sh` shows:
 
-1. ward, bell, lark, pier, weir, till, mast, coffer and atoll each pass their Consul check, and so does `ward-http`, ward's HTTP listener;
+1. quay, ward, bell, lark, pier, weir, till, mast, coffer and atoll each pass their Consul check, and so does `ward-http`, ward's HTTP listener;
 2. quay routes `auth.localhost` to ward, `api.localhost` to lark, `pay.localhost` to till and `flags.localhost` to mast, and its `ward-grpc` and `till-grpc` clusters hold the `ward:9090` and `till:9090` that Consul reports;
 3. a notification sent to bell is planned with a call to ward, and Jaeger has one trace with the spans of both;
 4. a top-up made with till's backend key for a ward user is paid on the fake's payment page, succeeds through Stripe's webhook and credits the customer, and bell, which reads till's events with its `[till]` section, puts the receipt in the customer's inbox and mails it to Mailpit; another is paid on its Checkout page, which sends the customer on to `success_url`; a Pro subscription becomes active once its first invoice is paid, and its renewal is billed and paid. With Stripe's test mode, one top-up is paid with a test card;

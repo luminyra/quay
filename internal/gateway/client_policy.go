@@ -5,12 +5,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/luminyra/quay/internal/config"
+	"github.com/luminyra/quay/internal/problem"
 	"github.com/luminyra/sl"
 	"github.com/luminyra/trans"
 	"go.opentelemetry.io/otel/attribute"
@@ -24,9 +24,6 @@ import (
 // The client policy turns away clients that are too old for the services
 // behind a route, by the platform and version that they name, and tells those
 // that are getting old that there is an update.
-
-// errorDomain is the domain of the reasons of quay's own errors.
-const errorDomain = "quay.luminyra.dev"
 
 // Response headers of a request that passes with a version below the
 // recommended one.
@@ -228,7 +225,7 @@ func refuseClient(w http.ResponseWriter, r *http.Request, platform *clientPlatfo
 	if g := findGRPCWriter(w); g != nil {
 		g.message, g.code = text, trans.FailedPrecondition
 		g.details = grpcDetails(trans.FailedPrecondition, text, &errdetails.ErrorInfo{
-			Reason: refusal.reason, Domain: errorDomain, Metadata: platform.details,
+			Reason: refusal.reason, Domain: problem.Domain, Metadata: platform.details,
 		})
 	} else if r.ProtoMajor == 1 {
 		// RFC 9110 requires an Upgrade header in a 426, which names protocols
@@ -243,21 +240,9 @@ func refuseClient(w http.ResponseWriter, r *http.Request, platform *clientPlatfo
 	}
 	trans.WriteError(w, r, &clientError{rejection{trans.Problem{
 		Status: http.StatusUpgradeRequired, Code: trans.FailedPrecondition, Message: text,
-		Domain: errorDomain, Reason: refusal.reason,
-		Details: []jsontext.Value{errorInfoJSON(refusal.reason, platform.details)},
+		Domain: problem.Domain, Reason: refusal.reason,
+		Details: []jsontext.Value{problem.ErrorInfo(refusal.reason, platform.details)},
 	}}})
-}
-
-// errorInfoJSON encodes the google.rpc.ErrorInfo of a problem.
-func errorInfoJSON(reason string, metadata map[string]string) jsontext.Value {
-	// A struct of strings always encodes.
-	data, _ := json.Marshal(struct {
-		Type     string            `json:"@type"`
-		Reason   string            `json:"reason"`
-		Domain   string            `json:"domain"`
-		Metadata map[string]string `json:"metadata,omitempty"`
-	}{"type.googleapis.com/google.rpc.ErrorInfo", reason, errorDomain, metadata}, json.Deterministic(true))
-	return data
 }
 
 // grpcDetails returns the grpc-status-details-bin of a status, or "" when it

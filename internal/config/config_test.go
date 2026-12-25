@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/luminyra/codec/toml"
 	"github.com/luminyra/codec/yaml"
@@ -326,5 +327,36 @@ func TestValidateCountsWhatItOmits(t *testing.T) {
 	}
 	if got, want := len(all.Violations)+all.Omitted, len(lanes.Violations)+lanes.Omitted+1; got != want || len(all.Violations) != 100 {
 		t.Errorf("%d problems with %d listed, want %d", got, len(all.Violations), want)
+	}
+}
+
+func TestRegistration(t *testing.T) {
+	cfg, err := decode(t, valid+"\nregistration: {enabled: true, address: \"gateway-1:8080\", consul: {token: agent-secret}}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.WithdrawTimeout(); got != 11*time.Second {
+		t.Errorf("withdraw timeout %v", got)
+	}
+	cfg.Lifecycle.WithdrawTimeout = 3 * time.Second
+	if got := cfg.WithdrawTimeout(); got != 3*time.Second {
+		t.Errorf("lifecycle's withdraw timeout became %v", got)
+	}
+	if data, err := cfg.Redacted(); err != nil || strings.Contains(string(data), "agent-secret") {
+		t.Errorf("redacted: %v\n%s", err, data)
+	}
+	for name, c := range map[string]struct{ section, want string }{
+		"no address":  {`{enabled: true}`, "registration.address"},
+		"wildcard":    {`{enabled: true, address: "0.0.0.0:8080"}`, "registration.address"},
+		"no host":     {`{enabled: true, address: ":8080"}`, "registration.address"},
+		"named port":  {`{enabled: true, address: "gateway:http"}`, "registration.address"},
+		"slow":        {`{enabled: true, address: "gateway:8080", announce: {timeout: 15s}}`, "registration.announce.timeout"},
+		"disabled":    {`{enabled: false, address: "nonsense"}`, ""},
+		"unknown key": {`{enabled: true, addres: x}`, "addres"},
+	} {
+		_, err := decode(t, valid+"\nregistration: "+c.section+"\n")
+		if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
 	}
 }

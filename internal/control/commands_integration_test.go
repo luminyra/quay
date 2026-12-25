@@ -64,7 +64,7 @@ func TestCommands(t *testing.T) {
 	if _, err := cmd.DeleteResource.Handle(ctx, DeleteResource{Acting: editor, Kind: KindCluster, Name: "echo", Version: 1}); !errors.Is(err, writ.ErrConflict) {
 		t.Fatalf("stale delete: %v", err)
 	}
-	if _, err := cmd.DeleteResource.Handle(ctx, DeleteResource{Acting: editor, Kind: KindCluster, Name: "nope", Version: 1}); !errors.Is(err, ErrNotFound) {
+	if _, err := cmd.DeleteResource.Handle(ctx, DeleteResource{Acting: editor, Kind: KindCluster, Name: "nope", Version: 1}); !errors.Is(err, ErrResourceNotFound) {
 		t.Fatalf("delete missing: %v", err)
 	}
 
@@ -115,7 +115,7 @@ func TestCommands(t *testing.T) {
 	if items, err := store.Draft(ctx); err != nil || len(items) != 1 || items[0].UpdatedBy != "pat" {
 		t.Fatalf("draft after the rollback: %+v %v", items, err)
 	}
-	if _, err := cmd.ForgetNode.Handle(ctx, ForgetNode{Acting: publisher, Name: "gw"}); !errors.Is(err, ErrNotFound) {
+	if _, err := cmd.ForgetNode.Handle(ctx, ForgetNode{Acting: publisher, Name: "gw"}); !errors.Is(err, ErrGatewayNotFound) {
 		t.Fatalf("forget a stranger: %v", err)
 	}
 	if err := store.Seen(ctx, "gw", "10.0.0.1"); err != nil {
