@@ -55,8 +55,6 @@ cors_origins = ["https://console.example.com"]
 
 `look_domain`, optional, is the domain above ward and the consoles of a deployment, such as `example.com`, and the same in all of them and in ward's configuration. What is picked in one console, the language, the theme color and the light or dark scheme, and the language or the scheme picked on ward's login page, are then [those of all](https://github.com/luminyra/theme/tree/main/console#one-look-in-all-of-a-deployments-consoles). Without it each console keeps its own.
 
-`consoles`, optional, says where the consoles of the deployment are, by name, such as `{ "ward": "https://ward.example.com", "till": "https://till.example.com" }`, this one among them: `ward`, `weir`, `quay`, `mast`, `coffer`, `bell` and `till` are known. The menu beside the product's name and the search then lead from one to another. Without it there is no menu.
-
 ## Deploy
 
 Upload `dist/` and a `config.json` to any static host or CDN, or run the nginx image:
@@ -66,7 +64,7 @@ docker build -t quay-console .
 docker run -p 8081:80 -e QUAY_CONTROL=https://control.example.com -e QUAY_WARD=https://auth.example.com quay-console
 ```
 
-The image writes `config.json` from `QUAY_CONTROL` and the optional `LOOK_DOMAIN` and `CONSOLES`, the latter as JSON, at start and serves the console with the headers below; `QUAY_WARD` is ward's origin, which the console fetches discovery and tokens from. On another host, set them yourself:
+The image writes `config.json` from `QUAY_CONTROL` and the optional `LOOK_DOMAIN` at start and serves the console with the headers below; `QUAY_WARD` is ward's origin, which the console fetches discovery and tokens from. On another host, set them yourself:
 
 - `Content-Security-Policy: default-src 'self'; img-src 'self' data: https://images.luminyra.dev; style-src 'self'; script-src 'self'; connect-src 'self' https://control.example.com https://auth.example.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, with the control plane's and ward's origins in `connect-src`;
 - `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and `X-Frame-Options: DENY`;
