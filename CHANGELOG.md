@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - `examples/chain`: an example app on ward, weir, till, bell, mast and quay, and a program that checks the chain from signing in to being charged, told and switched, also while services are killed. `examples/chain/run.sh` builds, runs, checks and removes it all. The app charges for model calls with till's `sdk/usage` and weir's `sdk/meter`: it holds what the prompt and the longest answer may cost, takes what weir says the call did cost, and nothing for an answer that weir withheld.
+- `examples/chain` has an account at NATS for the example app, which reads the events of its own app from ward and till, with their SDKs, and is refused every other. The checks hold it to that, and to each event once, over restarts of NATS and with every event sent twice.
 - `examples/platform` has mast, behind quay at `flags.localhost`, with till's payments among its events. `up.sh` adds its secrets, certificate and database to a platform that ran before.
 
 ### Changed

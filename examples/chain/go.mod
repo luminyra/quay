@@ -4,15 +4,18 @@ go 1.27.0
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/luminyra/bell/sdk v0.4.0
-	github.com/luminyra/mast/sdk v0.1.0
+	github.com/luminyra/bell/sdk v0.4.1-0.20261225133424-ac0deac8bce6
+	github.com/luminyra/dove v0.6.0
+	github.com/luminyra/dove/nats v0.9.0
+	github.com/luminyra/mast/sdk v0.1.1-0.20261225133426-09829aaf7db8
 	github.com/luminyra/seal v0.10.0
 	github.com/luminyra/till/api v0.6.1-0.20261224054338-f0337be58a26
-	github.com/luminyra/till/event v0.2.0
-	github.com/luminyra/till/sdk v0.8.1-0.20261224055744-5a9d196bb5ee
+	github.com/luminyra/till/event v0.2.1-0.20261225133232-b656bae35310
+	github.com/luminyra/till/sdk v0.8.1-0.20261225133259-cf0959d0f82a
 	github.com/luminyra/toll v0.5.0
 	github.com/luminyra/vane v0.2.2
-	github.com/luminyra/ward/sdk v0.9.0
+	github.com/luminyra/ward/event v0.4.1-0.20261225132453-ebb39f879226
+	github.com/luminyra/ward/sdk v0.10.1-0.20261225132528-eeaa78b8854e
 	github.com/luminyra/weir/sdk v0.0.0-20261225135527-96ab1c90e631
 	github.com/luminyra/weir/sdk/meter v0.0.0-20261225135558-727b9ec7ce47
 	github.com/nats-io/nats.go v1.56.0
@@ -22,20 +25,19 @@ require (
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/puddle/v2 v2.2.3 // indirect
-	github.com/klauspost/compress v1.20.0 // indirect
+	github.com/klauspost/compress v1.21.0 // indirect
 	github.com/luminyra/bell/api v0.2.0 // indirect
-	github.com/luminyra/bell/event v0.1.0 // indirect
+	github.com/luminyra/bell/event v0.1.1-0.20261225133352-6c141bf72e5d // indirect
 	github.com/luminyra/codec v0.6.0 // indirect
 	github.com/luminyra/coll v0.1.2 // indirect
 	github.com/luminyra/conc v0.6.0 // indirect
 	github.com/luminyra/disc v0.6.0 // indirect
-	github.com/luminyra/dove v0.6.0 // indirect
-	github.com/luminyra/dove/envelope v0.1.0 // indirect
+	github.com/luminyra/dove/envelope v0.1.1-0.20261225132251-f96718b93dd9 // indirect
 	github.com/luminyra/errs v0.2.0 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
 	github.com/luminyra/hail v0.10.0 // indirect
 	github.com/luminyra/mast/api v0.1.0 // indirect
-	github.com/luminyra/mast/event v0.1.0 // indirect
+	github.com/luminyra/mast/event v0.1.1-0.20261225133354-ec6f1c312c38 // indirect
 	github.com/luminyra/resil v0.8.0 // indirect
 	github.com/luminyra/rx v0.3.2 // indirect
 	github.com/luminyra/trans v0.8.0 // indirect
@@ -43,11 +45,10 @@ require (
 	github.com/luminyra/trans/rest v0.7.0 // indirect
 	github.com/luminyra/trans/rpc v0.8.1 // indirect
 	github.com/luminyra/veto v0.4.0 // indirect
-	github.com/luminyra/ward/api v0.7.0 // indirect
-	github.com/luminyra/ward/event v0.3.0 // indirect
-	github.com/nats-io/nkeys v0.4.16 // indirect
+	github.com/luminyra/ward/api v0.8.1-0.20261225132453-ebb39f879226 // indirect
+	github.com/nats-io/nkeys v0.5.1 // indirect
 	github.com/nats-io/nuid v1.0.1 // indirect
-	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect

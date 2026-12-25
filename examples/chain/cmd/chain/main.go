@@ -109,7 +109,7 @@ func main() {
 }
 
 func (s *suite) main(keep bool) int {
-	for _, d := range []string{"config/templates", "state", "home", "pids", "logs"} {
+	for _, d := range []string{"config/templates", "state", "state/nats", "home", "pids", "logs"} {
 		os.RemoveAll(s.path(d))
 		if err := os.MkdirAll(s.path(d), 0o700); err != nil {
 			fmt.Fprintln(os.Stderr, "chain:", err)
@@ -130,6 +130,7 @@ func (s *suite) main(keep bool) int {
 	s.run("notify", s.notify)
 	s.run("flags", s.flags)
 	s.run("faults", s.faults)
+	s.run("events", s.events)
 	s.run("books", s.books)
 	code := s.report(start)
 	if keep {

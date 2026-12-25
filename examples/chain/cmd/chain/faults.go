@@ -409,19 +409,11 @@ func (s *suite) redeliver() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	stream, err := js.Stream(s.ctx, "TILL_EVENTS")
+	sent, err := again(s.ctx, js, "TILL_EVENTS")
 	if err != nil {
 		return "", err
 	}
-	info := stream.CachedInfo().State
-	for seq := info.FirstSeq; err == nil && seq <= info.LastSeq; seq++ {
-		var m *jetstream.RawStreamMsg
-		if m, err = stream.GetMsg(s.ctx, seq); err == nil {
-			again := &nats.Msg{Subject: m.Subject, Data: m.Data, Header: m.Header}
-			again.Header.Del("Nats-Msg-Id") // the stream itself would drop it
-			_, err = js.PublishMsg(s.ctx, again)
-		}
-	}
+	stream, err := js.Stream(s.ctx, "TILL_EVENTS")
 	if err != nil {
 		return "", err
 	}
@@ -438,7 +430,7 @@ func (s *suite) redeliver() (string, error) {
 	}
 	time.Sleep(time.Second)
 	after, err := count()
-	return fmt.Sprintf("%d events again: still %s", info.Msgs, after), errors.Join(err, same("after", after, before), s.told())
+	return fmt.Sprintf("%d events again: still %s", sent, after), errors.Join(err, same("after", after, before), s.told())
 }
 
 // told fails unless every charge was told by one mail, or none to who opted
