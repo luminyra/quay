@@ -139,6 +139,7 @@ func (p *platform) makeSecrets() error {
 		"STRIPE_HOOK":    "whsec_" + hex.EncodeToString(random(24)),
 		"CRATE_KEY":      "crate_sk_" + hex.EncodeToString(random(24)),
 		"MURMUR_KEY":     "murmur_sk_" + hex.EncodeToString(random(24)),
+		"MURMUR_SEAL":    b64(32),
 		"S3_SECRET":      hex.EncodeToString(random(24)),
 		"NATS_APP":       hex.EncodeToString(random(16)),
 	}

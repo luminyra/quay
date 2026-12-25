@@ -78,6 +78,9 @@ if ! grep -q '^CRATE_KEY=' local/secrets.env; then
         echo "S3_SECRET=$(openssl rand -hex 24)"
     } >> local/secrets.env
 fi
+if ! grep -q '^MURMUR_SEAL=' local/secrets.env; then
+    echo "MURMUR_SEAL=$(openssl rand -base64 32)" >> local/secrets.env
+fi
 set -a
 . ./local/secrets.env
 [ -e local/app.env ] && . ./local/app.env
@@ -275,6 +278,13 @@ elif ! grep -qx "TILL_STRIPE_MODE=$STRIPE_MODE" local/till.env; then
     echo "till is set up with the other Stripe account, and stays with it. To begin anew, delete its data:" >&2
     echo "  docker compose rm -sf till && docker compose exec postgres psql -U luminyra -d postgres -c 'DROP DATABASE till' && rm local/till.env" >&2
     exit 1
+fi
+# And into murmur's.
+render murmur-setup.toml murmur
+if [ ! -e local/murmur.env ]; then
+    docker compose run --rm --build --no-deps -v "$PWD/local/murmur-setup.toml:/etc/murmur/setup.toml:ro" murmur \
+        import /etc/murmur/setup.toml -yes -config /etc/murmur/murmur.toml
+    echo 'MURMUR_APPS=imported' > local/murmur.env
 fi
 # shellcheck disable=SC2086 # profiles is empty or one flag and its value
 docker compose $profiles up -d --build

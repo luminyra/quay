@@ -1,0 +1,8 @@
+# What up.sh moves into murmur's database once, with murmur import: the Demo
+# app. up.sh fills the @...@ values.
+[[apps]]
+id = "@APP_ID@"
+keys = ["@MURMUR_KEY@"]
+# A user posts files of their own alone, by crate's keys.
+attachment_prefix = "{author}/"
+reactions = [{ name = "like" }]

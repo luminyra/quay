@@ -1,11 +1,8 @@
 # murmur, the feed service. up.sh fills the @...@ values.
-[[apps]]
-id = "@APP_ID@"
-name = "Demo"
-keys = ["@MURMUR_KEY@"]
-# A user posts files of their own alone, by crate's keys.
-attachment_prefix = "{author}/"
-reactions = [{ name = "like" }]
+# The Demo app is in murmur's database, where up.sh puts it from
+# murmur-setup.toml.
+[secrets]
+key = "@MURMUR_SEAL@"
 
 [auth]
 issuer = "http://auth.localhost:8080"

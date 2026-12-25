@@ -340,9 +340,20 @@ internal = { addr = "127.0.0.1:27193" }
 database = { url = "postgres://luminyra@127.0.0.1:27032/murmur?sslmode=disable", password = "@PG_PASSWORD@", max_open_conns = 10 }
 nats = { url = "nats://127.0.0.1:27042" }
 events = { enabled = true }
-ward = { events = { enabled = true }, secret_keys = { "@APP_ID@" = "@APP_SECRET@" } }
+ward = { events = { enabled = true } }
 cleanup = { interval = "1s" }
 console = { app = "@BELL_CONSOLE@" } # where its operators would read the reports
+secrets = { key = "@MURMUR_SEAL@" }
+
+[auth]
+issuer = "@ISSUER@"
+jwks_url = "http://127.0.0.1:27101/.well-known/jwks.json"
+gateway_secrets = ["@IDENTITY@"]
+jwks = { allow_http = true }
+`,
+	// What murmur import moves into murmur's database.
+	"murmur-setup.toml": `
+ward = { secret_keys = { "@APP_ID@" = "@APP_SECRET@" } }
 
 [[apps]]
 id = "@APP_ID@"
@@ -350,12 +361,6 @@ keys = ["@MURMUR_KEY@"]
 attachment_prefix = "{author}/"
 reactions = [{ name = "like" }]
 reports = { enabled = true, kinds = ["spam"] }
-
-[auth]
-issuer = "@ISSUER@"
-jwks_url = "http://127.0.0.1:27101/.well-known/jwks.json"
-gateway_secrets = ["@IDENTITY@"]
-jwks = { allow_http = true }
 `,
 	"pier.toml": `
 listen = { tcp = "127.0.0.1:27201", ws = "127.0.0.1:27202" }
