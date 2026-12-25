@@ -246,14 +246,11 @@ database = { url = "postgres://luminyra@127.0.0.1:27032/bell?sslmode=disable", p
 nats = { url = "nats://127.0.0.1:27042" }
 till = { enabled = true }
 delivery = { retry_delay = "1s", max_retry_delay = "5s" }
-
-[[apps]]
-id = "@APP_ID@"
-keys = ["@BELL_KEY@"]
-secret_key = "@APP_SECRET@"
-default_locale = "en"
-email = { addr = "127.0.0.1:27025", security = "none", from = "Scribe <noreply@example.test>" }
-feishu = { enabled = true, groups = { ops = { url = "http://127.0.0.1:27173/hook/ops" } } }
+secrets = { key = "@BELL_SECRETS@" }
+# The mail server and the group robot of this run.
+channels = { allow_networks = ["127.0.0.0/8"] }
+# The example app, its channels and its templates are set up as in the console.
+console = { app = "@BELL_CONSOLE@" }
 
 [auth]
 issuer = "@ISSUER@"
@@ -263,41 +260,6 @@ gateway_secrets = ["@IDENTITY@"]
 [ward]
 address = "127.0.0.1:27102"
 insecure = true
-
-[templates]
-dir = "@DIR@/config/templates"
-default_locale = "en"
-categories = [{ name = "usage" }]
-
-[[templates.list]]
-name = "charge.posted"
-category = "usage"
-channels = ["email", "inbox"]
-
-[[templates.list]]
-name = "credit.low"
-category = "usage"
-channels = ["email", "inbox", "feishu"]
-`,
-	"templates/en.toml": `
-[charge.posted]
-email = { subject = "You used {amount} USD", text = "Request {request} used {amount} USD of your credit. {left} USD is left." }
-inbox = { title = "You used {amount} USD", body = "{left} USD is left." }
-
-[credit.low]
-email = { subject = "Your credit has run out", text = "You have {left} USD left, which is not enough for another request. Top up to go on." }
-inbox = { title = "Your credit has run out", body = "{left} USD is left." }
-feishu = { text = "A customer ran out of credit: {left} USD left." }
-`,
-	"templates/zh-CN.toml": `
-[charge.posted]
-email = { subject = "本次使用 {amount} 美元", text = "请求 {request} 使用了 {amount} 美元余额，还剩 {left} 美元。" }
-inbox = { title = "本次使用 {amount} 美元", body = "还剩 {left} 美元。" }
-
-[credit.low]
-email = { subject = "余额不足", text = "余额只剩 {left} 美元，不够再发一次请求。请充值后继续使用。" }
-inbox = { title = "余额不足", body = "还剩 {left} 美元。" }
-feishu = { text = "有客户余额不足：还剩 {left} 美元。" }
 `,
 	"mast.toml": `
 node_id = 1

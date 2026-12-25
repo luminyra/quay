@@ -26,6 +26,7 @@ func (s *suite) setup() {
 		{"ward, with an app and its secret key", s.setupWard},
 		{"start the other services", s.setupServices},
 		{"weir: providers, routes, prices, application", s.setupWeir},
+		{"bell: the app, its key, channels and templates", s.setupBell},
 		{"start the example app", s.setupApp},
 	}
 	for _, st := range steps {
@@ -96,7 +97,10 @@ func (s *suite) setupWard() (string, error) {
 }
 
 func (s *suite) setupServices() (string, error) {
-	if err := s.render("quay.toml", "weir.toml", "till.toml", "till-setup.toml", "bell.toml", "mast.toml", "crate.toml", "murmur.toml", "templates/en.toml", "templates/zh-CN.toml"); err != nil {
+	if err := s.bellOperator(); err != nil {
+		return "", err
+	}
+	if err := s.render("quay.toml", "weir.toml", "till.toml", "till-setup.toml", "bell.toml", "mast.toml", "crate.toml", "murmur.toml"); err != nil {
 		return "", err
 	}
 	config := func(n string) []string { return []string{"-config", s.path("config", n+".toml")} }

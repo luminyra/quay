@@ -36,12 +36,18 @@ if [ ! -e local/secrets.env ]; then
         echo "ADMIN_TOKEN=$(openssl rand -hex 32)"
         echo "ENCRYPTION_KEY=$(openssl rand -base64 32)"
         echo "IDENTITY=$(cat local/identity)"
-        echo "BELL_KEY=bk_$(openssl rand -hex 24)"
+        echo "BELL_SECRETS=$(openssl rand -base64 32)"
         echo "WEIR_KEY=$(openssl rand -base64 32)"
     } > local/secrets.env
     echo "wrote local/secrets.env"
 fi
 # Secrets of services added since local/secrets.env was written.
+if ! grep -q '^BELL_SECRETS=' local/secrets.env; then
+    echo "BELL_SECRETS=$(openssl rand -base64 32)" >> local/secrets.env
+fi
+if ! grep -q '^BELL_OPS_PASSWORD=' local/secrets.env; then
+    echo "BELL_OPS_PASSWORD=$(openssl rand -hex 24)" >> local/secrets.env
+fi
 if ! grep -q '^TILL_KEY=' local/secrets.env; then
     echo "TILL_KEY=till_sk_$(openssl rand -hex 24)" >> local/secrets.env
 fi
@@ -75,6 +81,8 @@ fi
 set -a
 . ./local/secrets.env
 [ -e local/app.env ] && . ./local/app.env
+unset BELL_KEY # bell makes it now, and local/bell.env has it.
+[ -e local/bell.env ] && . ./local/bell.env
 set +a
 SIGNING_KEY=$(cat local/signing-key.pem)
 export SIGNING_KEY
@@ -169,6 +177,28 @@ if [ ! -e local/app.env ]; then
     echo "created the ward app $APP_ID"
 fi
 
+# ward_admin posts the JSON $2 to the path $1 of ward's admin API, and field
+# prints the string $1 of the JSON on stdin, the first one.
+ward_admin() {
+    mtls -sf -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d "$2" "https://127.0.0.1:18080$1"
+}
+field() { sed -n 's/.*"'"$1"'":"\([^"]*\)".*/\1/p' | head -n 1; }
+
+# The ward app of bell's console, with an operator in it.
+if [ -z "${BELL_CONSOLE:-}" ]; then
+    BELL_CONSOLE=$(ward_admin /v1/apps '{"name":"bell"}' | field appId)
+    console_key=$(ward_admin "/v1/apps/$BELL_CONSOLE/secretKeys" '{}' | field secret)
+    ops=$(ward_admin "/v1/apps/$BELL_CONSOLE/users" '{"username":"bell-ops","password":"'"$BELL_OPS_PASSWORD"'"}' | field userId)
+    if [ -z "$BELL_CONSOLE" ] || [ -z "$console_key" ] || [ -z "$ops" ]; then
+        echo "could not create the app of bell's console in ward" >&2
+        exit 1
+    fi
+    mtls -sf -o /dev/null -H "Authorization: Bearer $console_key" -H 'Content-Type: application/json' \
+        -d '{"roles":["bell.admin"]}' "https://127.0.0.1:18080/v1/users/$ops:setRoles"
+    printf 'BELL_CONSOLE=%s\n' "$BELL_CONSOLE" > local/bell.env
+    export BELL_CONSOLE
+fi
+
 # A volume made before a service was added has no database for it.
 for db in ward bell lark weir till coffer atoll mast crate murmur; do
     if ! docker compose exec -T postgres psql -U luminyra -d postgres -tAc \
@@ -247,6 +277,33 @@ fi
 # shellcheck disable=SC2086 # profiles is empty or one flag and its value
 docker compose $profiles up -d --build
 wait_for http://127.0.0.1:9901/readyz
+
+# The Demo app at bell, by the calls of bell's console: a backend key, a mail
+# server, its ward key and a template. bell_admin <method> <path> <json>
+if [ -z "${BELL_KEY:-}" ]; then
+    token=$(mtls -sf -H "X-Ward-App: $BELL_CONSOLE" -H 'Content-Type: application/json' \
+        -d '{"identifier":"bell-ops","password":"'"$BELL_OPS_PASSWORD"'"}' https://127.0.0.1:18080/v1/sessions:login | field accessToken)
+    bell_admin() {
+        mtls -sf -X "$1" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d "$3" "https://127.0.0.1:18081/v1/admin/apps$2"
+    }
+    i=0
+    until mtls -sf -o /dev/null -H "Authorization: Bearer $token" https://127.0.0.1:18081/v1/admin/operator; do
+        i=$((i + 1))
+        [ "$i" -le 60 ] || { echo "bell does not take its operator" >&2; exit 1; }
+        sleep 1
+    done
+    bell_admin POST "" '{"appId":"'"$APP_ID"'","defaultLocale":"en"}' > /dev/null
+    bell_admin PUT "/$APP_ID" '{"revision":"1","enabled":true,"defaultLocale":"en","categories":[{"name":"orders"}]}' > /dev/null
+    bell_admin POST "/$APP_ID:setWardKey" '{"key":"'"$SECRET_KEY"'"}' > /dev/null
+    bell_admin PUT "/$APP_ID/channels/CHANNEL_EMAIL" '{"enabled":true,"settings":{"addr":"mailpit:1025","security":"none","from":"Demo <noreply@example.test>"}}' > /dev/null
+    bell_admin POST "/$APP_ID/templates" '{"name":"order.shipped","content":{"category":"orders","channels":["CHANNEL_INBOX"],
+        "texts":[{"locale":"en","channel":"CHANNEL_INBOX","title":"Order {order} shipped","body":"It is on its way."}]}}' > /dev/null
+    bell_admin POST "/$APP_ID/templates/order.shipped:publish" '{"revision":"1"}' > /dev/null
+    BELL_KEY=$(bell_admin POST "/$APP_ID/keys" '{"name":"check.sh"}' | field secret)
+    [ -n "$BELL_KEY" ] || { echo "could not set the Demo app up at bell" >&2; exit 1; }
+    printf 'BELL_KEY=%s\n' "$BELL_KEY" >> local/bell.env
+    echo "set the Demo app up at bell"
+fi
 
 cat <<EOF
 

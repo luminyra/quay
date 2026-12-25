@@ -48,7 +48,7 @@
 
 The `https` addresses serve mutual TLS: give curl `--cacert local/certs/ca.pem --cert local/certs/check.pem --key local/certs/check.key`.
 
-[`config/`](config) holds the configurations, with `@NAME@` where `up.sh` puts the secrets it made (`local/secrets.env`) and the app it created (`local/app.env`). Running `up.sh` again after pulling a newer `compose.yaml` adds the secrets and databases of new services to what `local/` and the volumes already hold, and starts each service whose configuration changed in a new container. `docker compose --profile stripe down -v && rm -rf local` starts over.
+[`config/`](config) holds the configurations, with `@NAME@` where `up.sh` puts the secrets it made (`local/secrets.env`) and the app it created (`local/app.env`). bell has the Demo app, its key, mail server and template in its database: `up.sh` signs in as an operator of bell's console, `bell-ops`, and sets them up by the calls that the console makes. `local/bell.env` has the key. Running `up.sh` again after pulling a newer `compose.yaml` adds the secrets and databases of new services to what `local/` and the volumes already hold, and starts each service whose configuration changed in a new container. `docker compose --profile stripe down -v && rm -rf local` starts over.
 
 [`examples/chain`](../chain) checks the same services from an app's side: signing in, calling models, being charged and told, and what happens when each of them stops.
 

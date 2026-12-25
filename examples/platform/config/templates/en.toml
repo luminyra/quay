@@ -1,2 +1,0 @@
-[order.shipped]
-inbox = { title = "Order {order} shipped", body = "It is on its way." }

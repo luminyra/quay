@@ -17,7 +17,7 @@ func TestUpAgain(t *testing.T) {
 	dir, bin := t.TempDir(), t.TempDir()
 	for name, body := range map[string]string{
 		"docker": `echo "$*" >> "$DOCKER_LOG"; case "$*" in *psql*) echo 1 ;; esac`,
-		"curl":   `echo '{"appId":"app_1","secret":"sk_1"}'`,
+		"curl":   `echo '{"appId":"app_1","secret":"sk_1","userId":"user_1","accessToken":"t"}'`,
 	} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
 			t.Fatal(err)

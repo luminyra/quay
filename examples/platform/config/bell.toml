@@ -1,9 +1,15 @@
 # bell, the notification service. up.sh fills the @...@ values.
-[[apps]]
-id = "@APP_ID@"
-keys = ["@BELL_KEY@"]
-secret_key = "@SECRET_KEY@"
-email = { addr = "mailpit:1025", security = "none", from = "Demo <noreply@example.test>" }
+# The Demo app, its key, channels and templates are in bell's database: up.sh
+# sets them up as an operator does in the console.
+[secrets]
+key = "@BELL_SECRETS@"
+
+# Mailpit is in the network of Compose.
+[channels]
+allow_networks = ["172.16.0.0/12", "192.168.0.0/16", "10.0.0.0/8"]
+
+[console]
+app = "@BELL_CONSOLE@"
 
 [auth]
 issuer = "http://auth.localhost:8080"
@@ -12,16 +18,6 @@ gateway_secrets = ["@IDENTITY@"]
 
 [ward]
 address = "disc:///ward"
-
-[templates]
-dir = "/etc/bell/templates"
-default_locale = "en"
-categories = [{ name = "orders" }]
-
-[[templates.list]]
-name = "order.shipped"
-category = "orders"
-channels = ["inbox"]
 
 [database]
 url = "postgres://luminyra@postgres:5432/bell?sslmode=disable"

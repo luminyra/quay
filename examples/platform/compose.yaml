@@ -132,7 +132,6 @@ services:
       - ./local/certs/ca.pem:/run/certs/ca.pem:ro
       - ./local/certs/bell.pem:/run/certs/cert.pem:ro
       - ./local/certs/bell.key:/run/certs/key.pem:ro
-      - ./config/templates:/etc/bell/templates:ro
     ports:
       - "127.0.0.1:18081:8080" # the backend API, for check.sh
     depends_on: *infra

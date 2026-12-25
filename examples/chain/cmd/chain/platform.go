@@ -122,7 +122,7 @@ func (p *platform) makeSecrets() error {
 		"ADMIN_TOKEN":    hex.EncodeToString(random(32)),
 		"ENCRYPTION_KEY": b64(32),
 		"IDENTITY":       b64(48),
-		"BELL_KEY":       "bk_" + hex.EncodeToString(random(24)),
+		"BELL_SECRETS":   b64(32),
 		"WEIR_KEY":       b64(32),
 		"TILL_KEY":       "till_sk_" + hex.EncodeToString(random(24)),
 		"TILL_HOOK":      "whsec_" + b64(32),

@@ -44,6 +44,7 @@ type suite struct {
 	seq               int
 	job               *ward.MachineTokens // a machine of the app's
 	jobID             string
+	bellOps           string // the access token of an operator of bell
 	paid              answer // ada's first payment
 	old               string // an access token of ada's, and when it expires
 	oldUntil          time.Time
@@ -138,7 +139,7 @@ func main() {
 }
 
 func (s *suite) main(keep bool) int {
-	for _, d := range []string{"config/templates", "state", "state/nats", "home", "pids", "logs"} {
+	for _, d := range []string{"config", "state", "state/nats", "home", "pids", "logs"} {
 		os.RemoveAll(s.path(d))
 		if err := os.MkdirAll(s.path(d), 0o700); err != nil {
 			fmt.Fprintln(os.Stderr, "chain:", err)
