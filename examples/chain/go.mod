@@ -3,8 +3,8 @@ module github.com/luminyra/quay/examples/chain
 go 1.27.0
 
 require (
-	github.com/jackc/pgx/v5 v5.13.0
 	github.com/luminyra/bell/sdk v0.4.1-0.20261225164921-cfb144ba49f1
+	github.com/luminyra/cask/postgres v0.0.0-20261225170226-fb9edb56c265
 	github.com/luminyra/crate/api v0.1.1-0.20261225143309-7335c706fcca
 	github.com/luminyra/crate/sdk v0.1.1-0.20261225163142-f84b7d75d987
 	github.com/luminyra/dove v0.6.0
@@ -32,6 +32,7 @@ require (
 require (
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
+	github.com/jackc/pgx/v5 v5.13.0 // indirect
 	github.com/jackc/puddle/v2 v2.2.3 // indirect
 	github.com/klauspost/compress v1.21.0 // indirect
 	github.com/luminyra/bell/api v0.2.1-0.20261225143420-44316fcd171f // indirect

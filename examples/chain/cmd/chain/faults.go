@@ -334,18 +334,10 @@ func (s *suite) faults() {
 		c, err := s.agreed(s.ada, id)
 		err = errors.Join(err, same("charge", c.Paid, standard))
 		if s.pia != nil {
-			// A service may answer an error for each connection that the
-			// restart broke and that was used less than a second before;
-			// older ones are tried before they are used again.
-			time.Sleep(time.Until(start.Add(time.Second)))
-			err = errors.Join(err, eventually(s.ctx, 30*time.Second, func() error {
-				f, err := s.uploaded(s.pia, "after the restart")
-				if err != nil {
-					return err
-				}
-				_, err = s.posted(s.pia, s.id("restart"), f...)
-				return err
-			}))
+			// At once: the services do not use the connections that they lost.
+			f, err2 := s.uploaded(s.pia, "after the restart")
+			_, err3 := s.posted(s.pia, "restart", f...)
+			err = errors.Join(err, err2, err3)
 		}
 		return "served again after " + took.Round(10*time.Millisecond).String(), err
 	})

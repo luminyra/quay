@@ -36,8 +36,8 @@ import (
 	"syscall"
 	"time"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
 	bell "github.com/luminyra/bell/sdk"
+	"github.com/luminyra/cask/postgres"
 	crate "github.com/luminyra/crate/sdk"
 	mast "github.com/luminyra/mast/sdk"
 	murmur "github.com/luminyra/murmur/sdk"
@@ -137,7 +137,7 @@ func run(ctx context.Context) error {
 	if err := a.loadKeys(); err != nil {
 		return err
 	}
-	db, err := sql.Open("pgx", env("DATABASE_URL"))
+	db, err := sql.Open(postgres.Driver, env("DATABASE_URL"))
 	if err != nil {
 		return err
 	}

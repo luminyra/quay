@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The app of `examples/chain` opens its database with `cask/postgres`, so that its first requests after a restart of PostgreSQL do not fail; the checks no longer wait before they make them.
 - `examples/platform/up.sh` starts services whose configuration changed in new containers. quay kept its configuration of before, and answered 404 for services that a newer checkout added, until it was restarted by hand.
 - The control plane no longer repeats a provider's secret in an error, or its log, when it was written without quotes or as another type.
 - `examples/platform` and `examples/chain` list quay in mast's `http.trusted_proxies`. mast took all visitors for one address, quay's, with one limit on events between them.
