@@ -4,9 +4,13 @@ package platform_test
 
 import (
 	"encoding/base64"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,8 +25,45 @@ import (
 func TestConfig(t *testing.T) {
 	cfg := load(t, "quay.toml")
 	ward := cfg.Auth.Providers[0]
-	if ward.Kind() != "ward" || len(cfg.Routes) != 7 || len(cfg.Listeners) != 2 {
+	if ward.Kind() != "ward" || len(cfg.Routes) != 8 || len(cfg.Listeners) != 2 {
 		t.Errorf("unexpected configuration: %+v", cfg)
+	}
+}
+
+// TestAuthzStaysInside sends requests through quay.toml to a ward that serves
+// /v1/authz/ to anyone, and sees none arrive there.
+func TestAuthzStaysInside(t *testing.T) {
+	var asked atomic.Bool
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/authz/", func(http.ResponseWriter, *http.Request) { asked.Store(true) })
+	mux.HandleFunc("/not-served/", http.NotFound)
+	mux.HandleFunc("/", func(http.ResponseWriter, *http.Request) {})
+	ward := httptest.NewServer(mux)
+	t.Cleanup(ward.Close)
+
+	cfg := load(t, "quay.toml")
+	for i := range cfg.Clusters {
+		if cfg.Clusters[i].Name == "ward-http" {
+			cfg.Clusters[i].Endpoints[0].Address = ward.Listener.Addr().String()
+		}
+	}
+	g := gateway.New(gateway.Options{Logger: slog.New(slog.DiscardHandler)})
+	t.Cleanup(func() { _ = g.Close() })
+	if err := g.Apply(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	get := func(path string) int {
+		w := httptest.NewRecorder()
+		g.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://auth.example.com"+path, nil))
+		return w.Code
+	}
+	if code := get("/v1/sessions"); code != http.StatusOK {
+		t.Fatalf("ward cannot be reached: %d", code)
+	}
+	for _, path := range []string{"/v1/authz", "/v1/authz/", "/v1/authz/principals", "/v1/%61uthz/principals", "/v1/authz%2Fprincipals", "/v1//authz/principals", "/v1/x/../authz/principals", "/v1/authz/../authz/principals"} {
+		if code := get(path); code == http.StatusOK || asked.Load() {
+			t.Errorf("%s: %d, ward was asked: %v", path, code, asked.Swap(false))
+		}
 	}
 }
 

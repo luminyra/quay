@@ -88,6 +88,18 @@ timeout = "15s"
 plugins.auth.public = true
 plugins.rate_limit.per_ip = { rate = 20, burst = 40 }
 
+# Nobody outside may ask ward's /v1/authz/, where coffer and atoll look
+# principals up from inside the network. This ward has no [identity] to tell
+# them by, so quay sends the path where ward has nothing, and ward answers 404.
+[[routes]]
+name = "ward-authz"
+match = { hosts = ["auth.example.com"], prefix = "/v1/authz" }
+cluster = "ward-http"
+timeout = "15s"
+rewrite.prefix = "/not-served"
+plugins.auth.public = true
+plugins.rate_limit.per_ip = { rate = 20, burst = 40 }
+
 [[routes]]
 name = "ward-grpc"
 priority = 1

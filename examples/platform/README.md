@@ -121,6 +121,7 @@ Terminate TLS on the `public` listener (`tls:` with certificate files or `acme:`
 
 - **Its own host.** ward's refresh token is a `__Host-` cookie with `Path=/`, so browsers send it to every path of ward's host. Give ward a host of its own, such as `auth.example.com`, rather than a path under your API's, so the cookie reaches ward alone.
 - **CORS stays ward's.** ward allows the origins of each app (`:setAllowedOrigins`) and answers preflight requests itself. The `ward` route therefore has no `cors` plugin: quay passes `Origin`, the preflight, `X-Ward-App`, `Cookie` and `Set-Cookie` through unchanged. Adding `cors` there would answer preflight requests in quay's name with a fixed list.
+- **The principal lookups stay inside.** Coffer and atoll ask ward's `/v1/authz/` from inside the network. With `[identity]`, as in `config/ward.toml`, ward refuses everyone else, quay included. Without it, as in `quay.toml`, whoever reaches the path with a good access token may ask, so the `ward-authz` route sends it where ward has nothing, and callers get a 404.
 - **Client addresses.** List quay's addresses in ward's `http.trusted_proxies`, so ward's rate limits count clients, not quay. mast's `http.trusted_proxies` does the same for its limits on events of visitors, who otherwise share one.
 - **The keys.** The `ward` provider fetches `/.well-known/jwks.json`, which holds the keys of access tokens alone, and accepts only tokens of type `at+jwt` whose audience is one of `apps`. `jwks_url` fetches them at ward's internal address.
 
