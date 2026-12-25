@@ -3,14 +3,16 @@
 // alone. Its users sign in at ward, ask a model through weir and pay for
 // what they used with prepaid credit in till; bell tells them what they
 // spent and when their credit runs out, and mast decides who gets the new
-// model.
+// model. They also post to a feed at murmur, with files that they uploaded to
+// crate.
 //
 // weir knows what a request cost and till keeps the credit, but neither
 // knows of the other. The app connects them with their SDKs: weir/sdk gives
 // each request a trace and reads what it cost, till/sdk/usage holds and takes
-// that much, and billing.go says what a request may cost.
+// that much, and billing.go says what a request may cost. It stands between
+// crate and murmur in the same way, in posts.go.
 //
-// All of it runs on one machine, where the app talks to till, bell and mast
+// All of it runs on one machine, where the app talks to its gRPC services
 // without TLS (Insecure) and to ward and weir over HTTP. Between machines,
 // leave Insecure out and use https URLs.
 package main
@@ -36,7 +38,9 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	bell "github.com/luminyra/bell/sdk"
+	crate "github.com/luminyra/crate/sdk"
 	mast "github.com/luminyra/mast/sdk"
+	murmur "github.com/luminyra/murmur/sdk"
 	"github.com/luminyra/seal"
 	"github.com/luminyra/till/event"
 	till "github.com/luminyra/till/sdk"
@@ -60,6 +64,7 @@ type app struct {
 	syncer      *mast.Syncer
 	reporter    *mast.Reporter
 	charges     *usage.Charges
+	posts       *posts
 	http        *http.Client // for calls that answer at once
 	streams     *http.Client // for models, which take their time
 
@@ -140,6 +145,21 @@ func run(ctx context.Context) error {
 	if _, err := db.ExecContext(ctx, usage.Schema); err != nil {
 		return fmt.Errorf("the table of charges: %w", err)
 	}
+	if _, err := db.ExecContext(ctx, postSchema); err != nil {
+		return fmt.Errorf("the tables of posts: %w", err)
+	}
+	files, err := crate.Dial(crate.ClientConfig{Address: env("CRATE_ADDRESS"), Key: env("CRATE_KEY"), Insecure: true})
+	if err != nil {
+		return err
+	}
+	defer files.Close()
+	feed, err := murmur.Dial(murmur.ClientConfig{Address: env("MURMUR_ADDRESS"), Key: env("MURMUR_KEY"), Insecure: true})
+	if err != nil {
+		return err
+	}
+	defer feed.Close()
+	a.posts = &posts{db: db, files: files, feed: feed.Feed}
+	events := natsConfig{url: env("NATS_URL"), account: env("NATS_ACCOUNT"), password: env("NATS_PASSWORD")}
 	costs, err := meter.New(a.costs, meter.Config{Price: meter.RoundUp(toll.Micro)}, a.charging())
 	if err != nil {
 		return err
@@ -164,6 +184,7 @@ func run(ctx context.Context) error {
 	api.HandleFunc("GET /api/me", a.me)
 	api.HandleFunc("POST /api/chat", a.chat)
 	api.HandleFunc("GET /api/charges/{id}", a.charge)
+	api.HandleFunc("POST /api/posts", a.post)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
 	mux.HandleFunc("GET /auth/login", a.login)
@@ -176,6 +197,12 @@ func run(ctx context.Context) error {
 	srv := &http.Server{Addr: env("LISTEN"), Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 
 	var wg sync.WaitGroup
+	wg.Go(func() {
+		if err := hearPosts(ctx, events, a.appID, a.posts.events()); err != nil {
+			slog.Error("murmur's events", slog.Any("error", err))
+		}
+	})
+	wg.Go(func() { a.posts.tidy(ctx) })
 	wg.Go(func() { a.syncer.Run(ctx) })
 	wg.Go(func() { a.reporter.Run(ctx) })
 	wg.Go(func() { a.charges.Run(ctx) })

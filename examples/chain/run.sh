@@ -9,24 +9,44 @@
 #
 # It builds the repositories beside quay. LUMINYRA_WORKSPACE names another
 # workspace, whose repositories stand in for those that are not beside it.
+# Without a go.work there, as in CI, it builds the services alone, with the
+# libraries that their go.mod files name.
 set -eu
 cd "$(dirname "$0")"
 beside=$(cd ../../.. && pwd)
 workspace=${LUMINYRA_WORKSPACE:-$beside}
 mkdir -p .run/bin
-# The modules of the workspace's go.work, and this one.
+# The modules of the workspace's go.work, or of the services, and this one.
+modules() {
+    if [ -e "$workspace/go.work" ]; then
+        sed -n 's/^[[:space:]]*\.\/\(.*\)$/\1/p' "$workspace/go.work"
+        return
+    fi
+    for repo in quay ward weir till bell mast crate murmur; do
+        dir=$beside/$repo
+        [ -d "$dir" ] || dir=$workspace/$repo
+        if [ ! -e "$dir/go.mod" ]; then
+            echo "run.sh: $repo is neither in $beside nor in $workspace" >&2
+            return 1
+        fi
+        (cd "$dir" && find . -name go.mod -not -path '*/examples/*' -not -path '*/integration/*' -not -path '*/node_modules/*' | sed "s|^\./|$repo/|; s|/go\.mod\$||")
+    done
+}
+modules > .run/modules
 {
     echo 'go 1.27.5'
     echo 'use ('
     echo '	..'
-    sed -n 's/^[[:space:]]*\.\/\(.*\)$/\1/p' "$workspace/go.work" | while read -r m; do
+    while read -r m; do
         case ${m%%/*} in berth | coffer | atoll | isle | keel | lark) continue ;; esac
         if [ -d "$beside/${m%%/*}" ]; then dir=$beside/$m; else dir=$workspace/$m; fi
         if [ -e "$dir/go.mod" ]; then echo "	$dir"; fi
-    done
+    done < .run/modules
     echo ')'
 } > .run/go.work
-cp "$workspace/go.work.sum" .run/go.work.sum
+if [ -e "$workspace/go.work.sum" ]; then
+    cp "$workspace/go.work.sum" .run/go.work.sum
+fi
 GOWORK=$PWD/.run/go.work; export GOWORK
 go build -o .run/bin/chain ./cmd/chain
 exec .run/bin/chain "$@"

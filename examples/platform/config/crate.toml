@@ -1,0 +1,62 @@
+# crate, the file service. up.sh fills the @...@ values.
+[[apps]]
+id = "@APP_ID@"
+name = "Demo"
+keys = ["@CRATE_KEY@"]
+limits = { daily_uploads = 300, daily_bytes = 1073741824 }
+
+# The files of posts, which whoever sees a post may read.
+[[apps.purposes]]
+name = "post"
+uploaders = ["users"]
+downloads = "app"
+types = { "image/jpeg" = 10485760, "image/png" = 10485760, "image/webp" = 10485760 }
+
+[auth]
+issuer = "http://auth.localhost:8080"
+jwks_url = "https://ward:8080/.well-known/jwks.json"
+gateway_secrets = ["@IDENTITY@"]
+
+# Whose files go: the users that ward deletes.
+[ward.events]
+enabled = true
+
+# The bucket in SeaweedFS. Clients reach it at public_endpoint.
+[storage]
+endpoint = "http://storage:8333"
+public_endpoint = "http://localhost:8333"
+region = "us-east-1"
+bucket = "files"
+access_key_id = "crate"
+secret_access_key = "@S3_SECRET@"
+path_style = true
+
+[clean_up]
+interval = "5s"
+
+[events]
+enabled = true
+
+[database]
+url = "postgres://luminyra@postgres:5432/crate?sslmode=disable"
+password = "@POSTGRES_PASSWORD@"
+
+[nats]
+url = "nats://nats:4222"
+
+[telemetry]
+otlp_endpoint = "otel-collector:4317"
+otlp_insecure = true
+
+[discovery]
+enabled = true
+address = "crate:9090"
+consul = { addr = "http://consul:8500" }
+
+# crate's certificate, spiffe://luminyra.internal/crate: mutual TLS with
+# the other services of the platform.
+[identity]
+enabled = true
+cert_file = "/run/certs/cert.pem"
+key_file = "/run/certs/key.pem"
+ca_file = "/run/certs/ca.pem"

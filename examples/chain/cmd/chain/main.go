@@ -4,10 +4,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -33,6 +35,7 @@ type suite struct {
 	only    map[string]bool
 	group   string
 	results []result
+	out     io.Writer
 
 	a, b              *vendor
 	robot             *robot
@@ -48,6 +51,9 @@ type suite struct {
 	heard             int
 	optedOut          int   // the last request before li opted out of its mail
 	version           int64 // the latest release at mast
+	mia               *user // whose one request weir is killed during
+	lost              reply
+	pia               *user // who posts
 }
 
 // check runs one check and records what it proved.
@@ -61,17 +67,40 @@ func (s *suite) check(name string, f func() (string, error)) bool {
 		r.Evidence = strings.TrimSpace(evidence + " " + err.Error())
 	}
 	s.results = append(s.results, r)
-	fmt.Printf("  %s %-46s %6.2fs  %s\n", mark, name, r.Seconds, r.Evidence)
+	fmt.Fprintf(s.out, "  %s %-46s %6.2fs  %s\n", mark, name, r.Seconds, r.Evidence)
 	return err == nil
 }
 
 func (s *suite) run(group string, f func()) {
-	if len(s.only) > 0 && !s.only[group] && group != "setup" {
+	if !s.wants(group) {
 		return
 	}
 	s.group = group
-	fmt.Printf("\n%s\n", group)
+	fmt.Fprintf(s.out, "\n%s\n", group)
 	f()
+}
+
+func (s *suite) wants(group string) bool {
+	return len(s.only) == 0 || s.only[group] || group == "setup"
+}
+
+// beside runs a group while others run, which must not stop a service that
+// it needs, nor share a user with it. What it says is printed when join is
+// called, which returns the suite that it ran on.
+func (s *suite) beside(group string, f func(*suite)) (join func() *suite) {
+	own, out := *s, &bytes.Buffer{}
+	own.results, own.out = nil, out
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		own.run(group, func() { f(&own) })
+	}()
+	return func() *suite {
+		<-done
+		s.results = append(s.results, own.results...)
+		out.WriteTo(s.out)
+		return &own
+	}
 }
 
 func main() {
@@ -97,7 +126,7 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	s := &suite{platform: p, ctx: ctx, only: map[string]bool{}}
+	s := &suite{platform: p, ctx: ctx, only: map[string]bool{}, out: os.Stdout}
 	for g := range strings.SplitSeq(*only, ",") {
 		if g != "" {
 			s.only[g] = true
@@ -124,13 +153,19 @@ func (s *suite) main(keep bool) int {
 		}
 	}
 	s.run("login", s.login)
+	// weir needs over a minute to say that nobody knows what a request cost
+	// that it was killed during, so that is first, and looked at last.
+	s.run("faults", s.killDuring)
+	posts := s.beside("posts", (*suite).posts)
 	s.run("pay", s.pay)
 	s.run("models", s.models)
 	s.run("credit", s.credit)
 	s.run("notify", s.notify)
 	s.run("flags", s.flags)
+	s.pia = posts().pia
 	s.run("faults", s.faults)
 	s.run("events", s.events)
+	s.run("faults", s.afterwards)
 	s.run("books", s.books)
 	code := s.report(start)
 	if keep {

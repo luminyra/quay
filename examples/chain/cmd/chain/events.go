@@ -14,6 +14,7 @@ import (
 
 	"github.com/luminyra/dove"
 	dovenats "github.com/luminyra/dove/nats"
+	murmur "github.com/luminyra/murmur/sdk"
 	tillevent "github.com/luminyra/till/event"
 	till "github.com/luminyra/till/sdk"
 	wardevent "github.com/luminyra/ward/event"
@@ -29,8 +30,11 @@ const natsApp = "scribe"
 // natsStreams are the streams that the app reads its own events from, with
 // the filter of those.
 func natsStreams(app string) map[string]string {
-	return map[string]string{"WARD_EVENTS": ward.Subjects("", app), "TILL_EVENTS": till.Subjects("", app)}
+	return map[string]string{"WARD_EVENTS": ward.Subjects("", app), "TILL_EVENTS": till.Subjects("", app), postStream: murmur.Subjects("", app)}
 }
+
+// postStream is read by the app itself, and the others by the listener.
+const postStream = "MURMUR_EVENTS"
 
 // accounts writes NATS's configuration: the services connect without an
 // account, as one that may do all, and app, once it has an ID, as one that
@@ -114,6 +118,9 @@ func (l *listener) start(ctx context.Context, app string) error {
 	// event again: the receiver drops it by its ID.
 	cfg := dove.ConsumerConfig{Logger: quiet, Middleware: []dove.Middleware{dove.Dedup(l.seen, dove.DedupConfig{})}}
 	for stream, filter := range natsStreams(app) {
+		if stream == postStream {
+			continue
+		}
 		src, err := dovenats.NewSubscriber(dovenats.Config{JS: l.js, Stream: stream}, dovenats.Subscription{Topic: filter, Group: natsApp, Durable: natsApp}, dovenats.SubscriberOptions{Logger: quiet})
 		if err != nil {
 			return err
@@ -359,6 +366,9 @@ func (s *suite) events() {
 func (l *listener) drained(ctx context.Context, js jetstream.JetStream, app string) error {
 	want := map[string]bool{}
 	for name, filter := range natsStreams(app) {
+		if name == postStream {
+			continue
+		}
 		stream, err := js.Stream(ctx, name)
 		if err != nil {
 			return err

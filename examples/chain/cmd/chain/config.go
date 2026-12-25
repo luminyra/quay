@@ -73,6 +73,14 @@ endpoints = [{ address = "127.0.0.1:27131" }]
 name = "mast"
 endpoints = [{ address = "127.0.0.1:27141" }]
 
+[[clusters]]
+name = "crate"
+endpoints = [{ address = "127.0.0.1:27181" }]
+
+[[clusters]]
+name = "murmur"
+endpoints = [{ address = "127.0.0.1:27191" }]
+
 [[routes]]
 name = "ward"
 match.hosts = ["auth.localhost"]
@@ -130,6 +138,29 @@ plugins.auth.providers = ["ward"]
 name = "flags"
 match = { hosts = ["flags.localhost"], prefix = "/v1/edge" }
 cluster = "mast"
+timeout = "15s"
+plugins.auth.providers = ["ward"]
+
+# No deleting: a file may be in a post. The app does it.
+[[routes]]
+name = "files"
+match = { hosts = ["files.localhost"], prefix = "/v1/files", methods = ["GET", "POST"] }
+cluster = "crate"
+timeout = "5m"
+plugins.auth.providers = ["ward"]
+
+# No posting: the app does it, which checks a post's files.
+[[routes]]
+name = "feed"
+match = { hosts = ["feed.localhost"], prefix = "/v1/feed", methods = ["GET", "PUT", "DELETE"] }
+cluster = "murmur"
+timeout = "15s"
+plugins.auth.providers = ["ward"]
+
+[[routes]]
+name = "comments"
+match = { hosts = ["feed.localhost"], path = "/v1/feed/posts/{post}/comments", methods = ["POST"] }
+cluster = "murmur"
 timeout = "15s"
 plugins.auth.providers = ["ward"]
 `,
@@ -288,6 +319,64 @@ gateway_secrets = ["@IDENTITY@"]
 name = "till"
 stream = "TILL_EVENTS"
 env = "prod"
+`,
+	"s3.json": `{"identities": [{"name": "crate", "credentials": [{"accessKey": "crate", "secretKey": "@S3_SECRET@"}], "actions": ["Admin", "Read", "Write", "List", "Tagging"]}]}
+`,
+	"crate.toml": `
+http = { addr = "127.0.0.1:27181" }
+grpc = { addr = "127.0.0.1:27182" }
+internal = { addr = "127.0.0.1:27183" }
+database = { url = "postgres://luminyra@127.0.0.1:27032/crate?sslmode=disable", password = "@PG_PASSWORD@", max_open_conns = 10 }
+nats = { url = "nats://127.0.0.1:27042" }
+events = { enabled = true }
+ward = { events = { enabled = true } }
+storage = { endpoint = "http://127.0.0.1:27083", region = "us-east-1", bucket = "files", access_key_id = "crate", secret_access_key = "@S3_SECRET@", path_style = true }
+clean_up = { interval = "1s" }
+
+[[apps]]
+id = "@APP_ID@"
+keys = ["@CRATE_KEY@"]
+limits = { daily_uploads = 300, daily_bytes = 1073741824 }
+
+[[apps.purposes]]
+name = "post"
+uploaders = ["users"]
+downloads = "app"
+types = { "image/png" = 1048576 }
+
+[[apps.purposes]]
+name = "avatar"
+uploaders = ["users"]
+downloads = "app"
+types = { "image/png" = 1048576 }
+
+[auth]
+issuer = "@ISSUER@"
+jwks_url = "http://127.0.0.1:27101/.well-known/jwks.json"
+gateway_secrets = ["@IDENTITY@"]
+jwks = { allow_http = true }
+`,
+	"murmur.toml": `
+http = { addr = "127.0.0.1:27191" }
+grpc = { addr = "127.0.0.1:27192" }
+internal = { addr = "127.0.0.1:27193" }
+database = { url = "postgres://luminyra@127.0.0.1:27032/murmur?sslmode=disable", password = "@PG_PASSWORD@", max_open_conns = 10 }
+nats = { url = "nats://127.0.0.1:27042" }
+events = { enabled = true }
+ward = { events = { enabled = true } }
+cleanup = { interval = "1s" }
+
+[[apps]]
+id = "@APP_ID@"
+keys = ["@MURMUR_KEY@"]
+attachment_prefix = "{author}/"
+reactions = [{ name = "like" }]
+
+[auth]
+issuer = "@ISSUER@"
+jwks_url = "http://127.0.0.1:27101/.well-known/jwks.json"
+gateway_secrets = ["@IDENTITY@"]
+jwks = { allow_http = true }
 `,
 }
 

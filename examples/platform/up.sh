@@ -62,6 +62,13 @@ if ! grep -q '^MAST_KEY=' local/secrets.env; then
         echo "MAST_KEY=mr_$(openssl rand -hex 24)"
     } >> local/secrets.env
 fi
+if ! grep -q '^CRATE_KEY=' local/secrets.env; then
+    {
+        echo "CRATE_KEY=crate_sk_$(openssl rand -hex 24)"
+        echo "MURMUR_KEY=murmur_sk_$(openssl rand -hex 24)"
+        echo "S3_SECRET=$(openssl rand -hex 24)"
+    } >> local/secrets.env
+fi
 set -a
 . ./local/secrets.env
 [ -e local/app.env ] && . ./local/app.env
@@ -90,7 +97,7 @@ if [ ! -e "$certs/ca.pem" ]; then
     rm "$certs/ca.cnf"
     echo "made the platform's certificate authority, local/certs/ca.pem"
 fi
-for name in ward bell weir till mast coffer atoll quay check; do
+for name in ward bell weir till mast crate murmur coffer atoll quay check; do
     [ -e "$certs/$name.pem" ] && continue
     openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$certs/$name.key" 2>/dev/null
     chmod 644 "$certs/$name.key"
@@ -154,7 +161,7 @@ if [ ! -e local/app.env ]; then
 fi
 
 # A volume made before a service was added has no database for it.
-for db in ward bell lark weir till coffer atoll mast; do
+for db in ward bell lark weir till coffer atoll mast crate murmur; do
     if ! docker compose exec -T postgres psql -U luminyra -d postgres -tAc \
         "SELECT 1 FROM pg_database WHERE datname = '$db'" | grep -q 1; then
         docker compose exec -T postgres psql -U luminyra -d postgres -qc "CREATE DATABASE $db"
@@ -210,7 +217,7 @@ fi
 export STRIPE_BASE_URL STRIPE_KEY STRIPE_WEBHOOK_SECRET PRICE_PRO PRICE_TEAM
 printf 'STRIPE_MODE=%s\nPRICE_PRO=%s\nPRICE_TEAM=%s\n' "$STRIPE_MODE" "$PRICE_PRO" "$PRICE_TEAM" > local/stripe.env
 
-for f in bell.toml lark.toml pier.toml weir.toml till.toml mast.toml coffer.toml atoll.toml stripe-fake.env quay.toml; do
+for f in bell.toml lark.toml pier.toml weir.toml till.toml mast.toml crate.toml murmur.toml s3.json coffer.toml atoll.toml stripe-fake.env quay.toml; do
     render "$f"
 done
 # shellcheck disable=SC2086 # profiles is empty or one flag and its value
@@ -226,7 +233,11 @@ The platform is up:
   http://models.localhost:8080  weir
   http://pay.localhost:8080     till, for ward's users (Stripe: $STRIPE_MODE)
   http://flags.localhost:8080   mast's edge API, for ward's users
+  http://files.localhost:8080   crate, for ward's users; the files are at http://localhost:8333
+  http://feed.localhost:8080    murmur, for ward's users
   https://127.0.0.1:18084       mast, with local/certs/check.pem
+  https://127.0.0.1:18085       crate's backend API, with local/certs/check.pem
+  https://127.0.0.1:18086       murmur's backend API, with local/certs/check.pem
   http://127.0.0.1:12111        the fake Stripe's pages, such as till's Checkout URLs
   https://127.0.0.1:18083       coffer, with local/certs/check.pem
   http://127.0.0.1:8500         Consul, where the services register
