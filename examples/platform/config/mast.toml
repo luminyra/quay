@@ -13,6 +13,11 @@ issuer = "http://auth.localhost:8080"
 jwks_url = "https://ward:8080/.well-known/jwks.json"
 gateway_secrets = ["@IDENTITY@"]
 
+[http]
+# quay, whose X-Forwarded-For mast believes: without it all visitors have
+# quay's address and share one limit on events.
+trusted_proxies = ["172.16.0.0/12", "192.168.0.0/16", "10.0.0.0/8"]
+
 [database]
 url = "postgres://luminyra@postgres:5432/mast?sslmode=disable"
 password = "@POSTGRES_PASSWORD@"

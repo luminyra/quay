@@ -267,7 +267,7 @@ feishu = { text = "有客户余额不足：还剩 {left} 美元。" }
 	"mast.toml": `
 node_id = 1
 operators = { ops = "@MAST_OPERATOR@" }
-http = { addr = "127.0.0.1:27141" }
+http = { addr = "127.0.0.1:27141", trusted_proxies = ["127.0.0.0/8"] }
 grpc = { addr = "127.0.0.1:27142" }
 internal = { addr = "127.0.0.1:27143" }
 database = { url = "postgres://luminyra@127.0.0.1:27032/mast?sslmode=disable", password = "@PG_PASSWORD@", max_open_conns = 10 }
