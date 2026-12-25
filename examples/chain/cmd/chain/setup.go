@@ -84,7 +84,12 @@ func (s *suite) setupWard() (string, error) {
 	if err := s.accounts(s.app); err != nil {
 		return "", err
 	}
-	if _, err := s.compose("kill", "-s", "HUP", "nats"); err != nil {
+	if out, err := s.compose("exec", "-T", "nats", "nats-server", "-t", "-c", "/etc/nats-chain/nats.conf"); err != nil {
+		return "", fmt.Errorf("%w: %s", err, out)
+	}
+	// Not a signal to load it again: NATS 2.12 leaves out what a new account
+	// imports until it is sent a second one.
+	if _, err := s.compose("restart", "-t", "3", "nats"); err != nil {
 		return "", err
 	}
 	return "app " + s.app, nil
@@ -247,6 +252,9 @@ func (s *suite) setupApp() (string, error) {
 		return "", err
 	}
 	if err := os.MkdirAll(s.path("state", "app"), 0o700); err != nil {
+		return "", err
+	}
+	if err := grant(s.ctx, s.app, postStream); err != nil {
 		return "", err
 	}
 	if err := s.start("app", nil, "LISTEN=127.0.0.1:27151", "WARD_ISSUER="+wardIssuer, "WARD_APP="+s.app, "WARD_SECRET_KEY="+s.secret,

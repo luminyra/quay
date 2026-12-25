@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -23,9 +21,13 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 )
 
-// The app's account at NATS, the consumer it reads each stream with, and the
-// inbox that it gets its answers on.
-const natsApp = "scribe"
+const (
+	// natsApp is the app's user at NATS, and the consumer it reads each stream
+	// with.
+	natsApp = "scribe"
+	// ackWait is short, for the events that a check takes and leaves.
+	ackWait = 10 * time.Second
+)
 
 // natsStreams are the streams that the app reads its own events from, with
 // the filter of those.
@@ -36,33 +38,68 @@ func natsStreams(app string) map[string]string {
 // postStream is read by the app itself, and the others by the listener.
 const postStream = "MURMUR_EVENTS"
 
-// accounts writes NATS's configuration: the services connect without an
-// account, as one that may do all, and app, once it has an ID, as one that
-// reads its own events alone.
-//
-// What JetStream delivers is what a consumer filters, whatever the app may
-// subscribe to. So the permission that counts is the one to create the
-// consumer, which names the filter, and nothing may be granted that creates
-// one without.
+// accounts writes NATS's configuration: the services connect without a
+// password, to the account that has the streams, and app, once it has an ID,
+// to one of its own. All that this shares with the other are the consumers
+// that grant makes, to take their messages and to acknowledge them.
 func (p *platform) accounts(app string) error {
-	users := "    { user: services, password: services }\n"
+	var exports, imports, publish []string
+	account := ""
 	if app != "" {
-		publish, subscribe := []string{}, []string{"_INBOX." + natsApp + ".>"}
-		for stream, filter := range natsStreams(app) {
-			sum := sha256.Sum256(fmt.Appendf(nil, "%d:%s", len(stream), stream))
-			meta := "KV_DOVE_META_" + hex.EncodeToString(sum[:])[:16] // where dove counts rejected deliveries
-			publish = append(publish,
-				"$JS.API.CONSUMER.CREATE."+stream+"."+natsApp+"."+filter,
-				"$JS.API.CONSUMER.INFO."+stream+"."+natsApp,
-				"$JS.API.CONSUMER.MSG.NEXT."+stream+"."+natsApp,
-				"$JS.ACK."+stream+"."+natsApp+".>",
-				"$JS.API.STREAM.INFO."+meta, "$JS.API.DIRECT.GET."+meta+".>")
+		for stream := range natsStreams(app) {
+			next, ack := "CONSUMER.MSG.NEXT."+stream+"."+natsApp, "$JS.ACK."+stream+"."+natsApp+".>"
+			exports = append(exports, fmt.Sprintf("{ service: %q, response_type: stream, accounts: [APP] }", "$JS.API."+next), fmt.Sprintf("{ service: %q, accounts: [APP] }", ack))
+			imports = append(imports, fmt.Sprintf("{ service: { account: PLATFORM, subject: %q }, to: %q }", "$JS.API."+next, dovenats.DefaultGrantPrefix+"."+next), fmt.Sprintf("{ service: { account: PLATFORM, subject: %q } }", ack))
+			publish = append(publish, dovenats.DefaultGrantPrefix+"."+next, ack)
 		}
-		list := func(subjects []string) string { return `["` + strings.Join(subjects, `", "`) + `"]` }
-		users += fmt.Sprintf("    { user: %s, password: %q, permissions: { publish: { allow: %s }, subscribe: { allow: %s } } }\n",
-			natsApp, p.secrets["NATS_APP"], list(publish), list(subscribe))
+		account = fmt.Sprintf(`  APP {
+    limits: { max_connections: 4, max_subscriptions: 100, max_payload: 4KB }
+    imports: [ %s ]
+    users: [ { user: %s, password: %q, permissions: { publish: { allow: ["%s"] }, subscribe: { allow: ["_INBOX.>"] } } } ]
+  }
+`, strings.Join(imports, ", "), natsApp, p.secrets["NATS_APP"], strings.Join(publish, `", "`))
 	}
-	return os.WriteFile(p.path("state", "nats", "nats.conf"), []byte("http_port: 8222\njetstream { store_dir: /data }\nno_auth_user: services\nauthorization {\n  users: [\n"+users+"  ]\n}\n"), 0o644)
+	return os.WriteFile(p.path("state", "nats", "nats.conf"), fmt.Appendf(nil, `http_port: 8222
+jetstream { store_dir: /data }
+no_auth_user: services
+accounts {
+  PLATFORM {
+    jetstream: enabled
+    users: [ { user: services, password: services } ]
+    exports: [ %s ]
+  }
+%s}
+`, strings.Join(exports, ", "), account), 0o644)
+}
+
+// grant makes the app's consumers in the streams, each over the app's own
+// events, as the operator of the platform: the app may not. A service makes
+// its stream with its first event, so this makes those that are not there yet.
+func grant(ctx context.Context, app string, streams ...string) error {
+	nc, err := nats.Connect(fmt.Sprintf("nats://127.0.0.1:%d", portNATS))
+	if err != nil {
+		return err
+	}
+	defer nc.Close()
+	js, err := jetstream.New(nc)
+	if err != nil {
+		return err
+	}
+	for _, stream := range streams {
+		filter := natsStreams(app)[stream]
+		all := strings.TrimSuffix(filter, app+".>") + ">"
+		err := dovenats.EnsureStream(ctx, js, jetstream.StreamConfig{Name: stream, Subjects: []string{all}})
+		if err == nil {
+			_, err = js.CreateOrUpdateConsumer(ctx, stream, jetstream.ConsumerConfig{
+				Durable: natsApp, FilterSubject: filter, AckPolicy: jetstream.AckExplicitPolicy, AckWait: ackWait,
+				MaxAckPending: 256, MaxWaiting: 16, MaxRequestBatch: 64, MaxRequestExpires: time.Minute,
+			})
+		}
+		if err != nil {
+			return fmt.Errorf("consumer of %s: %w", stream, err)
+		}
+	}
+	return nil
 }
 
 // quiet takes the word of a stream not made yet and of a server restarted.
@@ -71,7 +108,6 @@ var quiet = slog.New(slog.DiscardHandler)
 // listener is a backend of the app's that reads the app's events from NATS.
 type listener struct {
 	nc        *nats.Conn
-	js        jetstream.JetStream
 	denied    chan string
 	seen      dove.DedupStore
 	consumers []*dove.Consumer
@@ -89,7 +125,7 @@ func (s *suite) listener() (*listener, error) {
 		return nil, err
 	}
 	l.nc, err = dovenats.Connect(dovenats.Connection{URL: fmt.Sprintf("nats://127.0.0.1:%d", portNATS)}, dovenats.ConnectOptions{Name: natsApp, Logger: quiet, Options: []nats.Option{
-		nats.UserInfo(natsApp, s.secrets["NATS_APP"]), nats.CustomInboxPrefix("_INBOX." + natsApp), nats.ReconnectWait(100 * time.Millisecond),
+		nats.UserInfo(natsApp, s.secrets["NATS_APP"]), nats.ReconnectWait(100 * time.Millisecond),
 		nats.ErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, err error) {
 			if errors.Is(err, nats.ErrPermissionViolation) {
 				select {
@@ -99,14 +135,10 @@ func (s *suite) listener() (*listener, error) {
 			}
 		}),
 	}})
-	if err != nil {
-		return nil, err
-	}
-	l.js, err = jetstream.New(l.nc)
 	return l, err
 }
 
-// start reads both streams, from where the consumers stand.
+// start reads ward's and till's streams, from where the consumers stand.
 func (l *listener) start(ctx context.Context, app string) error {
 	record := func(stream, id, typ, app, user string) error {
 		l.mu.Lock()
@@ -117,21 +149,17 @@ func (l *listener) start(ctx context.Context, app string) error {
 	// A server that went away before it knew of an acknowledgement sends the
 	// event again: the receiver drops it by its ID.
 	cfg := dove.ConsumerConfig{Logger: quiet, Middleware: []dove.Middleware{dove.Dedup(l.seen, dove.DedupConfig{})}}
-	for stream, filter := range natsStreams(app) {
-		if stream == postStream {
-			continue
-		}
-		src, err := dovenats.NewSubscriber(dovenats.Config{JS: l.js, Stream: stream}, dovenats.Subscription{Topic: filter, Group: natsApp, Durable: natsApp}, dovenats.SubscriberOptions{Logger: quiet})
+	for stream, handler := range map[string]dove.Handler{
+		"WARD_EVENTS": ward.Events{AppID: app, User: func(_ context.Context, m wardevent.Message[wardevent.UserData]) error {
+			return record("WARD_EVENTS", m.ID, string(m.Type), m.Data.AppID, m.Data.UserID)
+		}}.Dove(),
+		"TILL_EVENTS": till.Events{AppID: app, PaymentSucceeded: func(_ context.Context, m tillevent.Message[tillevent.PaymentData]) error {
+			return record("TILL_EVENTS", m.ID, string(m.Type), m.Data.AppID, m.Data.UserID)
+		}}.Dove(),
+	} {
+		c, err := dovenats.NewGrantConsumer(l.nc, dovenats.Grant{Stream: stream, Consumer: natsApp, AckWait: ackWait}, handler, cfg)
 		if err != nil {
 			return err
-		}
-		c := ward.NewConsumer(src, ward.Events{User: func(_ context.Context, m wardevent.Message[wardevent.UserData]) error {
-			return record(stream, m.ID, string(m.Type), m.Data.AppID, m.Data.UserID)
-		}}, cfg)
-		if stream == "TILL_EVENTS" {
-			c = till.NewConsumer(src, till.Events{PaymentSucceeded: func(_ context.Context, m tillevent.Message[tillevent.PaymentData]) error {
-				return record(stream, m.ID, string(m.Type), m.Data.AppID, m.Data.UserID)
-			}}, cfg)
 		}
 		if err := c.Start(ctx); err != nil {
 			return err
@@ -237,7 +265,7 @@ func (s *suite) events() {
 		}
 		other = a.str("appId")
 		_, err = s.register(other, "olga")
-		if err := errors.Join(err, l.start(s.ctx, s.app)); err != nil {
+		if err := errors.Join(err, grant(s.ctx, s.app, "WARD_EVENTS", "TILL_EVENTS"), l.start(s.ctx, s.app)); err != nil {
 			return "", err
 		}
 		eve, err := s.register(s.app, "eve")
@@ -291,13 +319,20 @@ func (s *suite) events() {
 				failed = errors.Join(failed, errors.New(what+": failed, but was not refused"))
 			}
 		}
-		for _, filter := range []string{"", ward.Subjects("", ""), ward.Subjects("", other), wardevent.Filter("", "", "user.deleted")} {
-			refused("a consumer of "+filter, func(ctx context.Context) error {
-				_, err := l.js.CreateOrUpdateConsumer(ctx, "WARD_EVENTS", jetstream.ConsumerConfig{Durable: natsApp, FilterSubject: filter})
+		request := func(subject string) func(context.Context) error {
+			return func(ctx context.Context) error {
+				_, err := l.nc.RequestWithContext(ctx, subject, []byte(`{}`))
 				return err
-			})
+			}
 		}
-		for _, subject := range []string{ward.Subjects("", ""), ward.Subjects("", other), "_INBOX.>", ">"} {
+		for _, call := range []string{
+			"CONSUMER.CREATE.WARD_EVENTS." + natsApp, "CONSUMER.CREATE.WARD_EVENTS." + natsApp + "." + ward.Subjects("", s.app), "CONSUMER.INFO.WARD_EVENTS." + natsApp,
+			"STREAM.INFO.WARD_EVENTS", "STREAM.MSG.GET.WARD_EVENTS", "CONSUMER.MSG.NEXT.WARD_EVENTS.other",
+		} {
+			refused(call, request("$JS.API."+call))
+			refused(call+" as granted", request(dovenats.DefaultGrantPrefix+"."+call))
+		}
+		for _, subject := range []string{ward.Subjects("", ""), ward.Subjects("", other), ">"} {
 			refused("a subscription to "+subject, func(ctx context.Context) error {
 				sub, err := l.nc.SubscribeSync(subject)
 				if err == nil {
@@ -307,10 +342,50 @@ func (s *suite) events() {
 			})
 		}
 		refused("an event of its own making", func(ctx context.Context) error {
-			_, err := l.js.Publish(ctx, wardevent.Subject("", s.app, wardevent.UserDeleted), []byte("{}"))
-			return err
+			return request(wardevent.Subject("", s.app, wardevent.UserDeleted))(ctx)
 		})
 		return fmt.Sprintf("%d ways", n), failed
+	})
+	s.check("what the app is sent does not come into a stream", func() (string, error) {
+		stream, err := all.Stream(s.ctx, "WARD_EVENTS")
+		if err != nil {
+			return "", err
+		}
+		if err := l.stop(); err != nil {
+			return "", err
+		}
+		if _, err := s.register(s.app, "gil"); err != nil {
+			return "", err
+		}
+		before, err := stream.Info(s.ctx)
+		if err != nil {
+			return "", err
+		}
+		// NATS sends an event to the reply subject of whoever asks for it. The
+		// app names that of an event of the other app, and one of its own.
+		for _, reply := range []string{wardevent.Subject("", other, wardevent.UserDeleted), wardevent.Subject("", s.app, wardevent.UserDeleted)} {
+			if err := l.nc.PublishRequest(dovenats.DefaultGrantPrefix+".CONSUMER.MSG.NEXT.WARD_EVENTS."+natsApp, reply, []byte(`{"batch":5,"expires":2000000000}`)); err != nil {
+				return "", err
+			}
+		}
+		time.Sleep(3 * time.Second)
+		after, err := stream.Info(s.ctx)
+		if err != nil {
+			return "", err
+		}
+		// ward's own events, which come in meanwhile, are of the type that
+		// their subject says; gil's is not one of a deletion.
+		for seq := before.State.LastSeq + 1; seq <= after.State.LastSeq; seq++ {
+			m, err := stream.GetMsg(s.ctx, seq)
+			if err != nil {
+				return "", err
+			}
+			typ, err := wardevent.TypeOf(m.Data)
+			if err != nil || !strings.HasSuffix(m.Subject, "."+string(typ)) {
+				return "", errors.Join(err, fmt.Errorf("the app made an event: %s of type %q", m.Subject, typ))
+			}
+		}
+		return "2 ways", nil
 	})
 	s.check("away, over a restart and every event sent twice", func() (string, error) {
 		if err := l.stop(); err != nil {

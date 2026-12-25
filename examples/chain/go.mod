@@ -4,24 +4,24 @@ go 1.27.0
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/luminyra/bell/sdk v0.4.1-0.20261225133424-ac0deac8bce6
+	github.com/luminyra/bell/sdk v0.4.1-0.20261225164921-cfb144ba49f1
 	github.com/luminyra/crate/api v0.1.1-0.20261225143309-7335c706fcca
-	github.com/luminyra/crate/sdk v0.1.1-0.20261225143309-7335c706fcca
+	github.com/luminyra/crate/sdk v0.1.1-0.20261225163142-f84b7d75d987
 	github.com/luminyra/dove v0.6.0
-	github.com/luminyra/dove/nats v0.9.0
-	github.com/luminyra/mast/sdk v0.1.1-0.20261225133426-09829aaf7db8
+	github.com/luminyra/dove/nats v0.9.1-0.20261225162639-6fc54e060407
+	github.com/luminyra/mast/sdk v0.1.1-0.20261225165244-76eccd0fd91a
 	github.com/luminyra/murmur/api v0.1.1-0.20261225143315-6e5d4c1804df
-	github.com/luminyra/murmur/event v0.1.1-0.20261225143315-6e5d4c1804df
-	github.com/luminyra/murmur/sdk v0.1.1-0.20261225143315-6e5d4c1804df
+	github.com/luminyra/murmur/event v0.1.1-0.20261225163151-83bcbb255482
+	github.com/luminyra/murmur/sdk v0.1.1-0.20261225163151-83bcbb255482
 	github.com/luminyra/resil v0.8.0
 	github.com/luminyra/seal v0.10.0
 	github.com/luminyra/till/api v0.6.1-0.20261224054338-f0337be58a26
-	github.com/luminyra/till/event v0.2.1-0.20261225133232-b656bae35310
-	github.com/luminyra/till/sdk v0.8.1-0.20261225133259-cf0959d0f82a
+	github.com/luminyra/till/event v0.2.1-0.20261225163125-95b7aff86814
+	github.com/luminyra/till/sdk v0.8.1-0.20261225163125-95b7aff86814
 	github.com/luminyra/toll v0.5.0
 	github.com/luminyra/vane v0.2.2
-	github.com/luminyra/ward/event v0.4.1-0.20261225132453-ebb39f879226
-	github.com/luminyra/ward/sdk v0.10.1-0.20261225132528-eeaa78b8854e
+	github.com/luminyra/ward/event v0.4.1-0.20261225163116-303e63360695
+	github.com/luminyra/ward/sdk v0.10.1-0.20261225163116-303e63360695
 	github.com/luminyra/weir/sdk v0.0.0-20261225135527-96ab1c90e631
 	github.com/luminyra/weir/sdk/meter v0.0.0-20261225135558-727b9ec7ce47
 	github.com/nats-io/nats.go v1.56.0
@@ -34,14 +34,14 @@ require (
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/puddle/v2 v2.2.3 // indirect
 	github.com/klauspost/compress v1.21.0 // indirect
-	github.com/luminyra/bell/api v0.2.0 // indirect
-	github.com/luminyra/bell/event v0.1.1-0.20261225133352-6c141bf72e5d // indirect
+	github.com/luminyra/bell/api v0.2.1-0.20261225143420-44316fcd171f // indirect
+	github.com/luminyra/bell/event v0.1.1-0.20261225143420-44316fcd171f // indirect
 	github.com/luminyra/codec v0.6.0 // indirect
 	github.com/luminyra/coll v0.1.2 // indirect
 	github.com/luminyra/conc v0.6.0 // indirect
 	github.com/luminyra/crate/event v0.1.1-0.20261225143309-7335c706fcca // indirect
 	github.com/luminyra/disc v0.6.0 // indirect
-	github.com/luminyra/dove/envelope v0.1.1-0.20261225132251-f96718b93dd9 // indirect
+	github.com/luminyra/dove/envelope v0.1.1-0.20261225162639-6fc54e060407 // indirect
 	github.com/luminyra/errs v0.2.0 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
 	github.com/luminyra/hail v0.10.0 // indirect
