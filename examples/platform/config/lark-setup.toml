@@ -1,0 +1,5 @@
+# What up.sh moves into lark's database once, with lark import: the Demo app.
+# up.sh fills the @...@ values.
+[[apps]]
+id = "@APP_ID@"
+secret_key = "@SECRET_KEY@"

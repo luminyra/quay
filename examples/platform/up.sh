@@ -81,6 +81,9 @@ fi
 if ! grep -q '^CRATE_SEAL=' local/secrets.env; then
     echo "CRATE_SEAL=$(openssl rand -base64 32)" >> local/secrets.env
 fi
+if ! grep -q '^LARK_SEAL=' local/secrets.env; then
+    echo "LARK_SEAL=$(openssl rand -base64 32)" >> local/secrets.env
+fi
 if ! grep -q '^MURMUR_SEAL=' local/secrets.env; then
     echo "MURMUR_SEAL=$(openssl rand -base64 32)" >> local/secrets.env
 fi
@@ -282,7 +285,13 @@ elif ! grep -qx "TILL_STRIPE_MODE=$STRIPE_MODE" local/till.env; then
     echo "  docker compose rm -sf till && docker compose exec postgres psql -U luminyra -d postgres -c 'DROP DATABASE till' && rm local/till.env" >&2
     exit 1
 fi
-# And into those of crate and murmur.
+# And into those of lark, crate and murmur.
+render lark-setup.toml lark
+if [ ! -e local/lark.env ]; then
+    docker compose run --rm --build --no-deps -v "$PWD/local/lark-setup.toml:/etc/lark/setup.toml:ro" lark \
+        import /etc/lark/setup.toml -yes -config /etc/lark/lark.toml
+    echo 'LARK_APPS=imported' > local/lark.env
+fi
 render crate-setup.toml crate
 if [ ! -e local/crate.env ]; then
     docker compose run --rm --build --no-deps -v "$PWD/local/crate-setup.toml:/etc/crate/setup.toml:ro" crate \

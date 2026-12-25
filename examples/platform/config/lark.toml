@@ -1,7 +1,7 @@
 # lark, the message service. up.sh fills the @...@ values.
-[[apps]]
-id = "@APP_ID@"
-secret_key = "@SECRET_KEY@"
+# The Demo app is in lark's database, where up.sh puts it from lark-setup.toml.
+[secrets]
+key = "@LARK_SEAL@"
 
 [auth]
 issuer = "http://auth.localhost:8080"

@@ -389,17 +389,20 @@ nats = { url = "nats://127.0.0.1:27042" }
 events = { enabled = true }
 ward = { address = "127.0.0.1:27102", insecure = true }
 console = { app = "@BELL_CONSOLE@" } # where its operators would read the reports
-
-[[apps]]
-id = "@APP_ID@"
-secret_key = "@APP_SECRET@"
-reports = true
+secrets = { key = "@LARK_SEAL@" }
 
 [auth]
 issuer = "@ISSUER@"
 jwks_url = "http://127.0.0.1:27101/.well-known/jwks.json"
 gateway_secrets = ["@IDENTITY@"]
 jwks = { allow_http = true }
+`,
+	// What lark import moves into lark's database.
+	"lark-setup.toml": `
+[[apps]]
+id = "@APP_ID@"
+secret_key = "@APP_SECRET@"
+reports = true
 `,
 	// It has no sandboxes to give: nothing answers at origin. What it keeps of
 	// its callers is enough here.
