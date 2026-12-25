@@ -66,7 +66,7 @@ type Control struct {
 	Node string `toml:"node" env:"NODE"`
 	// Key or KeyFile is a control plane key with the node role, made with
 	// quay apikey -role node. QUAY_CONTROL_KEY_FILE fills Key from a file.
-	Key     string `toml:"key" env:"KEY"`
+	Key     string `toml:"key" env:"KEY" secret:"true"`
 	KeyFile string `toml:"key_file"`
 	// Cache is the file that keeps the last revision applied.
 	Cache string `toml:"cache" env:"CACHE"`
@@ -98,7 +98,7 @@ type SharedStore struct {
 // NATSStore keeps counters in a NATS JetStream counter stream (NATS 2.12 or
 // later).
 type NATSStore struct {
-	URL string `toml:"url"`
+	URL string `toml:"url" secret:"true"`
 	// Stream names the counter stream; the default is resil_counters.
 	Stream   string `toml:"stream"`
 	Replicas int    `toml:"replicas"`
@@ -175,7 +175,7 @@ type Admin struct {
 	// WriteToken enables PUT /config, which replaces the configuration file,
 	// for callers that send it as a bearer token. Empty, the default, keeps
 	// the endpoint off.
-	WriteToken string `toml:"write_token" env:"WRITE_TOKEN"`
+	WriteToken string `toml:"write_token" env:"WRITE_TOKEN" secret:"true"`
 }
 
 // AccessLog configures the request log.
@@ -228,7 +228,7 @@ type Identity struct {
 	// auth.identity.secret and lark's auth.gateway_secrets. To rotate it,
 	// have the backends accept the old and the new one, switch quay to the
 	// new one, then drop the old one.
-	Secret string `toml:"secret" env:"SECRET"`
+	Secret string `toml:"secret" env:"SECRET" secret:"true"`
 	// SecretFile holds the secret instead, in the same base64, read again
 	// on every reload.
 	SecretFile string `toml:"secret_file" env:"SECRET_FILE"`
@@ -364,7 +364,7 @@ type APIKeyStore struct {
 	URL string `toml:"url"`
 	// Token is sent as a bearer token, so that only quay reads records.
 	// TokenFile holds it instead, read again on every reload.
-	Token     string `toml:"token"`
+	Token     string `toml:"token" secret:"true"`
 	TokenFile string `toml:"token_file"`
 	// Timeout bounds one lookup; the default is 2s.
 	Timeout time.Duration `toml:"timeout"`
@@ -398,7 +398,7 @@ type HMAC struct {
 // HMACRecord is one signing key. Exactly one of Secret and SecretFile is set.
 type HMACRecord struct {
 	ID         string   `toml:"id"`
-	Secret     string   `toml:"secret"`
+	Secret     string   `toml:"secret" secret:"true"`
 	SecretFile string   `toml:"secret_file"`
 	Subject    string   `toml:"subject"`
 	Tenant     string   `toml:"tenant"`

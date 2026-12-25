@@ -1,7 +1,7 @@
 # The Luminyra platform on one machine: quay in front of ward, lark, pier,
 # bell, weir, till, mast, crate and murmur, with coffer and atoll beside ward,
 # each registered in Consul while it is ready, with traces in Jaeger. crate
-# keeps its files in SeaweedFS, in a volume. All but lark and pier call each
+# keeps its files in SeaweedFS, in a volume. All but pier call each
 # other with mutual TLS, with certificates that up.sh issues from an authority
 # of its own. till pays through a fake Stripe, or Stripe's test mode with
 # STRIPE_SECRET_KEY. up.sh writes the configurations under local/ and starts
@@ -141,6 +141,9 @@ services:
     build: { <<: *build, dockerfile: lark/Dockerfile }
     volumes:
       - ./local/lark.toml:/etc/lark/lark.toml:ro
+      - ./local/certs/ca.pem:/run/certs/ca.pem:ro
+      - ./local/certs/lark.pem:/run/certs/cert.pem:ro
+      - ./local/certs/lark.key:/run/certs/key.pem:ro
     depends_on: *infra
 
   pier:
@@ -272,7 +275,7 @@ services:
       - "127.0.0.1:8080:8080" # the public entry
       - "127.0.0.1:7000:7000" # pier's raw TCP
       - "127.0.0.1:9901:9901" # quay's status and metrics
-    # The public names, inside the network too: lark and pier reach ward
+    # The public names, inside the network too: pier reaches ward
     # through quay, and Stripe's events reach till through it.
     networks:
       default:

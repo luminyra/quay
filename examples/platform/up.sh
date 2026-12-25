@@ -97,7 +97,7 @@ if [ ! -e "$certs/ca.pem" ]; then
     rm "$certs/ca.cnf"
     echo "made the platform's certificate authority, local/certs/ca.pem"
 fi
-for name in ward bell weir till mast crate murmur coffer atoll quay check; do
+for name in ward bell lark weir till mast crate murmur coffer atoll quay check; do
     [ -e "$certs/$name.pem" ] && continue
     openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$certs/$name.key" 2>/dev/null
     chmod 644 "$certs/$name.key"

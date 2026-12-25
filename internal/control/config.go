@@ -103,7 +103,7 @@ type Mirroring struct {
 	// Addr is the agent URL; the default is http://127.0.0.1:8500.
 	Addr  string `toml:"addr"`
 	Key   string `toml:"key"`
-	Token string `toml:"token"`
+	Token string `toml:"token" secret:"true"`
 	// Interval is how often the entry is checked and repaired; the default
 	// is 30s.
 	Interval time.Duration `toml:"interval"`

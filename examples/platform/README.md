@@ -92,12 +92,12 @@ STRIPE_SECRET_KEY=sk_test_... ./up.sh
 
 ### Service identity
 
-`up.sh` makes a certificate authority of the platform's own in `local/certs`, for local runs only, and issues ward, bell, weir, till, mast, crate, murmur, coffer, atoll and quay each a certificate whose URI is `spiffe://luminyra.internal/<service>` and whose DNS name is the service's, plus one for `check.sh`. Compose mounts each service's own at `/run/certs`, and the `[identity]` section of its configuration ([seal/workload](https://github.com/luminyra/seal/tree/main/workload)) turns it on:
+`up.sh` makes a certificate authority of the platform's own in `local/certs`, for local runs only, and issues ward, bell, lark, weir, till, mast, crate, murmur, coffer, atoll and quay each a certificate whose URI is `spiffe://luminyra.internal/<service>` and whose DNS name is the service's, plus one for `check.sh`. Compose mounts each service's own at `/run/certs`, and the `[identity]` section of its configuration ([seal/workload](https://github.com/luminyra/seal/tree/main/workload)) turns it on:
 
 - Their listeners serve mutual TLS only, and know the calling service by its certificate. Clients reach them by service name, through Consul or Compose, and check that the certificate names that service.
 - ward also issues service tokens: coffer and atoll trade their names and secrets, `COFFER_SERVICE_SECRET` and `ATOLL_SERVICE_SECRET` in `local/secrets.env`, for short-lived tokens at `/oauth2/token`, which they send in `Service-Authorization`, beside the user's `Authorization`; ward keeps only the secrets' SHA-256. Only coffer and atoll may look principals up at ward's `/v1/authz/`, and a certificate and token must name the same service.
-- quay presents its certificate to ward, till, mast, crate, murmur and weir (`upstream_tls`) and fetches ward's keys with it (`ward.jwks_tls`). Inside the network quay also answers to `auth.localhost` and `pay.localhost`, through which Stripe's events reach till.
-- lark has no `[identity]` yet, and pier keeps none here, because it would also ask the clients of its WebSocket and TCP listeners for certificates: both fetch ward's keys through quay at the issuer, and lark calls ward's gRPC API through quay too.
+- quay presents its certificate to ward, lark, till, mast, crate, murmur and weir (`upstream_tls`) and fetches ward's keys with it (`ward.jwks_tls`). Inside the network quay also answers to `auth.localhost` and `pay.localhost`, through which Stripe's events reach till.
+- pier keeps no `[identity]` here, because it would also ask the clients of its WebSocket and TCP listeners for certificates: it fetches ward's keys through quay at the issuer. lark's requests from pier come over NATS and need no certificate.
 
 ### Files and posts
 

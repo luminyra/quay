@@ -2,11 +2,11 @@
 # values. The gRPC services, pier's WebSocket and weir come from Consul,
 # where each registers itself while it is ready; the HTTP/JSON listeners of
 # ward, lark, till, mast, crate and murmur, which Consul does not know, by their Compose names.
-# quay calls ward, till, mast, crate, murmur and weir with mutual TLS, presenting the certificate
+# quay calls ward, lark, till, mast, crate, murmur and weir with mutual TLS, presenting the certificate
 # spiffe://luminyra.internal/quay that up.sh issued, and fetches ward's keys
 # with it too. Inside the network quay also answers to auth.localhost and
-# pay.localhost, for lark and pier, which reach ward through it, and for
-# Stripe's events to till.
+# pay.localhost, for pier, which reaches ward through it, and for Stripe's
+# events to till.
 #
 #   auth.localhost:8080    ward
 #   api.localhost:8080     lark
@@ -71,11 +71,15 @@ upstream_tls = { ca_file = "/run/certs/ca.pem", cert_file = "/run/certs/cert.pem
 [[clusters]]
 name = "lark-http"
 endpoints = [{ address = "lark:8080" }]
+server_name = "lark"
+upstream_tls = { ca_file = "/run/certs/ca.pem", cert_file = "/run/certs/cert.pem", key_file = "/run/certs/key.pem" }
 
 [[clusters]]
 name = "lark-grpc"
-protocol = "h2c"
+protocol = "h2"
 discovery = { discoverer = "consul", service = "lark" }
+server_name = "lark"
+upstream_tls = { ca_file = "/run/certs/ca.pem", cert_file = "/run/certs/cert.pem", key_file = "/run/certs/key.pem" }
 
 [[clusters]]
 name = "till-http"
