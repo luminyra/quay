@@ -332,6 +332,7 @@ routes:
 		"long per":   route(store, "{rate: 1, per: 2h, shared: true}"),
 		"short per":  route(store, "{rate: 1, per: 1us, shared: true}"),
 		"no url":     route("shared_store: {nats: {}}", "{rate: 1, shared: true}"),
+		"host alone": route("shared_store: {nats: {url: nats}}", "{rate: 1, shared: true}"),
 		"no backend": route("shared_store: {}", "{rate: 1, shared: true}"),
 	} {
 		if err := decode(t, doc).Validate(); err == nil {

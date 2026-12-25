@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	dovenats "github.com/luminyra/dove/nats"
 	"github.com/luminyra/lane"
 	"github.com/luminyra/resil"
 	"github.com/luminyra/seal/box"
@@ -709,6 +710,7 @@ func (c *Config) validateShared(p *veto.Collector) {
 			p.Addf("shared_store.nats.url", "is required")
 		}
 		if n := s.NATS; n != nil {
+			p.Check("shared_store.nats.url", dovenats.CheckURL(n.URL))
 			nonNegative(p, "shared_store.nats.max_window", n.MaxWindow)
 			if n.Replicas < 0 {
 				p.Addf("shared_store.nats.replicas", "must not be negative")

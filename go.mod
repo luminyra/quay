@@ -12,6 +12,7 @@ require (
 	github.com/luminyra/disc v0.6.0
 	github.com/luminyra/disc/consul v0.6.0
 	github.com/luminyra/disc/k8s v0.2.3
+	github.com/luminyra/dove/nats v0.9.1-0.20261225185523-5da568e7dfa9
 	github.com/luminyra/glot v0.2.0
 	github.com/luminyra/ioc v0.4.1
 	github.com/luminyra/lane v0.7.2
@@ -62,9 +63,11 @@ require (
 	github.com/klauspost/compress v1.21.0 // indirect
 	github.com/luminyra/coll v0.1.2 // indirect
 	github.com/luminyra/conc v0.6.0 // indirect
+	github.com/luminyra/dove v0.6.0 // indirect
 	github.com/luminyra/errs v0.2.0 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
 	github.com/luminyra/obs v0.1.3 // indirect
+	github.com/luminyra/rx v0.3.1 // indirect
 	github.com/nats-io/nkeys v0.5.1 // indirect
 	github.com/nats-io/nuid v1.0.1 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect

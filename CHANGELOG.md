@@ -59,6 +59,7 @@ Released as `v0.19.0`.
 
 - An error about the configuration no longer quotes a value that is malformed or lacks its quotation marks, which may be a secret, and one about `shared_store.nats.url` does not quote the address, which may hold a password. The settings that hold secrets are marked as such, so that a log of the configuration would hide them.
 - **Breaking:** `telemetry.otlp_endpoint` must be `host:port` or a gRPC target such as `dns:///collector:4317`; one with `http://`, `https://` or a password is refused at the start, without quoting it. A `shared_store.nats.url` needs a scheme or a port, as in `nats://nats` or `nats:4222`: a password in its place was looked up as the name of a server, and the log told it.
+- `quay check` finds a malformed `shared_store.nats.url`, such as a host name alone, and so does the start, before it connects to anything. Until now only the attempt to connect did.
 
 ## [0.18.0] - 2026-12-24
 
