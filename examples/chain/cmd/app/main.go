@@ -63,13 +63,12 @@ type app struct {
 	http        *http.Client // for calls that answer at once
 	streams     *http.Client // for models, which take their time
 
-	mu       sync.Mutex
-	logins   map[string]login       // pending sign-ins by state
-	keys     map[string]string      // each user's weir key
-	making   map[string]*sync.Mutex // held while a user's key is made
-	answered map[string]bool        // charges of requests that got an answer
-	paid     map[string][]string    // payment ID -> IDs of till's events about it
-	dir      string
+	mu     sync.Mutex
+	logins map[string]login       // pending sign-ins by state
+	keys   map[string]string      // each user's weir key
+	making map[string]*sync.Mutex // held while a user's key is made
+	paid   map[string][]string    // payment ID -> IDs of till's events about it
+	dir    string
 }
 
 func env(name string) string {
@@ -93,7 +92,7 @@ func main() {
 func run(ctx context.Context) error {
 	a := &app{ward: env("WARD_ISSUER"), appID: env("WARD_APP"), secret: env("WARD_SECRET_KEY"), self: env("APP_URL"),
 		models: env("MODELS_URL"), dir: env("STATE_DIR"), http: &http.Client{Timeout: 10 * time.Second}, streams: &http.Client{Transport: &weir.Transport{}},
-		logins: map[string]login{}, keys: map[string]string{}, making: map[string]*sync.Mutex{}, answered: map[string]bool{}, paid: map[string][]string{}}
+		logins: map[string]login{}, keys: map[string]string{}, making: map[string]*sync.Mutex{}, paid: map[string][]string{}}
 	var err error
 	if a.verifier, err = ward.NewVerifier(ward.VerifierConfig{Issuer: a.ward, Apps: []string{a.appID}, GatewaySecrets: []string{env("IDENTITY_SECRET")},
 		JWKS: seal.JWKSConfig{AllowHTTP: true}}); err != nil {
@@ -141,7 +140,7 @@ func run(ctx context.Context) error {
 	if _, err := db.ExecContext(ctx, usage.Schema); err != nil {
 		return fmt.Errorf("the table of charges: %w", err)
 	}
-	costs, err := meter.New(a.costs, meter.Config{Price: meter.RoundUp(toll.Micro)})
+	costs, err := meter.New(a.costs, meter.Config{Price: meter.RoundUp(toll.Micro)}, a.charging())
 	if err != nil {
 		return err
 	}
@@ -278,6 +277,9 @@ func (a *app) chat(w http.ResponseWriter, r *http.Request) {
 	// end, for 30 seconds at most, and the vendor charges for all of it.
 	defer func() {
 		c.Ref = recorded(trace)
+		if !trace.Answered() {
+			slog.Warn("weir did not answer a request", slog.String("charge", c.ID), slog.String("trace", c.Ref))
+		}
 		a.charges.Done(r.Context(), c)
 	}()
 	body, _ := json.Marshal(map[string]any{"model": model, "stream": in.Stream, "max_tokens": maxTokens,
@@ -300,11 +302,6 @@ func (a *app) chat(w http.ResponseWriter, r *http.Request) {
 		slog.Error("weir refuses the app a model", slog.String("model", model), slog.String("charge", c.ID), slog.String("error", string(why)))
 		refuse(w, 503, "models_unavailable")
 		return
-	}
-	if resp.StatusCode == 200 {
-		a.mu.Lock()
-		a.answered[c.ID] = true
-		a.mu.Unlock()
 	}
 	h := w.Header()
 	h.Set("X-Charge-Id", c.ID)

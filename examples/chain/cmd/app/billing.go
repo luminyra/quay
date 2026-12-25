@@ -78,18 +78,14 @@ func (a *app) settled(ctx context.Context, c usage.Charge) error {
 	if err := a.tell(ctx, c); err != nil {
 		return err // and is called again
 	}
-	a.mu.Lock()
-	answered := a.answered[c.ID]
-	delete(a.answered, c.ID)
-	a.mu.Unlock()
 	log := slog.With(slog.String("charge", c.ID), slog.String("trace", c.Ref))
 	switch {
 	case c.State == usage.Unpriced:
 		log.Warn("the cost is not known: look into it")
-	case c.State == usage.Unmetered && answered:
-		log.Error("an answer was free, since weir knows nothing of it: does the application there still have durable_usage?")
 	case c.State == usage.Unmetered:
-		log.Warn("weir knows nothing of a request")
+		// Right for a request that weir did not answer, which the log says
+		// too. Otherwise an answer was given away, and so is every next one.
+		log.Error("a request was free, since weir knows nothing of it: if weir answered it, are the user's key and the app's machine of the same application there, and does that have durable_usage?")
 	case c.State == usage.Short:
 		log.Warn("a request cost more than was held, and than the customer had left", slog.Int64("cost", c.Cost), slog.Int64("paid", c.Paid))
 	}

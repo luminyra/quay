@@ -41,7 +41,7 @@ func testApp(t *testing.T, h http.HandlerFunc) *app {
 		t.Fatal(err)
 	}
 	return &app{ward: "http://ward.test", self: "https://scribe.test", models: srv.URL, dir: t.TempDir(), http: srv.Client(), costs: costs, provisioner: m,
-		logins: map[string]login{}, keys: map[string]string{}, making: map[string]*sync.Mutex{}, answered: map[string]bool{}}
+		logins: map[string]login{}, keys: map[string]string{}, making: map[string]*sync.Mutex{}}
 }
 
 // weir's word on the trace counts.
@@ -89,22 +89,15 @@ func TestMaxCost(t *testing.T) {
 	}
 }
 
-// An answer that nobody is charged for is an alarm.
-func TestFreeAnswer(t *testing.T) {
+// A request that nobody is charged for is an alarm.
+func TestFreeRequest(t *testing.T) {
 	var logs bytes.Buffer
 	old := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	defer slog.SetDefault(old)
 	a := testApp(t, nil)
-	a.answered["u:1"] = true
-	for id, level := range map[string]string{"u:1": "level=ERROR", "u:2": "level=WARN"} {
-		logs.Reset()
-		if err := a.settled(t.Context(), usage.Charge{ID: id, State: usage.Unmetered}); err != nil || !strings.Contains(logs.String(), level) {
-			t.Errorf("%s: %v, %s", id, err, &logs)
-		}
-	}
-	if len(a.answered) != 0 {
-		t.Error("the app remembers what is over")
+	if err := a.settled(t.Context(), usage.Charge{ID: "u:1", State: usage.Unmetered}); err != nil || !strings.Contains(logs.String(), "level=ERROR") || !strings.Contains(logs.String(), "charge=u:1") {
+		t.Errorf("%v, %s", err, &logs)
 	}
 }
 

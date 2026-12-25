@@ -32,7 +32,7 @@ Logs are in `.run/logs` and the results in `.run/results.json`. Neither is for t
 - **A stream that breaks off** is charged weir's estimate of what was used.
 - **An answer that weir withheld** because it could not store the usage, `error_kind` `usage_unavailable`, is free, and logged with what weir says it cost.
 - **A model without a full price** is refused by weir, 403, before any vendor is called. The user gets a 503 and is not charged, and the app logs an error for its operator. `weir admin models unpriced` lists such models: look before you go live.
-- **A cost that weir does not know**, as after a crash, is asked for again for 5 minutes, here 10 seconds, since weir may find it yet. Then it is not charged, and logged. An answer that weir knows nothing of is logged as an error, and the app does not start on a weir that does not tell it its costs.
+- **A cost that weir does not know**, as after a crash, is asked for again for 5 minutes, here 10 seconds, since weir may find it yet. Then it is not charged, and logged. A request that weir knows nothing of is logged as an error, and one that weir did not answer as a warning before it, so that an error without the warning is an answer given away; and the app does not start on a weir that does not tell it its costs.
 
 The trace that the cost is found by is the app's own, a new `weir.Trace` for every charge. The `weir.Transport` of its HTTP client sends it, leaves out any that came from a user, and checks it against `X-Weir-Trace-Id` in weir's answer.
 
