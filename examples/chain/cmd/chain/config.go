@@ -285,6 +285,16 @@ gateway_secrets = ["@IDENTITY@"]
 name = "till"
 stream = "TILL_EVENTS"
 env = "prod"
+
+[[platform]]
+name = "murmur"
+stream = "MURMUR_EVENTS"
+env = "prod"
+
+[[platform]]
+name = "lark"
+stream = "LARK_EVENTS"
+env = "prod"
 `,
 	"s3.json": `{"identities": [{"name": "crate", "credentials": [{"accessKey": "crate", "secretKey": "@S3_SECRET@"}], "actions": ["Read:files", "Write:files", "List:files"]}]}
 `,
@@ -295,7 +305,7 @@ internal = { addr = "127.0.0.1:27183" }
 database = { url = "postgres://luminyra@127.0.0.1:27032/crate?sslmode=disable", password = "@PG_PASSWORD@", max_open_conns = 10 }
 nats = { url = "nats://127.0.0.1:27042" }
 events = { enabled = true }
-ward = { events = { enabled = true } }
+ward = { events = { enabled = true }, secret_keys = { "@APP_ID@" = "@APP_SECRET@" } }
 storage = { endpoint = "http://127.0.0.1:27083", region = "us-east-1", bucket = "files", access_key_id = "crate", secret_access_key = "@S3_SECRET@", path_style = true }
 clean_up = { interval = "1s" }
 
@@ -329,20 +339,80 @@ internal = { addr = "127.0.0.1:27193" }
 database = { url = "postgres://luminyra@127.0.0.1:27032/murmur?sslmode=disable", password = "@PG_PASSWORD@", max_open_conns = 10 }
 nats = { url = "nats://127.0.0.1:27042" }
 events = { enabled = true }
-ward = { events = { enabled = true } }
+ward = { events = { enabled = true }, secret_keys = { "@APP_ID@" = "@APP_SECRET@" } }
 cleanup = { interval = "1s" }
+console = { app = "@BELL_CONSOLE@" } # where its operators would read the reports
 
 [[apps]]
 id = "@APP_ID@"
 keys = ["@MURMUR_KEY@"]
 attachment_prefix = "{author}/"
 reactions = [{ name = "like" }]
+reports = { enabled = true, kinds = ["spam"] }
 
 [auth]
 issuer = "@ISSUER@"
 jwks_url = "http://127.0.0.1:27101/.well-known/jwks.json"
 gateway_secrets = ["@IDENTITY@"]
 jwks = { allow_http = true }
+`,
+	"pier.toml": `
+listen = { tcp = "127.0.0.1:27201", ws = "127.0.0.1:27202" }
+admin = { address = "127.0.0.1:27203" }
+nats = { url = "nats://127.0.0.1:27042" }
+services = [{ id = 1, name = "chat" }] # lark
+
+[auth]
+issuer = "@ISSUER@"
+apps = ["@APP_ID@"]
+jwks_url = "http://127.0.0.1:27101/.well-known/jwks.json"
+jwks = { allow_http = true }
+identity = { secret = "@IDENTITY@" }
+`,
+	"lark.toml": `
+http = { addr = "127.0.0.1:27211" }
+grpc = { addr = "127.0.0.1:27212" }
+internal = { addr = "127.0.0.1:27213" }
+database = { url = "postgres://luminyra@127.0.0.1:27032/lark?sslmode=disable", password = "@PG_PASSWORD@", max_open_conns = 15 }
+nats = { url = "nats://127.0.0.1:27042" }
+events = { enabled = true }
+ward = { address = "127.0.0.1:27102", insecure = true }
+console = { app = "@BELL_CONSOLE@" } # where its operators would read the reports
+
+[[apps]]
+id = "@APP_ID@"
+secret_key = "@APP_SECRET@"
+reports = true
+
+[auth]
+issuer = "@ISSUER@"
+jwks_url = "http://127.0.0.1:27101/.well-known/jwks.json"
+gateway_secrets = ["@IDENTITY@"]
+jwks = { allow_http = true }
+`,
+	// It has no sandboxes to give: nothing answers at origin. What it keeps of
+	// its callers is enough here.
+	"atoll.toml": `
+addr = "127.0.0.1:27221"
+internal = { addr = "127.0.0.1:27222" }
+ward_origin = "http://127.0.0.1:27101"
+backend_id = "chain"
+provider = "opensandbox"
+provider_key = "unused"
+origin = "http://127.0.0.1:1"
+users = "internal"
+network = { hosts = ["127.0.0.1"], no_public_address = true }
+database = { url = "postgres://luminyra@127.0.0.1:27032/atoll?sslmode=disable", password = "@PG_PASSWORD@", max_open_conns = 5 }
+
+[auth]
+issuer = "@ISSUER@"
+jwks_url = "http://127.0.0.1:27101/.well-known/jwks.json"
+jwks = { allow_http = true }
+apps = ["@APP_ID@"]
+
+[ward]
+events = { enabled = true, nats = { url = "nats://127.0.0.1:27042" } }
+secret_keys = { "@APP_ID@" = "@APP_SECRET@" }
 `,
 }
 

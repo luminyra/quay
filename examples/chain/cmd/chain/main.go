@@ -164,6 +164,7 @@ func (s *suite) main(keep bool) int {
 	s.run("notify", s.notify)
 	s.run("flags", s.flags)
 	s.pia = posts().pia
+	s.run("missed", s.missed)
 	s.run("faults", s.faults)
 	s.run("events", s.events)
 	s.run("faults", s.afterwards)

@@ -51,6 +51,14 @@ const (
 	portMurmurHTTP = 27191
 	portMurmurGRPC = 27192
 	portMurmurInt  = 27193
+	portPierTCP    = 27201
+	portPierWS     = 27202
+	portPierInt    = 27203
+	portLarkHTTP   = 27211
+	portLarkGRPC   = 27212
+	portLarkInt    = 27213
+	portAtoll      = 27221
+	portAtollInt   = 27222
 	portApp        = 27151
 	portStripe     = 27161
 	portVendorA    = 27171
@@ -72,7 +80,7 @@ const (
 
 var ports = []int{portQuay, portQuayAdmin, portWardHTTP, portWardGRPC, portWardInt, portWeir, portWeirInt,
 	portTillHTTP, portTillGRPC, portTillInt, portBellHTTP, portBellGRPC, portBellInt, portMastHTTP, portMastGRPC,
-	portMastInt, portApp, portStripe, portVendorA, portVendorB, portRobot, portPostgres, portNATS, portStorage,
+	portMastInt, portPierTCP, portPierWS, portPierInt, portLarkHTTP, portLarkGRPC, portLarkInt, portAtoll, portAtollInt, portApp, portStripe, portVendorA, portVendorB, portRobot, portPostgres, portNATS, portStorage,
 	portCrateHTTP, portCrateGRPC, portCrateInt, portMurmurHTTP, portMurmurGRPC, portMurmurInt, portMailSMTP, portMailHTTP}
 
 // platform is the running chain: containers, processes and their secrets.
@@ -183,6 +191,7 @@ func (p *platform) build() error {
 		{"till", "github.com/luminyra/till/cmd/till"}, {"stripe-fake", "github.com/luminyra/till/cmd/stripe-fake"},
 		{"bell", "github.com/luminyra/bell/cmd/bell"}, {"mast", "github.com/luminyra/mast/cmd/mast"},
 		{"crate", "github.com/luminyra/crate/cmd/crate"}, {"murmur", "github.com/luminyra/murmur/cmd/murmur"},
+		{"pier", "github.com/luminyra/pier/cmd/pier"}, {"lark", "github.com/luminyra/lark/cmd/lark"}, {"atoll", "github.com/luminyra/atoll/cmd/atoll"},
 		{"quay", "github.com/luminyra/quay/cmd/quay"}, {"app", "github.com/luminyra/quay/examples/chain/cmd/app"},
 	}
 	for _, t := range programs {
@@ -323,6 +332,9 @@ var readyURLs = map[string]string{
 	"mast":        fmt.Sprintf("http://127.0.0.1:%d/readyz", portMastInt),
 	"crate":       fmt.Sprintf("http://127.0.0.1:%d/readyz", portCrateInt),
 	"murmur":      fmt.Sprintf("http://127.0.0.1:%d/readyz", portMurmurInt),
+	"pier":        fmt.Sprintf("http://127.0.0.1:%d/readyz", portPierInt),
+	"lark":        fmt.Sprintf("http://127.0.0.1:%d/readyz", portLarkInt),
+	"atoll":       fmt.Sprintf("http://127.0.0.1:%d/readyz", portAtollInt),
 	"quay":        fmt.Sprintf("http://127.0.0.1:%d/readyz", portQuayAdmin),
 	"app":         fmt.Sprintf("http://127.0.0.1:%d/healthz", portApp),
 	"stripe-fake": fmt.Sprintf("http://127.0.0.1:%d/", portStripe),

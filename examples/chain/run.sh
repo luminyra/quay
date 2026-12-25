@@ -22,7 +22,7 @@ modules() {
         sed -n 's/^[[:space:]]*\.\/\(.*\)$/\1/p' "$workspace/go.work"
         return
     fi
-    for repo in quay ward weir till bell mast crate murmur; do
+    for repo in quay ward weir till bell mast crate murmur pier lark atoll; do
         dir=$beside/$repo
         [ -d "$dir" ] || dir=$workspace/$repo
         if [ ! -e "$dir/go.mod" ]; then
@@ -38,7 +38,7 @@ modules > .run/modules
     echo 'use ('
     echo '	..'
     while read -r m; do
-        case ${m%%/*} in berth | coffer | atoll | isle | keel | lark) continue ;; esac
+        case ${m%%/*} in berth | coffer | isle | keel) continue ;; esac
         if [ -d "$beside/${m%%/*}" ]; then dir=$beside/$m; else dir=$workspace/$m; fi
         if [ -e "$dir/go.mod" ]; then echo "	$dir"; fi
     done < .run/modules

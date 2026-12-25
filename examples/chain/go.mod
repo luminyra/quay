@@ -9,9 +9,11 @@ require (
 	github.com/luminyra/crate/sdk v0.1.1-0.20261225163142-f84b7d75d987
 	github.com/luminyra/dove v0.6.0
 	github.com/luminyra/dove/nats v0.9.1-0.20261225162639-6fc54e060407
+	github.com/luminyra/lark/event v0.4.2-0.20261225184319-6ee8558eed34
 	github.com/luminyra/mast/sdk v0.1.1-0.20261225165244-76eccd0fd91a
+	github.com/luminyra/moor v0.4.1
 	github.com/luminyra/murmur/api v0.1.1-0.20261225143315-6e5d4c1804df
-	github.com/luminyra/murmur/event v0.1.1-0.20261225163151-83bcbb255482
+	github.com/luminyra/murmur/event v0.1.1-0.20261225184318-cd4fbc33e8be
 	github.com/luminyra/murmur/sdk v0.1.1-0.20261225163151-83bcbb255482
 	github.com/luminyra/resil v0.8.0
 	github.com/luminyra/seal v0.10.0
@@ -53,6 +55,7 @@ require (
 	github.com/luminyra/trans/proto v0.3.4 // indirect
 	github.com/luminyra/trans/rest v0.7.0 // indirect
 	github.com/luminyra/trans/rpc v0.8.1 // indirect
+	github.com/luminyra/trans/ws v0.5.0 // indirect
 	github.com/luminyra/veto v0.4.0 // indirect
 	github.com/luminyra/ward/api v0.8.1-0.20261225132453-ebb39f879226 // indirect
 	github.com/nats-io/nkeys v0.5.1 // indirect

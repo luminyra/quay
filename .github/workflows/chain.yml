@@ -43,11 +43,11 @@ jobs:
           persist-credentials: false
       - name: Check out the other services
         run: |
-          for repo in ward weir till bell mast crate murmur; do
+          for repo in ward weir till bell mast crate murmur pier lark atoll; do
             git clone -q --depth 1 "https://github.com/luminyra/$repo" &
           done
           wait
-          for repo in ward weir till bell mast crate murmur; do
+          for repo in ward weir till bell mast crate murmur pier lark atoll; do
             echo "$repo $(git -C "$repo" rev-parse HEAD)"
           done | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

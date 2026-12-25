@@ -1,17 +1,17 @@
 # The platform from an app's side
 
-An example app, Scribe, on the whole platform, and a program that checks the chain from end to end: sign in at ward, call a model through quay and weir, pay with prepaid credit at till, hear of it from bell, roll out a feature with mast, and post files that are at crate to a feed at murmur. Then it stops, kills and repeats things, and compares the books.
+An example app, Scribe, on the whole platform, and a program that checks the chain from end to end: sign in at ward, call a model through quay and weir, pay with prepaid credit at till, hear of it from bell, roll out a feature with mast, post files that are at crate to a feed at murmur, and chat at lark, connected through pier. Then it stops, kills and repeats things, and compares the books.
 
 ```sh
 ./run.sh                  # build, start, check, stop, delete: a few minutes
 ./run.sh -keep            # the same, but leave it running until Ctrl-C
-./run.sh -only login,pay  # some groups: login, posts, pay, models, credit, notify, flags, events, faults, books
+./run.sh -only login,pay  # some groups: login, posts, pay, models, credit, notify, flags, missed, events, faults, books
 ./run.sh clean            # remove what an interrupted run left behind
 ```
 
-It needs Go, a running Docker and a C compiler, and about 1 GB of memory. It builds ward, weir, till, bell, mast, crate, murmur and quay from the repositories beside quay's, with the libraries that the `go.work` there lists; `LUMINYRA_WORKSPACE` names a workspace whose repositories stand in for those that are not beside it. Run it before releasing any of them. CI runs it on the main branches of all of them, every night and for changes here ([`chain.yml`](../../.github/workflows/chain.yml)).
+It needs Go, a running Docker and a C compiler, and about 1 GB of memory. It builds ward, weir, till, bell, mast, crate, murmur, pier, lark, atoll and quay from the repositories beside quay's, with the libraries that the `go.work` there lists; `LUMINYRA_WORKSPACE` names a workspace whose repositories stand in for those that are not beside it. Run it before releasing any of them. CI runs it on the main branches of all of them, every night and for changes here ([`chain.yml`](../../.github/workflows/chain.yml)).
 
-One run at a time: a second one, from any directory, ends before it touches anything. It runs beside [`../platform`](../platform) and anything else: its ports are 27025 to 27193, and its secrets, databases and containers (Compose project `luminyra-chain`) are its own and new each time. Models, Stripe, mail and the chat robot are fakes on this machine; nothing reaches a vendor.
+One run at a time: a second one, from any directory, ends before it touches anything. It runs beside [`../platform`](../platform) and anything else: its ports are 27025 to 27222, and its secrets, databases and containers (Compose project `luminyra-chain`) are its own and new each time. Models, Stripe, mail and the chat robot are fakes on this machine; nothing reaches a vendor.
 
 | | |
 | --- | --- |
@@ -19,10 +19,12 @@ One run at a time: a second one, from any directory, ends before it touches anyt
 | [`cmd/app/billing.go`](cmd/app/billing.go) | How it charges for model calls: [`till/sdk/usage`](https://github.com/luminyra/till/tree/main/sdk#charging-for-usage) holds, takes, retries and recovers, [`weir/sdk`](https://github.com/luminyra/weir/tree/main/sdk) says what a call did cost, and the app what it may cost at most. |
 | [`cmd/app/posts.go`](cmd/app/posts.go) | How it lets users post files: [`crate/sdk`](https://github.com/luminyra/crate/tree/main/sdk) says whose a file is and whether it is there, [`murmur/sdk`](https://github.com/luminyra/murmur/tree/main/sdk) makes the post and tells of deleted ones, and the app deletes what no post has any more, by its own table and by murmur's word. |
 | [`cmd/app/nats.go`](cmd/app/nats.go) | How it reads its events from NATS. |
-| [`cmd/chain`](cmd/chain) | Starts everything and checks it. `config.go` has every service's configuration, `normal.go` the checks of the working chain, `posts.go` those of posts and files, `faults.go` those with services stopped, events repeated and clocks moved, and `events.go` those of an app that reads its own events from NATS. |
+| [`cmd/chain`](cmd/chain) | Starts everything and checks it. `config.go` has every service's configuration, `normal.go` the checks of the working chain, `posts.go` those of posts and files, `missed.go` those of services that start without NATS, of a deleted agent, of events that mast does not know, and of deletions that five services missed, `faults.go` those with services stopped, events repeated and clocks moved, and `events.go` those of an app that reads its own events from NATS. |
 | [`compose.yaml`](compose.yaml) | PostgreSQL, NATS, Mailpit and SeaweedFS, crate's storage: those of `../platform`. |
 
 The services run as processes rather than in the containers of `../platform`, because the checks kill them in the middle of a request and move their clocks over midnight, without touching the machine's. `clock/clock.c` does that on macOS; elsewhere the check of midnight is skipped, and says so.
+
+atoll has no backend here, so it gives no sandboxes: it is here for the quotas of deleted users.
 
 Checks that wait for different things run beside each other: `posts`, with users of its own, beside `pay` to `flags`, and the time that weir takes to give up a cost beside all of them. Each prints its results together at its end. What stops a service or moves a clock runs alone.
 

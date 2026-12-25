@@ -50,7 +50,7 @@ func (s *suite) build1() (string, error) {
 		}
 		s.secrets[name] = strings.TrimSpace(string(out))
 	}
-	return "10 programs", nil
+	return "13 programs", nil
 }
 
 func (s *suite) admin() map[string]string { return bearer(s.secrets["ADMIN_TOKEN"]) }
@@ -100,7 +100,7 @@ func (s *suite) setupServices() (string, error) {
 	if err := s.bellOperator(); err != nil {
 		return "", err
 	}
-	if err := s.render("quay.toml", "weir.toml", "till.toml", "till-setup.toml", "bell.toml", "mast.toml", "crate.toml", "murmur.toml"); err != nil {
+	if err := s.render("quay.toml", "weir.toml", "till.toml", "till-setup.toml", "bell.toml", "mast.toml", "crate.toml", "murmur.toml", "pier.toml", "lark.toml", "atoll.toml"); err != nil {
 		return "", err
 	}
 	config := func(n string) []string { return []string{"-config", s.path("config", n+".toml")} }
@@ -123,22 +123,22 @@ func (s *suite) setupServices() (string, error) {
 		return "", fmt.Errorf("till import: %w: %s", err, out)
 	}
 	// Each configuration passes its own service's check first.
-	for _, n := range []string{"till", "bell", "mast", "crate", "murmur", "quay"} {
+	for _, n := range []string{"weir", "till", "bell", "mast", "crate", "murmur", "pier", "lark", "atoll", "quay"} {
 		if out, err := exec.Command(s.path("bin", n), append([]string{"check"}, config(n)...)...).CombinedOutput(); err != nil {
 			return "", fmt.Errorf("%s check: %w: %s", n, err, out)
 		}
 	}
-	for _, n := range []string{"weir", "till", "bell", "mast", "crate", "murmur", "quay"} {
+	for _, n := range []string{"weir", "till", "bell", "mast", "crate", "murmur", "pier", "lark", "atoll", "quay"} {
 		if err := s.start(n, config(n)); err != nil {
 			return "", err
 		}
 	}
-	for _, n := range []string{"stripe-fake", "weir", "till", "bell", "mast", "crate", "murmur", "quay"} {
+	for _, n := range []string{"stripe-fake", "weir", "till", "bell", "mast", "crate", "murmur", "pier", "lark", "atoll", "quay"} {
 		if err := s.ready(s.ctx, n); err != nil {
 			return "", err
 		}
 	}
-	return "weir, till, bell, mast, crate, murmur, quay, a fake Stripe, two fake model vendors", nil
+	return "weir, till, bell, mast, crate, murmur, pier, lark, atoll, quay, a fake Stripe, two fake model vendors", nil
 }
 
 // signUp registers a user as a client does, with the token of ward's mail.

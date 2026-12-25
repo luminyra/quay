@@ -231,6 +231,9 @@ func again(ctx context.Context, js jetstream.JetStream, name string) (uint64, er
 	info := stream.CachedInfo().State
 	for seq := info.FirstSeq; seq <= info.LastSeq; seq++ {
 		m, err := stream.GetMsg(ctx, seq)
+		if errors.Is(err, jetstream.ErrMsgNotFound) {
+			continue // a check took it out
+		}
 		if err != nil {
 			return 0, err
 		}
@@ -467,6 +470,9 @@ func (l *listener) drained(ctx context.Context, js jetstream.JetStream, app stri
 		}
 		for seq := stream.CachedInfo().State.FirstSeq; seq <= stream.CachedInfo().State.LastSeq; seq++ {
 			m, err := stream.GetMsg(ctx, seq)
+			if errors.Is(err, jetstream.ErrMsgNotFound) {
+				continue
+			}
 			if err != nil {
 				return err
 			}
