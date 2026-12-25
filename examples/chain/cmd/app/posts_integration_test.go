@@ -55,6 +55,9 @@ func (s *shelf) File(_ context.Context, key string) (*cratev1.File, error) {
 	if f := s.files[key]; f != nil {
 		return f, nil
 	}
+	if strings.Contains(key, ":") {
+		return nil, status.Error(codes.InvalidArgument, "no key")
+	}
 	return nil, status.Error(codes.NotFound, "no file")
 }
 
@@ -87,7 +90,16 @@ type board struct {
 	murmurv1.FeedServiceClient
 	mu    sync.Mutex
 	posts map[string]*murmurv1.Post // by author and request
+	count int
 	made  func(*murmurv1.Post) error
+}
+
+// delete deletes a post, of which murmur tells then.
+func (b *board) delete(post *murmurv1.Post) event.Message[event.PostData] {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	maps.DeleteFunc(b.posts, func(_ string, p *murmurv1.Post) bool { return p.GetId() == post.GetId() })
+	return told(post)
 }
 
 func author(ctx context.Context) string {
@@ -100,7 +112,8 @@ func (b *board) CreatePost(ctx context.Context, in *murmurv1.CreatePostRequest, 
 	id := author(ctx) + ":" + in.GetRequestId()
 	p, again := b.posts[id]
 	if !again {
-		p = &murmurv1.Post{Id: fmt.Sprintf("pst_%d", len(b.posts)+1), Author: author(ctx), Content: in.GetContent()}
+		b.count++
+		p = &murmurv1.Post{Id: fmt.Sprintf("pst_%d", b.count), Author: author(ctx), Content: in.GetContent()}
 		b.posts[id] = p
 	}
 	b.mu.Unlock()
@@ -232,12 +245,12 @@ func TestPublishChecksFiles(t *testing.T) {
 // A file goes with the last post that has it, and a changed post, which is
 // another one, keeps what it still has.
 func TestSharedFiles(t *testing.T) {
-	p, s, _ := newPosts(t)
+	p, s, b := newPosts(t)
 	kept, dropped, added := s.add("ann", "kept"), s.add("ann", "dropped"), s.add("ann", "added")
 	first := p.must(t, "first", kept, dropped)
 	second := p.must(t, "second", kept, added)
 	for range 2 { // the event comes twice
-		if err := p.deleted(t.Context(), told(first)); err != nil {
+		if err := p.deleted(t.Context(), b.delete(first)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -245,7 +258,7 @@ func TestSharedFiles(t *testing.T) {
 		t.Errorf("after the first: %v", s.files)
 	}
 	// Late word of its making does not bring it back.
-	if err := errors.Join(p.created(t.Context(), told(first)), p.deleted(t.Context(), told(second))); err != nil {
+	if err := errors.Join(p.created(t.Context(), told(first)), p.deleted(t.Context(), b.delete(second))); err != nil {
 		t.Fatal(err)
 	}
 	if n := holders(t, p); len(s.files) != 0 || n != 0 {
@@ -268,7 +281,7 @@ func TestRequestAgain(t *testing.T) {
 // A post may be deleted before the app has seen that it was made.
 func TestDeletedAtOnce(t *testing.T) {
 	p, s, b := newPosts(t)
-	b.made = func(post *murmurv1.Post) error { return p.deleted(t.Context(), told(post)) }
+	b.made = func(post *murmurv1.Post) error { return p.deleted(t.Context(), b.delete(post)) }
 	p.must(t, "r", s.add("ann", "a"))
 	if n := holders(t, p); len(s.files) != 0 || n != 0 {
 		t.Errorf("%v, %d holders", s.files, n)
@@ -299,32 +312,69 @@ func TestLostAnswer(t *testing.T) {
 		if err := p.sweep(t.Context()); err != nil || !s.has(file) {
 			t.Errorf("%s: the post lost its file: %v", how, err)
 		}
-		if err := p.deleted(t.Context(), told(post)); err != nil || s.has(file) || holders(t, p) != 0 {
+		if err := p.deleted(t.Context(), b.delete(post)); err != nil || s.has(file) || holders(t, p) != 0 {
 			t.Errorf("%s: the file stays: %v", how, err)
 		}
 	}
 }
 
 func TestCrateAway(t *testing.T) {
-	p, s, _ := newPosts(t)
+	p, s, b := newPosts(t)
 	file := s.add("ann", "a")
 	post := p.must(t, "r", file)
 	s.away = true
-	if err := p.deleted(t.Context(), told(post)); err == nil || holders(t, p) != 1 {
+	if err := p.deleted(t.Context(), b.delete(post)); err == nil || holders(t, p) != 1 {
 		t.Errorf("handled without crate: %v", err)
 	}
 	s.away = false
-	if err := p.deleted(t.Context(), told(post)); err != nil || s.has(file) {
+	if err := p.deleted(t.Context(), b.delete(post)); err != nil || s.has(file) {
 		t.Errorf("again: %v", err)
 	}
 }
 
-// Files of a post that another part of the app made are not this one's.
+// A post that another backend made may have any file. Those that are not for
+// posts stay when it is deleted, and so do addresses that crate does not know.
 func TestForeignPost(t *testing.T) {
-	p, s, _ := newPosts(t)
-	banner := s.add("backend", "banner")
-	if err := p.deleted(t.Context(), told(&murmurv1.Post{Id: "pst_x", Content: &murmurv1.PostContent{Attachments: []*murmurv1.Attachment{{Key: banner}}}})); err != nil || !s.has(banner) {
-		t.Errorf("%v, %v", err, s.files)
+	p, s, b := newPosts(t)
+	banner, avatar := s.add("backend", "banner"), s.add("bo", "avatar")
+	s.files[banner].Purpose, s.files[avatar].Purpose = "banner", "avatar"
+	post := &murmurv1.Post{Id: "pst_x", Author: "official", Content: &murmurv1.PostContent{
+		Attachments: []*murmurv1.Attachment{{Key: banner}, {Key: avatar}, {Key: "https://example.test/a.png"}},
+	}}
+	if err := errors.Join(p.created(t.Context(), told(post)), p.deleted(t.Context(), b.delete(post))); err != nil {
+		t.Fatal(err)
+	}
+	if !s.has(banner) || !s.has(avatar) {
+		t.Errorf("left: %v", s.files)
+	}
+}
+
+// The app does not know that a second post has the file, since its database is
+// a backup from before it, or murmur's answer was lost and its word is late.
+// The first post's end leaves the file, and the second's takes it.
+func TestUnknownPost(t *testing.T) {
+	for _, how := range []string{"restored", "answer lost"} {
+		p, s, b := newPosts(t)
+		file := s.add("ann", "a")
+		first := p.must(t, "first", file)
+		if how == "restored" {
+			second := p.must(t, "second", file)
+			if _, err := p.db.ExecContext(t.Context(), `DELETE FROM post_files WHERE holder = 'post:' || $1::text`, second.GetId()); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			b.made = func(*murmurv1.Post) error { return status.Error(codes.Unavailable, "lost") }
+			if _, err := p.publish(t.Context(), "ann", "second", "hello", []string{file}); status.Code(err) != codes.Unavailable {
+				t.Fatal(err)
+			}
+			p.expire(t)
+		}
+		if err := p.deleted(t.Context(), b.delete(first)); err != nil || !s.has(file) {
+			t.Errorf("%s: the second post lost its file: %v", how, err)
+		}
+		if err := p.deleted(t.Context(), b.delete(b.posts["ann:second"])); err != nil || s.has(file) {
+			t.Errorf("%s: the file stays: %v", how, err)
+		}
 	}
 }
 
@@ -356,14 +406,14 @@ func TestSweep(t *testing.T) {
 // Whatever comes first of the end of one post and the making of the next, the
 // next has its file or is refused.
 func TestRace(t *testing.T) {
-	p, s, _ := newPosts(t)
+	p, s, b := newPosts(t)
 	refused := 0
 	for i := range 60 {
 		file, other := s.add("ann", fmt.Sprint("a", i)), s.add("ann", fmt.Sprint("b", i))
 		post := p.must(t, fmt.Sprint("first", i), file, other)
 		var wg sync.WaitGroup
 		var err1, err2 error
-		wg.Go(func() { err1 = p.deleted(t.Context(), told(post)) })
+		wg.Go(func() { err1 = p.deleted(t.Context(), b.delete(post)) })
 		wg.Go(func() {
 			_, err2 = p.publish(t.Context(), "ann", fmt.Sprint("next", i), "hello", []string{other, file})
 		})

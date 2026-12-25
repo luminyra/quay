@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `examples/chain`: an example app on ward, weir, till, bell, mast and quay, and a program that checks the chain from signing in to being charged, told and switched, also while services are killed. `examples/chain/run.sh` builds, runs, checks and removes it all. The app charges for model calls with till's `sdk/usage` and weir's `sdk/meter`: it holds what the prompt and the longest answer may cost, takes what weir says the call did cost, and nothing for an answer that weir withheld.
 - `examples/chain` has an account at NATS for the example app, which reads the events of its own app from ward and till, with their SDKs, and is refused every other. The checks hold it to that, and to each event once, over restarts of NATS and with every event sent twice.
 - `examples/platform` has mast, behind quay at `flags.localhost`, with till's payments among its events. `up.sh` adds its secrets, certificate and database to a platform that ran before.
-- `examples/chain` has crate, murmur and SeaweedFS, and its app lets users post files: it checks with crate that they are uploaded and the author's, and deletes a file once no post has it, over edits, files in several posts, and events that come twice or out of order. The checks take a file from its upload into a post, and see it go with the last post and with its user.
+- `examples/chain` has crate, murmur and SeaweedFS, and its app lets users post files: it checks with crate that they are uploaded and the author's, and deletes a file once no post has it, over edits, files in several posts, and events that come twice or out of order. Before it deletes one, crate is to say that the file is for posts and murmur that no post has it, so that neither a database restored from a backup nor another backend's posts cost a file that is in use. The checks take a file from its upload into a post, and see it go with the last post and with its user.
 - `examples/platform` has crate and murmur, behind quay at `files.localhost` and `feed.localhost`, with SeaweedFS as the object storage. `up.sh` adds their secrets, certificates and databases to a platform that ran before.
 - CI runs `examples/chain` on the main branches of all services, every night and for changes to quay or the example, and the integration tests of its app.
 
@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `examples/platform/up.sh` starts services whose configuration changed in new containers. quay kept its configuration of before, and answered 404 for services that a newer checkout added, until it was restarted by hand.
 - The control plane no longer repeats a provider's secret in an error, or its log, when it was written without quotes or as another type.
 - `examples/platform` and `examples/chain` list quay in mast's `http.trusted_proxies`. mast took all visitors for one address, quay's, with one limit on events between them.
 - `examples/platform` waits for PostgreSQL to have made the databases before it starts ward, which failed now and then on the first run.

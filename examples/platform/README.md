@@ -48,7 +48,7 @@
 
 The `https` addresses serve mutual TLS: give curl `--cacert local/certs/ca.pem --cert local/certs/check.pem --key local/certs/check.key`.
 
-[`config/`](config) holds the configurations, with `@NAME@` where `up.sh` puts the secrets it made (`local/secrets.env`) and the app it created (`local/app.env`). Running `up.sh` again after pulling a newer `compose.yaml` adds the secrets and databases of new services to what `local/` and the volumes already hold. `docker compose --profile stripe down -v && rm -rf local` starts over.
+[`config/`](config) holds the configurations, with `@NAME@` where `up.sh` puts the secrets it made (`local/secrets.env`) and the app it created (`local/app.env`). Running `up.sh` again after pulling a newer `compose.yaml` adds the secrets and databases of new services to what `local/` and the volumes already hold, and starts each service whose configuration changed in a new container. `docker compose --profile stripe down -v && rm -rf local` starts over.
 
 [`examples/chain`](../chain) checks the same services from an app's side: signing in, calling models, being charged and told, and what happens when each of them stops.
 
@@ -103,7 +103,7 @@ STRIPE_SECRET_KEY=sk_test_... ./up.sh
 
 crate and murmur do not know each other. The Demo app's backend is to check a post's files and to delete those that no post has any more: [`examples/chain`](../chain#files-in-posts) has one that does. So quay has no route here to make a post at murmur or to delete a file at crate. Both read ward's events of deleted users from NATS.
 
-SeaweedFS keeps the files in a volume on this machine, and its key, made by `up.sh`, may use crate's bucket alone. Browsers send files straight to it, so they need the CORS rules that crate's README gives for [the bucket](https://github.com/luminyra/crate#the-bucket).
+SeaweedFS keeps the files in a volume on this machine, and its key, made by `up.sh`, may read, write and list crate's bucket alone. Browsers send files straight to it, so they need the CORS rules that crate's README gives for [the bucket](https://github.com/luminyra/crate#the-bucket).
 
 ## Running it in your own network
 

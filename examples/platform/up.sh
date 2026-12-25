@@ -3,8 +3,8 @@
 # the secrets and an authority that issues each service its certificate,
 # starts ward, creates a ward app named Demo with a secret key, and writes
 # every service's configuration under local/ from config/; later runs keep
-# them, and add what a newer compose.yaml needs. Needs Docker, curl and
-# openssl.
+# them, add what a newer compose.yaml needs, and restart what has another
+# configuration. Needs Docker, curl and openssl.
 #
 # till pays through the fake Stripe of compose.yaml, unless STRIPE_SECRET_KEY
 # holds a key of Stripe's test mode: then through Stripe itself, with
@@ -115,7 +115,10 @@ done
 mtls() { curl --cacert "$certs/ca.pem" --cert "$certs/check.pem" --key "$certs/check.key" "$@"; }
 
 # render writes local/<file> from config/<file>, with each @NAME@ replaced
-# by the variable NAME.
+# by the variable NAME. When that changes it, the container of <service>
+# goes, for compose up to make a new one: compose does not see the change,
+# and the container keeps the file that it was started with.
+# render <file> <service>
 render() {
     awk '{
         while (match($0, /@[A-Z_]+@/)) {
@@ -124,6 +127,9 @@ render() {
         }
         print
     }' "config/$1" > "local/$1.tmp"
+    if [ -e "local/$1" ] && ! cmp -s "local/$1.tmp" "local/$1"; then
+        docker compose rm -sf "$2"
+    fi
     mv "local/$1.tmp" "local/$1"
 }
 
@@ -141,7 +147,7 @@ wait_for() {
     done
 }
 
-render ward.toml
+render ward.toml ward
 docker compose up -d --build ward
 wait_for https://127.0.0.1:18080/.well-known/jwks.json
 
@@ -217,8 +223,10 @@ fi
 export STRIPE_BASE_URL STRIPE_KEY STRIPE_WEBHOOK_SECRET PRICE_PRO PRICE_TEAM
 printf 'STRIPE_MODE=%s\nPRICE_PRO=%s\nPRICE_TEAM=%s\n' "$STRIPE_MODE" "$PRICE_PRO" "$PRICE_TEAM" > local/stripe.env
 
-for f in bell.toml lark.toml pier.toml weir.toml till.toml mast.toml crate.toml murmur.toml s3.json coffer.toml atoll.toml stripe-fake.env quay.toml; do
-    render "$f"
+render s3.json storage
+render stripe-fake.env stripe
+for s in bell lark pier weir till mast crate murmur coffer atoll quay; do
+    render "$s.toml" "$s"
 done
 # shellcheck disable=SC2086 # profiles is empty or one flag and its value
 docker compose $profiles up -d --build

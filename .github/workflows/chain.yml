@@ -13,6 +13,9 @@ on:
       - '!**_test.go'
       - go.mod
       - examples/chain/**
+      # Its containers are the platform's.
+      - examples/platform/compose.yaml
+      - examples/platform/config/databases.sql
       - '!**.md'
   pull_request:
     paths: *paths
@@ -24,8 +27,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: chain-${{ github.ref }}
-  cancel-in-progress: true
+  group: chain-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   chain:

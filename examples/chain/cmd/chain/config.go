@@ -320,7 +320,7 @@ name = "till"
 stream = "TILL_EVENTS"
 env = "prod"
 `,
-	"s3.json": `{"identities": [{"name": "crate", "credentials": [{"accessKey": "crate", "secretKey": "@S3_SECRET@"}], "actions": ["Admin", "Read", "Write", "List", "Tagging"]}]}
+	"s3.json": `{"identities": [{"name": "crate", "credentials": [{"accessKey": "crate", "secretKey": "@S3_SECRET@"}], "actions": ["Read:files", "Write:files", "List:files"]}]}
 `,
 	"crate.toml": `
 http = { addr = "127.0.0.1:27181" }

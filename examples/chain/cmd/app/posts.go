@@ -32,6 +32,11 @@ import (
 // Everything else goes past the app: users upload to crate, and read, delete
 // and comment on posts at murmur, both through quay. The app hears of what
 // was deleted there from murmur's events, whoever deleted it.
+//
+// A file deleted by mistake is gone, and one kept by mistake only takes room.
+// So the app's own table is enough to keep a file, and never to delete one:
+// before that, crate is to say that the file is for posts, and murmur that
+// none of its uploader's posts has it.
 
 // postSchema is what the app keeps. A file is in use by its holders: posts
 // that have it, and requests that are making one, which hold it for a while.
@@ -51,7 +56,8 @@ CREATE TABLE IF NOT EXISTS deleted_posts (
 
 const (
 	// postPurpose is what the files of posts are uploaded for, in crate's
-	// configuration.
+	// configuration. They are this app's to delete: a backend that posts by
+	// itself needs a purpose of its own for its files.
 	postPurpose = "post"
 	// postTimeout bounds the making of a post, and the work on an event.
 	postTimeout = 15 * time.Second
@@ -84,8 +90,9 @@ type posts struct {
 
 // with runs do in a transaction that has the files to itself. Whoever finds
 // a file unused and deletes it, and whoever is about to use it, do so one
-// after the other. The locks last while crate is asked, which is what they
-// are for, so calls to crate need a deadline.
+// after the other. The locks last while crate and murmur are asked, which is
+// what they are for, and so does a connection to the database: calls need a
+// deadline, and a pool with a limit needs room for the app's other queries.
 func (p *posts) with(ctx context.Context, files []string, do func(*sql.Tx) error) error {
 	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -116,7 +123,7 @@ func (p *posts) publish(ctx context.Context, user, request, text string, files [
 	if err := p.with(ctx, files, func(tx *sql.Tx) error {
 		for _, key := range files {
 			f, err := p.files.File(ctx, key)
-			if c := status.Code(err); c == codes.NotFound || c == codes.InvalidArgument {
+			if noFile(err) {
 				return errNoFile
 			}
 			if err != nil {
@@ -170,21 +177,67 @@ func use(ctx context.Context, tx *sql.Tx, post string, files []string) error {
 	return nil
 }
 
-// clean deletes the files that nobody holds. Call it with them locked.
+// noFile reports whether crate has no such file, or cannot have one.
+func noFile(err error) bool {
+	c := status.Code(err)
+	return c == codes.NotFound || c == codes.InvalidArgument
+}
+
+// clean deletes those of the files that are for posts and in none. Call it
+// with them locked.
 func (p *posts) clean(ctx context.Context, tx *sql.Tx, files []string) error {
-	for _, f := range files {
+	for _, key := range files {
 		var held bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM post_files WHERE file = $1 AND (until IS NULL OR until > now()))`, f).Scan(&held); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM post_files WHERE file = $1 AND (until IS NULL OR until > now()))`, key).Scan(&held); err != nil {
 			return err
 		}
 		if held {
 			continue
 		}
-		if err := p.files.Delete(ctx, f); err != nil {
+		f, err := p.files.File(ctx, key)
+		if noFile(err) || err == nil && f.GetPurpose() != postPurpose {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		// The table may not know the latest posts, after it was restored from
+		// a backup, or while murmur's word of them is late.
+		post, err := p.postWith(ctx, f)
+		if err != nil {
+			return err
+		}
+		if post != "" {
+			if err := use(ctx, tx, post, []string{key}); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := p.files.Delete(ctx, key); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// postWith asks murmur for a post of the uploader's that has the file, and
+// returns its ID, or "".
+func (p *posts) postWith(ctx context.Context, f *cratev1.File) (string, error) {
+	in := &murmurv1.ListPostsRequest{Author: f.GetUploader(), PageSize: 100}
+	for {
+		page, err := p.feed.ListPosts(murmur.ForUser(ctx, f.GetUploader()), in)
+		if err != nil {
+			return "", err
+		}
+		for _, post := range page.GetPosts() {
+			if slices.ContainsFunc(post.GetContent().GetAttachments(), func(a *murmurv1.Attachment) bool { return a.GetKey() == f.GetKey() }) {
+				return post.GetId(), nil
+			}
+		}
+		if in.PageToken = page.GetNextPageToken(); in.PageToken == "" {
+			return "", nil
+		}
+	}
 }
 
 // events are the app's part in murmur's. Each may come twice, late, and in
@@ -200,27 +253,18 @@ func (p *posts) created(ctx context.Context, m event.Message[event.PostData]) er
 	return p.with(ctx, files, func(tx *sql.Tx) error { return use(ctx, tx, m.Data.PostID, files) })
 }
 
-// deleted deletes the files that were in the post alone. When crate cannot be
-// asked, nothing is recorded, and the event comes again.
+// deleted deletes the files that were in the post alone. When crate or murmur
+// cannot be asked, nothing is recorded, and the event comes again.
 func (p *posts) deleted(ctx context.Context, m event.Message[event.PostData]) error {
 	files := attached(m)
 	return p.with(ctx, files, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO deleted_posts VALUES ($1) ON CONFLICT DO NOTHING`, m.Data.PostID); err != nil {
 			return err
 		}
-		// A post that the app did not make may have files that are not for
-		// posts. Those are not its to delete.
-		var had []string
-		for _, f := range files {
-			r, err := tx.ExecContext(ctx, `DELETE FROM post_files WHERE file = $1 AND holder = 'post:' || $2::text`, f, m.Data.PostID)
-			if err != nil {
-				return err
-			}
-			if n, _ := r.RowsAffected(); n > 0 {
-				had = append(had, f)
-			}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM post_files WHERE holder = 'post:' || $1::text`, m.Data.PostID); err != nil {
+			return err
 		}
-		return p.clean(ctx, tx, had)
+		return p.clean(ctx, tx, files)
 	})
 }
 
@@ -260,40 +304,16 @@ func (p *posts) sweep(ctx context.Context) error {
 			return errors.Join(failed, err)
 		}
 		if time.Since(f.GetCompleteTime().AsTime()) > unusedFor {
-			failed = errors.Join(failed, p.drop(ctx, f))
+			failed = errors.Join(failed, p.drop(ctx, f.GetKey()))
 		}
 	}
 	return failed
 }
 
-// drop deletes a file that is in no post. It takes murmur's word for that
-// too: a database restored from a backup does not know the latest posts, and
-// their files must not go for it.
-func (p *posts) drop(ctx context.Context, f *cratev1.File) error {
+func (p *posts) drop(ctx context.Context, file string) error {
 	ctx, cancel := context.WithTimeout(ctx, postTimeout)
 	defer cancel()
-	key := []string{f.GetKey()}
-	return p.with(ctx, key, func(tx *sql.Tx) error {
-		var held bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM post_files WHERE file = $1)`, f.GetKey()).Scan(&held); err != nil || held {
-			return err
-		}
-		in := &murmurv1.ListPostsRequest{Author: f.GetUploader(), PageSize: 100}
-		for {
-			page, err := p.feed.ListPosts(murmur.ForUser(ctx, f.GetUploader()), in)
-			if err != nil {
-				return err
-			}
-			for _, post := range page.GetPosts() {
-				if slices.ContainsFunc(post.GetContent().GetAttachments(), func(a *murmurv1.Attachment) bool { return a.GetKey() == f.GetKey() }) {
-					return use(ctx, tx, post.GetId(), key)
-				}
-			}
-			if in.PageToken = page.GetNextPageToken(); in.PageToken == "" {
-				return p.clean(ctx, tx, key)
-			}
-		}
-	})
+	return p.with(ctx, []string{file}, func(tx *sql.Tx) error { return p.clean(ctx, tx, []string{file}) })
 }
 
 type postRequest struct {
