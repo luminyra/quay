@@ -5,15 +5,11 @@ secret_key = "@SECRET_KEY@"
 
 [auth]
 issuer = "http://auth.localhost:8080"
-# lark has no [identity] yet, so it cannot reach ward, which serves mutual
-# TLS only: it fetches the keys and calls ward through quay, which answers
-# to auth.localhost inside the network too.
-jwks = { allow_http = true }
+jwks_url = "https://ward:8080/.well-known/jwks.json"
 gateway_secrets = ["@IDENTITY@"]
 
 [ward]
-address = "auth.localhost:8080"
-insecure = true
+address = "disc:///ward"
 
 [database]
 url = "postgres://luminyra@postgres:5432/lark?sslmode=disable"
@@ -30,3 +26,11 @@ otlp_insecure = true
 enabled = true
 address = "lark:9090"
 consul = { addr = "http://consul:8500" }
+
+# lark's certificate, spiffe://luminyra.internal/lark: mutual TLS with
+# the other services of the platform.
+[identity]
+enabled = true
+cert_file = "/run/certs/cert.pem"
+key_file = "/run/certs/key.pem"
+ca_file = "/run/certs/ca.pem"

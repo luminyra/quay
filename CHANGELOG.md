@@ -33,6 +33,7 @@ Released as `v0.19.0`.
 
 ### Changed
 
+- lark has an `[identity]` in `examples/platform`: it serves quay and reaches ward with mutual TLS, no longer in plain text and through quay.
 - `examples/platform` turns on ward's `authz.enabled` for coffer and atoll, in place of `coffer_origin`, which ward no longer takes. It needs a ward with that setting, whose schema changed too: a platform that ran before starts over, with `docker compose --profile stripe down -v && rm -rf local`.
 - `examples/platform/quay.toml`, whose ward has no `[identity]`, keeps ward's `/v1/authz/` from callers outside.
 - **Breaking:** the control plane answers errors as `application/problem+json`, like the gateway and the other Luminyra services, instead of `{"error", "code", "problems"}`. Each has a fixed reason in the domain `quay.luminyra.dev`, which the README lists, in place of `code`: `not_found` is now `RESOURCE_NOT_FOUND`, `REVISION_NOT_FOUND` or `GATEWAY_NOT_FOUND`; `exists` `RESOURCE_EXISTS`; `stale` `RESOURCE_STALE`; `no_changes` `NO_CHANGES`; `draft_changed` `DRAFT_CHANGED`; and `dirty` `UNPUBLISHED_CHANGES`. The problems of a rejected configuration are in a detail. Statuses are as before. Replace the control plane, its console and `quay ctl` together; gateways of either version work with either control plane.
@@ -48,6 +49,11 @@ Released as `v0.19.0`.
 - The control plane no longer repeats a provider's secret in an error, or its log, when it was written without quotes or as another type.
 - `examples/platform` and `examples/chain` list quay in mast's `http.trusted_proxies`. mast took all visitors for one address, quay's, with one limit on events between them.
 - `examples/platform` waits for PostgreSQL to have made the databases before it starts ward, which failed now and then on the first run.
+
+### Security
+
+- An error about the configuration no longer quotes a value that is malformed or lacks its quotation marks, which may be a secret, and one about `shared_store.nats.url` does not quote the address, which may hold a password. The settings that hold secrets are marked as such, so that a log of the configuration would hide them.
+- **Breaking:** `telemetry.otlp_endpoint` must be `host:port` or a gRPC target such as `dns:///collector:4317`; one with `http://`, `https://` or a password is refused at the start, without quoting it. A `shared_store.nats.url` needs a scheme or a port, as in `nats://nats` or `nats:4222`: a password in its place was looked up as the name of a server, and the log told it.
 
 ## [0.18.0] - 2026-12-24
 
