@@ -175,6 +175,28 @@ describe("what people come to do", () => {
     await close();
   });
 
+  // This one changes the draft, and puts it back.
+  test("a cluster is deleted from its row, once confirmed, and can be restored there", async () => {
+    const { page, problems, close } = await open("clusters");
+    const row = page.getByRole("row", { name: /quay-control/ });
+    await row.getByText("1 route", { exact: true }).waitFor();
+    const remove = async () => {
+      await page.getByRole("button", { name: "Actions for quay-control" }).click();
+      await page.getByRole("menuitem", { name: "Delete" }).click();
+      await page.getByRole("alertdialog").getByText("quay-control").first().waitFor();
+    };
+    await remove();
+    assert.deepEqual(await audit(page), []);
+    await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+    assert.equal(await row.getByRole("button", { name: "Restore" }).count(), 0, "nothing goes unconfirmed");
+    await remove();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+    await row.getByRole("button", { name: "Restore" }).waitFor();
+    await page.request.get(`${base}/look/reset`);
+    assert.deepEqual(problems, []);
+    await close();
+  });
+
   test("the flow of routes cuts no name on a small laptop", async () => {
     const { page, close } = await open("routes");
     for (const width of [1024, 1280]) {

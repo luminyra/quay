@@ -174,7 +174,16 @@
     "form": "Settings",
     "advanced": "Advanced (TOML)",
     "inDraft": "See in the draft",
-    "tomlError": "The TOML cannot be read: {{reason}}"
+    "tomlError": "The TOML cannot be read: {{reason}}",
+    "routes_one": "{{count}} route",
+    "routes_other": "{{count}} routes",
+    "usedBy": "Used by",
+    "unused": "Not used",
+    "idle": "Not used by a route",
+    "idleSome": "No route of the draft names them",
+    "idleNone": "Each is named by a route",
+    "toPublish": "Published with the draft",
+    "asPublished": "As published"
   },
   "routes": {
     "description": "Which requests go to which cluster, and the policies on the way.",
@@ -451,7 +460,10 @@
     "error": "Error",
     "forget": "Forget {{name}}",
     "forgetLabel": "Forget",
-    "forgetConfirm": "This removes {{name}} from the list. A gateway still running comes back the next time it asks."
+    "forgetConfirm": "This removes {{name}} from the list. A gateway still running comes back the next time it asks.",
+    "follow": "Revision {{number}} is active",
+    "away": "Failing or offline",
+    "awayNote": "{{failing}} failing, {{offline}} offline"
   },
   "audit": {
     "description": "Every change made through the control plane, newest first.",

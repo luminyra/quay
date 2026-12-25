@@ -168,7 +168,15 @@
     "form": "设置",
     "advanced": "高级（TOML）",
     "inDraft": "在草稿中查看",
-    "tomlError": "无法读取 TOML：{{reason}}"
+    "tomlError": "无法读取 TOML：{{reason}}",
+    "routes_other": "{{count}} 条路由",
+    "usedBy": "使用方",
+    "unused": "未使用",
+    "idle": "没有路由使用",
+    "idleSome": "草稿里没有路由指向它们",
+    "idleNone": "都有路由在用",
+    "toPublish": "随草稿发布后生效",
+    "asPublished": "与已发布的一致"
   },
   "routes": {
     "description": "哪些请求发往哪个集群，以及途中的各项策略。",
@@ -436,7 +444,10 @@
     "error": "错误",
     "forget": "移除 {{name}}",
     "forgetLabel": "移除",
-    "forgetConfirm": "这会把 {{name}} 从列表中移除。仍在运行的网关下次请求配置时会重新出现。"
+    "forgetConfirm": "这会把 {{name}} 从列表中移除。仍在运行的网关下次请求配置时会重新出现。",
+    "follow": "生效的是修订版本 {{number}}",
+    "away": "失败或离线",
+    "awayNote": "失败 {{failing}}，离线 {{offline}}"
   },
   "audit": {
     "description": "通过控制平面所做的每一次更改，最新的在前。",
