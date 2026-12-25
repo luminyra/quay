@@ -151,9 +151,11 @@ func TestRegistrationWithoutConsul(t *testing.T) {
 	agent, url := newConsulAgent(t)
 	agent.set(true)
 	q := start(t, registering(url, "gateway.internal:8080"))
-	if !q.serves() || q.admin(http.MethodGet, "/readyz").status != http.StatusOK {
-		t.Fatal("not ready without Consul")
+	if !q.serves() {
+		t.Fatal("does not serve without Consul")
 	}
+	// start returns once quay listens, a moment before it is ready.
+	waitFor(t, func() bool { return q.admin(http.MethodGet, "/readyz").status == http.StatusOK })
 	agent.set(false)
 	waitFor(t, func() bool { return len(agent.entries()) == 1 })
 
@@ -188,7 +190,9 @@ func TestRegistrationSilentConsul(t *testing.T) {
 	defer l.Close()
 	began := time.Now()
 	q := start(t, registering("http://"+l.Addr().String(), "gateway.internal:8080"))
-	if !q.serves() || q.admin(http.MethodGet, "/readyz").status != http.StatusOK || time.Since(began) > 3*time.Second {
+	serves := q.serves()
+	waitFor(t, func() bool { return q.admin(http.MethodGet, "/readyz").status == http.StatusOK })
+	if !serves || time.Since(began) > 3*time.Second {
 		t.Errorf("not serving after %v", time.Since(began))
 	}
 	began = time.Now()
