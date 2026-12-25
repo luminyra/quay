@@ -21,6 +21,8 @@ github.com/luminyra/bell/event v0.1.1-0.20261225143420-44316fcd171f h1:E6YfjA0fR
 github.com/luminyra/bell/event v0.1.1-0.20261225143420-44316fcd171f/go.mod h1:xIOH/HjiUyF8kcggDObSCtKBXxpMxQByyixROoEesXk=
 github.com/luminyra/bell/sdk v0.4.1-0.20261225164921-cfb144ba49f1 h1:OvqfKxIAdb4GgQskNeS4sGd6ClI9C9jSMUGAQ/jxlKc=
 github.com/luminyra/bell/sdk v0.4.1-0.20261225164921-cfb144ba49f1/go.mod h1:nLGFcS6XtZEA3nVzaPDvj8HHGAPQW6sJxwpaierL8s4=
+github.com/luminyra/cask/postgres v0.0.0-20261225170226-fb9edb56c265 h1:YC6xnwPNeSyEA3Cm0kzfXQO6DbFlbQZt64qD1UfhZRk=
+github.com/luminyra/cask/postgres v0.0.0-20261225170226-fb9edb56c265/go.mod h1:xdew4/bhsI5INb/hhrbLbbsmanMlYFTUlxQGGcoYM1A=
 github.com/luminyra/codec v0.6.0 h1:QCHGNfKEVS1939DAqlqpld/UI63tejKThGEaSIB4e8E=
 github.com/luminyra/codec v0.6.0/go.mod h1:4UAyp4Xe4njdbuEyNW78ieRyjetWQWmB2yx8mPuCJSo=
 github.com/luminyra/coll v0.1.2 h1:B5M4L97SoAKq3v9c8dU8gbfcUUCKtajZwD79IwZM+Hw=
