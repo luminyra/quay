@@ -220,7 +220,11 @@ func TestAgentAPIKeys(t *testing.T) {
 	// without asking the platform.
 	before := a.lookups.Load()
 	expect(http.StatusUnauthorized, "/v1/tasks")
-	expect(http.StatusUnauthorized, "/v1/tasks", "X-API-Key", key[:len(key)-1]+"x")
+	last := "x"
+	if strings.HasSuffix(key, last) { // as one key in 62 does
+		last = "y"
+	}
+	expect(http.StatusUnauthorized, "/v1/tasks", "X-API-Key", key[:len(key)-1]+last)
 	expect(http.StatusUnauthorized, "/v1/tasks", "X-API-Key", "agt_nonsense")
 	if got := a.lookups.Load(); got != before {
 		t.Errorf("malformed keys caused %d lookups", got-before)
