@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `examples/platform` turns on ward's `authz.enabled` for coffer and atoll, in place of `coffer_origin`, which ward no longer takes. It needs a ward with that setting, whose schema changed too: a platform that ran before starts over, with `docker compose --profile stripe down -v && rm -rf local`.
 - The web console is violet until another color is picked, so that one sees which console it is. The crumbs stand in the top bar. The overview's figures stand in a card of their own.
 - The web console says how many routes use a cluster or a provider, and which none uses; both are edited, deleted and restored from their row. The gateways begin with how many are up to date.
 
