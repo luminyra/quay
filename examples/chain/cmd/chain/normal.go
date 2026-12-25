@@ -779,6 +779,29 @@ func (s *suite) flags() {
 		m, err2 := on(n)
 		return len(m), took, errors.Join(err, err2)
 	}
+	s.check("killed while the app is turned off, which reaches its backend alone", func() (string, error) {
+		turn := func(what string) error {
+			_, err := must(s.ctx, 200, "POST", local(portMastHTTP, "/v1/admin/apps/"+s.app+":"+what), bearer(s.secrets["MAST_OPERATOR"]), map[string]any{})
+			return err
+		}
+		before, err := on(n)
+		if err := errors.Join(err, turn("disable")); err != nil {
+			return "", err
+		}
+		off := s.status("the app's key", 403, "POST", s.mast(":evaluate"), bearer(s.secrets["MAST_READ_KEY"]), map[string]any{"flagKey": "new-model"})
+		begin := time.Now()
+		_, killing := must(s.ctx, 200, "POST", s.mast("/flags/new-model:kill"), bearer(s.secrets["MAST_OPERATOR"]), map[string]any{"killed": true, "comment": "while off"})
+		reached := eventually(s.ctx, 10*time.Second, func() error {
+			m, err := on(n)
+			return errors.Join(err, same("users", len(m), 0))
+		})
+		took := time.Since(begin)
+		if err := errors.Join(off, killing, reached, turn("enable")); err != nil {
+			return "", err
+		}
+		back, _, err := kill(false)
+		return "after " + took.Round(time.Millisecond).String(), errors.Join(err, same("users once on and restored", back, len(before)))
+	})
 	s.check("killed, rolled back while killed, restored", func() (string, error) {
 		killed, took, err := kill(true)
 		if err := errors.Join(err, same("users while killed", killed, 0)); err != nil {

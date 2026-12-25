@@ -10,7 +10,7 @@ require (
 	github.com/luminyra/dove v0.6.0
 	github.com/luminyra/dove/nats v0.9.1-0.20261225162639-6fc54e060407
 	github.com/luminyra/lark/event v0.4.2-0.20261225184319-6ee8558eed34
-	github.com/luminyra/mast/sdk v0.1.1-0.20261225165244-76eccd0fd91a
+	github.com/luminyra/mast/sdk v0.1.1-0.20261225221151-5b1d4c4dace6
 	github.com/luminyra/moor v0.4.1
 	github.com/luminyra/murmur/api v0.1.1-0.20261225143315-6e5d4c1804df
 	github.com/luminyra/murmur/event v0.1.1-0.20261225184318-cd4fbc33e8be
@@ -48,7 +48,7 @@ require (
 	github.com/luminyra/errs v0.2.0 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
 	github.com/luminyra/hail v0.10.0 // indirect
-	github.com/luminyra/mast/api v0.1.0 // indirect
+	github.com/luminyra/mast/api v0.1.1-0.20261225221129-b3d77968b524 // indirect
 	github.com/luminyra/mast/event v0.1.1-0.20261225133354-ec6f1c312c38 // indirect
 	github.com/luminyra/rx v0.3.2 // indirect
 	github.com/luminyra/trans v0.8.0 // indirect

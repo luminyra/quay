@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- examples/chain kills a flag while its app is turned off at mast, and sees that reach the app's backend.
 - examples/chain runs pier, lark and atoll too, and checks that till, crate and murmur start without NATS, that a deleted agent leaves its chat and is disconnected, that mast takes reports and drops no event of a type it does not know, and that weir, crate, murmur, lark and atoll make up for a deletion they missed.
 - `ward.viewer_roles`, `ward.editor_roles` and `ward.publisher_roles` of the control plane name the roles in the ward app of `ward.app` that make somebody a viewer, an editor or a publisher. The defaults take `quay.viewer`, `quay.editor` and `quay.publisher` besides `viewer`, `editor` and `publisher`, so nothing changes until you set them. In an app that several services share, give people only the new names, and [stop taking the plain ones](README.md#running-the-control-plane): a `publisher` there could publish in every service. An older control plane refuses the three settings: take them out before going back.
 
