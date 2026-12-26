@@ -19,12 +19,30 @@ type metrics struct {
 	proxy    *telemetry.ProxyMetrics
 	served   *servedCounter // nil if it could not be created
 	refused  metric.Int64Counter
+	limits   metric.Int64Counter
 	routes   sync.Map // string -> *telemetry.ProxyRoute
 	clusters sync.Map // string -> *telemetry.ProxyCluster
 }
 
 func newMetrics(ins *telemetry.Instruments) *metrics {
-	return &metrics{proxy: ins.ProxyMetrics(), served: newServedCounter(ins.MeterProvider()), refused: newRefusedCounter(ins.MeterProvider())}
+	return &metrics{proxy: ins.ProxyMetrics(), served: newServedCounter(ins.MeterProvider()), refused: newRefusedCounter(ins.MeterProvider()), limits: newLimitsCounter(ins.MeterProvider())}
+}
+
+func newLimitsCounter(mp metric.MeterProvider) metric.Int64Counter {
+	c, err := mp.Meter("github.com/luminyra/quay").Int64Counter("quay.limits.refusals", metric.WithUnit("{request}"),
+		metric.WithDescription("Requests that limits refused, before any route."))
+	if err != nil {
+		return nil
+	}
+	return c
+}
+
+// limited counts a request that never got to a route, whose metrics would
+// count it.
+func (m *metrics) limited(ctx context.Context) {
+	if m != nil && m.limits != nil {
+		m.limits.Add(ctx, 1)
+	}
 }
 
 func (m *metrics) route(name string) *telemetry.ProxyRoute {

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,8 +33,8 @@ func (g *Gateway) wrap(route lane.Route, next http.Handler) (http.Handler, error
 	}
 	chain, public := h, plan.public
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ip := g.clientIP(r)
-		r = r.WithContext(context.WithValue(r.Context(), clientIPKey{}, ip))
+		r = g.withClientIP(r)
+		ip := clientIPOf(r.Context())
 		if public {
 			// Authentication writes the whole identity on other routes.
 			if err := pass.Write(pass.HeaderCarrier(r.Header), pass.Identity{ClientIP: ip}); err != nil {
@@ -48,8 +47,17 @@ func (g *Gateway) wrap(route lane.Route, next http.Handler) (http.Handler, error
 
 type clientIPKey struct{}
 
-// clientIPOf returns the client address that wrap found for the request of
-// ctx.
+// withClientIP puts the address of the client into the context of r, unless it
+// is there.
+func (g *Gateway) withClientIP(r *http.Request) *http.Request {
+	if r.Context().Value(clientIPKey{}) != nil {
+		return r
+	}
+	return r.WithContext(context.WithValue(r.Context(), clientIPKey{}, g.clientIP(r)))
+}
+
+// clientIPOf returns the client address that withClientIP found for the
+// request of ctx.
 func clientIPOf(ctx context.Context) string {
 	ip, _ := ctx.Value(clientIPKey{}).(string)
 	return ip
@@ -65,17 +73,6 @@ func (g *Gateway) clientIP(r *http.Request) string {
 	g.trusted(http.HandlerFunc(func(_ http.ResponseWriter, inner *http.Request) {
 		ip = trans.RemoteIP(inner)
 	})).ServeHTTP(nil, r)
-	return ip
-}
-
-// ipKey limits IPv4 clients by address and IPv6 clients by their /64, which
-// one client commonly controls.
-func (g *Gateway) ipKey(r *http.Request) string {
-	ip := clientIPOf(r.Context())
-	if a, err := netip.ParseAddr(ip); err == nil && a.Is6() && !a.Is4In6() {
-		prefix, _ := a.Prefix(64)
-		return prefix.String()
-	}
 	return ip
 }
 

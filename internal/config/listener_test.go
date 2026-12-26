@@ -39,6 +39,7 @@ clusters: [{name: db, endpoints: [{address: "127.0.0.1:1"}]}]
 		"negative idle":    `{name: l, address: ":1", tcp: {cluster: db, idle_timeout: -1s}}`,
 		"negative max":     `{name: l, address: ":1", tcp: {cluster: db, max_connections: -1}}`,
 		"http setting":     tcp + `, max_header_bytes: 1}`,
+		"http connections": tcp + `, max_connections: 1}`,
 		"http needs route": `{name: l, address: ":1"}`,
 		"acme and files":   acme(ok + `, cert_file: a, key_file: b`),
 		"acme and mtls":    acme(ok + `, client_ca_file: a`),
@@ -50,6 +51,31 @@ clusters: [{name: db, endpoints: [{address: "127.0.0.1:1"}]}]
 	} {
 		if err := validate(t, doc(listener)); err == nil {
 			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestLimitsValidation(t *testing.T) {
+	doc := func(limits, listener string) string {
+		return `
+listeners: [{name: l, address: ":1"` + listener + `}]
+admin: {disabled: true}
+limits: {` + limits + `}
+clusters: [{name: web, endpoints: [{address: "127.0.0.1:1"}]}]
+routes: [{name: r, cluster: web, plugins: {auth: {public: true}}}]
+`
+	}
+	if err := validate(t, doc("max_requests: 4000, max_requests_per_ip: 200, per_ip: {rate: 100, burst: 400}", ", max_connections: 4000, max_connections_per_ip: 100")); err != nil {
+		t.Error(err)
+	}
+	for _, limits := range []string{"max_requests: -1", "max_requests_per_ip: -1", "per_ip: {burst: 1}", "per_ip: {rate: 1, burst: 1, max_keys: -1}", "per_ip: {rate: 1, shared: true}"} {
+		if err := validate(t, doc(limits, "")); err == nil {
+			t.Errorf("%s: accepted", limits)
+		}
+	}
+	for _, listener := range []string{", max_connections: -1", ", max_connections_per_ip: -1"} {
+		if err := validate(t, doc("", listener)); err == nil {
+			t.Errorf("%s: accepted", listener)
 		}
 	}
 }
@@ -78,6 +104,8 @@ routes: [{name: r, cluster: web, plugins: {auth: {public: true}, ` + plugin + `}
 		"cache size":   `cache: {ttl: 1s, max_bytes: -1}`,
 		"cache vary":   `cache: {ttl: 1s, vary: ["a b"]}`,
 		"breaker":      `circuit_breaker: {failure_rate: 2}`,
+		"per subject":  `max_concurrency_per_subject: 1`, // on a public route
+		"negative":     `max_concurrency_per_subject: -1`,
 	} {
 		if err := validate(t, doc(plugin)); err == nil {
 			t.Errorf("%s: accepted", name)

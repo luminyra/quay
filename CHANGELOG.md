@@ -34,8 +34,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - examples/chain runs pier, lark and atoll too, and checks that till, crate and murmur start without NATS, that a deleted agent leaves its chat and is disconnected, that mast takes reports and drops no event of a type it does not know, and that weir, crate, murmur, lark and atoll make up for a deletion they missed.
 - `ward.viewer_roles`, `ward.editor_roles` and `ward.publisher_roles` of the control plane name the roles in the ward app of `ward.app` that make somebody a viewer, an editor or a publisher. The defaults take `quay.viewer`, `quay.editor` and `quay.publisher` besides `viewer`, `editor` and `publisher`, so nothing changes until you set them. In an app that several services share, give people only the new names, and [stop taking the plain ones](README.md#running-the-control-plane): a `publisher` there could publish in every service. An older control plane refuses the three settings: take them out before going back.
 
+- `limits` bounds what clients may do at the gateway as a whole, whatever route they ask for: `max_requests`, `max_requests_per_ip` and the rate `per_ip`. `max_connections` and `max_connections_per_ip` of a listener bound its connections. All are off by default. See [Limits](README.md#limits).
+- `max_concurrency_per_subject` of a route bounds the requests in progress of one caller, so that one cannot use up `max_concurrency`.
+
 ### Changed
 
+- **Behavior change:** a refused request no longer waits for the rest of its body. A client that does not send it is answered within 2 seconds and disconnected; before, each such client held a connection for as long as it liked. The same goes for an answer of a backend that did not wait for the body. Uploads that somebody reads take as long as they take.
+- A request body of at most 16 KiB with a `Content-Length` is read before the backend is asked, for 30 seconds at most, and then the answer is 408. A client that leaves in the middle no longer costs a connection to the backend.
+- **Behavior change:** `rate_limit.per_ip` counts IPv6 clients by /56 too, with three times the `rate` and `burst`. The 256 /64s of one home had a limit each.
 - `rate_limit.per_ip` is applied before `rate_limit.global`. What one address is refused no longer counts for the route as a whole, so that one address can no longer use up the limit of everybody.
 - The request log has at most `access_log.refused_per_second` lines a second, 10 by default, of requests that were refused with a 4xx or 503, and one line a minute with how many it left out. `0` logs them all, as before.
 - `examples/chain` and `examples/platform` give weir, till, bell, lark, crate, murmur and atoll a key of their app at ward that only reads, `rk_`. weir, till and atoll take no other now. `up.sh` makes one for a platform from before; what is in the services' databases already stays.

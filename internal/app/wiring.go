@@ -117,10 +117,8 @@ func register(c *ioc.Container, w wiring) {
 			Telemetry:   c.Need[*telemetry.Instruments](),
 			Trace:       cfg.Telemetry.Endpoint != "",
 			Logger:      c.Need[*slog.Logger](),
-		}
-		for _, s := range cfg.TrustedProxies {
-			p, _ := config.ParsePrefix(s) // validated
-			opts.TrustedProxies = append(opts.TrustedProxies, p)
+
+			TrustedProxies: cfg.Proxies(),
 		}
 		if cfg.LoadShedding != nil {
 			opts.Shedder = c.Need[shedder]().Shedder
@@ -235,7 +233,7 @@ func newService(c *ioc.Container) (*Service, error) {
 		for i, fn := range run {
 			workers = append(workers, srv.Worker(fmt.Sprintf("certificates-%s-%d", l.Name, i), fn))
 		}
-		served := srv.HTTP(l.Address, server).Bind(binder)
+		served := srv.HTTP(l.Address, server).Bind(limited(binder, l, cfg.Proxies(), logger))
 		servers[l.Name] = served
 		public = append(public, srv.Serve(l.Name, served))
 	}

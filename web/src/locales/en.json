@@ -558,6 +558,7 @@
     "request": "Request",
     "on": "On",
     "concurrency": "Concurrency limit",
+    "subjectConcurrency": "Concurrency limit per caller",
     "breaker": "Circuit breaker",
     "cache": "Cache",
     "transcode": "Transcoding to gRPC",

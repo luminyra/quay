@@ -3,10 +3,12 @@ package gateway
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
 
+	"github.com/luminyra/quay/internal/admission"
 	"github.com/luminyra/quay/internal/config"
 	"github.com/luminyra/resil"
 	"github.com/luminyra/trans"
@@ -34,7 +36,8 @@ type policy struct {
 // The limit by address comes before the limit of the whole route: what one
 // address is refused does not count for the others, whom it would otherwise
 // keep out. Limits by address also bound attempts to guess credentials. Limits by
-// subject need to know it, so they come after.
+// subject need to know it, so they come after. The body of a request that may
+// pass is waited for after all of them.
 var policies = []policy{
 	{"cors", corsPolicy},
 	{"client_policy", clientVersionPolicy},
@@ -43,7 +46,9 @@ var policies = []policy{
 	{"rate_limit.global", globalLimitPolicy},
 	{"auth", authPolicy},
 	{"rate_limit.per_subject", subjectLimitPolicy},
+	{"max_concurrency_per_subject", subjectConcurrencyPolicy},
 	{"external_auth", externalAuthPolicy},
+	{"body", smallBodyPolicy},
 	{"rollout", rolloutPolicy},
 	{"cache", cachePolicy},
 	{"circuit_breaker", breakerPolicy},
@@ -128,14 +133,46 @@ func ipLimitPolicy(g *Gateway, b *routeBuild) (trans.Middleware, error) {
 	if rl == nil || rl.PerIP == nil {
 		return nil, nil
 	}
-	if rl.PerIP.Shared {
-		return g.sharedLimit(b, "rate_limit.per_ip", rl.PerIP, g.ipKey)
+	return g.ipLimit(b, "rate_limit.per_ip", *rl.PerIP)
+}
+
+// ipLimit limits each client by l, and each network by several times as much.
+// The client comes first, so that one alone does not use up what its network
+// has.
+func (g *Gateway) ipLimit(b *routeBuild, policy string, l config.Limit) (trans.Middleware, error) {
+	wider := l
+	wider.Rate *= admission.NetworkFactor
+	wider.Burst *= admission.NetworkFactor
+	var by [2]trans.Middleware
+	for i, of := range []struct {
+		policy string
+		limit  config.Limit
+		key    func(*http.Request) string
+	}{{policy, l, addressKey}, {policy + "/network", wider, networkKey}} {
+		if l.Shared {
+			var err error
+			if by[i], err = g.sharedLimit(b, of.policy, &of.limit, of.key); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		v, err := keyedLimiter(b, of.policy, &of.limit)
+		if err != nil {
+			return nil, err
+		}
+		by[i] = trans.LimitKeyed(v, of.key)
 	}
-	v, err := keyedLimiter(b, "rate_limit.per_ip", rl.PerIP)
-	if err != nil {
-		return nil, err
-	}
-	return trans.LimitKeyed(v, g.ipKey), nil
+	return func(next http.Handler) http.Handler { return by[0](by[1](next)) }, nil
+}
+
+func addressKey(r *http.Request) string {
+	address, _ := admission.Keys(clientIPOf(r.Context()))
+	return address
+}
+
+func networkKey(r *http.Request) string {
+	_, network := admission.Keys(clientIPOf(r.Context()))
+	return network
 }
 
 func authPolicy(g *Gateway, b *routeBuild) (trans.Middleware, error) {
@@ -159,6 +196,64 @@ func subjectLimitPolicy(g *Gateway, b *routeBuild) (trans.Middleware, error) {
 		return nil, err
 	}
 	return trans.LimitKeyed(v, subjectKey), nil
+}
+
+// buildEntry returns what every request passes before a route is looked for,
+// or nil without limits. The rate comes first: what it refuses takes no place.
+func (g *Gateway) buildEntry(l config.Limits, old, s *state) (trans.Middleware, error) {
+	var rate trans.Middleware
+	if l.PerIP != nil {
+		var err error
+		if rate, err = g.ipLimit(&routeBuild{old: old, s: s}, "limits.per_ip", *l.PerIP); err != nil {
+			return nil, fmt.Errorf("per_ip: %w", err)
+		}
+	}
+	most := admission.Limits{Total: l.MaxRequests, PerClient: l.MaxRequestsPerIP}
+	if rate == nil && most == (admission.Limits{}) {
+		return nil, nil
+	}
+	return func(next http.Handler) http.Handler {
+		h := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			address, network := admission.Keys(clientIPOf(r.Context()))
+			leave, why := g.inProgress.Enter(most, address, network)
+			switch why {
+			case admission.Client:
+				reject(w, r, http.StatusTooManyRequests, trans.ResourceExhausted, msgTooManyAtOnce)
+				return
+			case admission.Full:
+				reject(w, r, http.StatusServiceUnavailable, trans.Unavailable, msgOverloaded)
+				return
+			}
+			defer leave()
+			next.ServeHTTP(w, r)
+		}))
+		if rate != nil {
+			h = rate(h)
+		}
+		return h
+	}, nil
+}
+
+func subjectConcurrencyPolicy(_ *Gateway, b *routeBuild) (trans.Middleware, error) {
+	n := b.route.Plugins.MaxConcurrencyPerSubject
+	if n <= 0 {
+		return nil, nil
+	}
+	v, err := shared(b, "max_concurrency_per_subject", n, func() (*admission.Counter, error) { return new(admission.Counter), nil })
+	if err != nil {
+		return nil, err
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			leave, _ := v.Enter(admission.Limits{PerClient: n}, subjectKey(r), "")
+			if leave == nil {
+				reject(w, r, http.StatusTooManyRequests, trans.ResourceExhausted, msgTooManyAtOnce)
+				return
+			}
+			defer leave()
+			next.ServeHTTP(w, r)
+		})
+	}, nil
 }
 
 // sharedLimit limits across replicas. While the store is unreachable, each

@@ -33,6 +33,7 @@ export function useMorePolicies(): (spec: Obj) => Policy[] {
     const plugins = get(spec, "plugins");
     const known: [path: string, label: string, value: string][] = [
       ["plugins.max_concurrency", t("graph.concurrency"), str(spec, "plugins.max_concurrency")],
+      ["plugins.max_concurrency_per_subject", t("graph.subjectConcurrency"), str(spec, "plugins.max_concurrency_per_subject")],
       ["plugins.circuit_breaker", t("graph.breaker"), str(spec, "plugins.circuit_breaker.cooldown") || on],
       ["plugins.cache", t("graph.cache"), str(spec, "plugins.cache.ttl") || on],
       ["plugins.cors", "CORS", strs(spec, "plugins.cors.allowed_origins").join(", ") || on],

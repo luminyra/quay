@@ -22,6 +22,7 @@ import (
 	"github.com/luminyra/lane"
 	"github.com/luminyra/obs/otelresil"
 	"github.com/luminyra/obs/telemetry"
+	"github.com/luminyra/quay/internal/admission"
 	"github.com/luminyra/quay/internal/config"
 	"github.com/luminyra/resil"
 	"github.com/luminyra/trans"
@@ -79,6 +80,7 @@ type Gateway struct {
 	current  atomic.Pointer[state]
 	building *state // read by wrap during lane's Apply
 
+	inProgress admission.Counter // of requests, for limits
 }
 
 // New returns a Gateway that answers 503 until the first Apply.
@@ -147,12 +149,15 @@ func (g *Gateway) Apply(cfg *config.Config) error {
 // ServeHTTP removes identity headers that the client sent and proxies the
 // request.
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	r, settle := boundBody(w, r)
+	defer settle()
 	stripIdentity(r)
 	if trans.ContextTranslator(r.Context()) == nil {
 		// A server without Context as its base context.
 		r = r.WithContext(g.Context(r.Context()))
 	}
-	if s := g.current.Load(); s != nil && s.steered {
+	s := g.current.Load()
+	if s != nil && s.steered {
 		r = r.WithContext(context.WithValue(r.Context(), rolloutKey{}, &rollout{}))
 	}
 	if s := g.opts.Shedder; s != nil && !s.Allow() {
@@ -161,6 +166,24 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if s == nil || s.entry == nil {
+		g.serve(w, r)
+		return
+	}
+	r = g.withClientIP(r)
+	admitted := false
+	grpcErrors(w, r, func(refused http.ResponseWriter) {
+		s.entry(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			admitted = true
+			g.serve(w, r) // what is admitted is answered as without limits
+		})).ServeHTTP(refused, r)
+	})
+	if !admitted {
+		g.metrics.limited(r.Context())
+	}
+}
+
+func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 	if g.tracer != nil {
 		p := g.opts.Telemetry.Propagator()
 		ctx := p.Extract(r.Context(), propagation.HeaderCarrier(r.Header))

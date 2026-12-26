@@ -93,6 +93,7 @@ The file is [TOML](https://toml.io). Durations are strings such as `"500ms"`, `"
 | `lifecycle` | restart | startup and shutdown times |
 | `upgrade` | restart | binary upgrade on `SIGUSR2` |
 | `trusted_proxies` | restart | addresses or CIDRs whose `X-Forwarded-For` names the client |
+| `limits` | yes | what clients may do at the gateway as a whole, see [Limits](#limits) |
 | `load_shedding.cpu_threshold` | restart | above 0, at most 1: shed requests with 503 when the process runs short of CPU |
 | `i18n.default_language`, `i18n.directory` | yes | the language of quay's [error messages](#error-messages) |
 | `discovery` | restart | named sources of endpoints |
@@ -117,8 +118,23 @@ A change to a `restart` section is logged and ignored until the next start or bi
 | `read_header_timeout` | `10s` | time to read request headers |
 | `idle_timeout` | `2m` | keep-alive idle time |
 | `max_header_bytes` | 1 MiB | |
+| `max_connections` | none | open connections; one beyond it is closed at once |
+| `max_connections_per_ip` | none | those of one peer that is not in `trusted_proxies`: an IPv4 address or an IPv6 /64, of which a /56 has three times as many |
 
-There is no server read or write timeout, which would cut streams; routes have their own limits.
+There is no server read or write timeout, which would cut streams; routes have their own limits. A body that nobody waits for has one: once a request is answered, its client has 2 seconds to send the rest before the connection is closed, so that a refused request does not hold one. A client that did send its body keeps the connection. A body of at most 16 KiB with a `Content-Length` is read before the backend is asked, for 30 seconds at most, after which the answer is 408. Larger bodies, those of unknown length and those of gRPC pass on as they come, for as long as the route allows.
+
+### Limits
+
+```toml
+[limits]
+max_requests = 4000                    # requests and streams in progress; beyond it 503
+max_requests_per_ip = 200              # those of one client; beyond it 429
+per_ip = { rate = 100, burst = 400 }   # how often one client may ask; beyond it 429
+```
+
+All are off by default. They hold for every request, whatever its route and before one is looked for, so that paths without a route count too; the limits of a route apply besides. A client is the address that `trusted_proxies` report, an IPv4 address or an IPv6 /64, and a /56 has three times as much. Leave room for the people behind the one address of a company or a carrier. `quay_limits_refusals_total` counts what was refused here.
+
+Behind a proxy on the same machine, count ports: a connection takes one at each end that opens it, and keeps it for a while after it ends, 30 seconds on macOS, which has 16,384, and 60 on Linux, which has 28,232.
 
 `tls`:
 
@@ -319,7 +335,7 @@ The keys are [lane](https://github.com/luminyra/lane)'s, plus `upstream_tls`.
 
 ### plugins
 
-They run in this order: CORS, `client_policy`, `max_concurrency`, `per_ip`, `global`, authentication, `per_subject`, `external_auth`, then the route's [rollout](#gradual-rollout) (`canary` and `split_by.identity`), `cache`, `circuit_breaker`. So preflight requests need no credentials, and `per_ip` also limits attempts to guess them.
+They run in this order: CORS, `client_policy`, `max_concurrency`, `per_ip`, `global`, authentication, `per_subject`, `max_concurrency_per_subject`, `external_auth`, then the route's [rollout](#gradual-rollout) (`canary` and `split_by.identity`), `cache`, `circuit_breaker`. So preflight requests need no credentials, and `per_ip` also limits attempts to guess them.
 
 ```toml
 [[routes]]
@@ -329,6 +345,7 @@ cluster = "orders"
 [routes.plugins]
 client_policy = "apps"           # which client versions may call, see Client versions
 max_concurrency = 200            # requests and streams in progress
+max_concurrency_per_subject = 20 # those of one caller, so that one cannot use up max_concurrency
 external_auth = { url = "http://authz:9000/check", headers = ["Authorization"], upstream_headers = ["X-User-Role"] }
 circuit_breaker = { failure_rate = 0.5, window = "30s", min_requests = 20, cooldown = "10s" }   # or failures = 5
 cache = { ttl = "30s", vary = ["X-Tenant"], max_bytes = 67108864, max_body_bytes = 1048576 }
@@ -358,7 +375,7 @@ max_age = "10m"
 
 A rejection is 401, 403, 426 or 429 (503 when credentials cannot be checked) as `application/problem+json`, and a gRPC status for gRPC and gRPC-Web callers. A rejected request never reaches the backend. A route that limits `match.methods` must include `OPTIONS` for preflight requests to reach CORS.
 
-`per_ip` counts IPv6 clients by /64.
+`per_ip` counts IPv6 clients by /64, and gives the /56 around them, which one home or office commonly has, three times the `rate` and `burst`.
 
 ### Client versions
 
@@ -547,7 +564,7 @@ The key's ID is not among the headers; make the record's `subject` name what the
 
 ## Proxying HTTP services
 
-A route without `transcode` passes requests to its cluster as they are, through [lane](https://github.com/luminyra/lane): REST, Server-Sent Events, long polling, chunked streams and WebSocket. Nothing is buffered: an event stream (`Content-Type: text/event-stream`), a body of unknown length and a gRPC call are flushed to the client as the upstream writes them, and an upgrade (`Connection: Upgrade`) becomes a two-way connection after the route's policies have admitted it. Policies apply to the request that opens a stream or upgrade; the `cache` plugin never stores an event stream.
+A route without `transcode` passes requests to its cluster as they are, through [lane](https://github.com/luminyra/lane): REST, Server-Sent Events, long polling, chunked streams and WebSocket. Nothing but a [small request body](#listeners) is buffered: an event stream (`Content-Type: text/event-stream`), a body of unknown length and a gRPC call are flushed to the client as the upstream writes them, and an upgrade (`Connection: Upgrade`) becomes a two-way connection after the route's policies have admitted it. Policies apply to the request that opens a stream or upgrade; the `cache` plugin never stores an event stream.
 
 Pick the time limits for the longest exchange the route serves:
 
@@ -993,7 +1010,7 @@ upgrade = { enabled = true, pid_file = "/run/quay.pid", ready_timeout = "1m" }
 
 Replace the binary and send `SIGUSR2`. The new process inherits the listening sockets; once it is ready the old one drains. No connection is refused. Rate limiter buckets and nonces start empty in the new process.
 
-**Telemetry.** `telemetry = {otlp_endpoint, otlp_insecure, otlp_logs, trace_sample_ratio, metric_interval, prometheus}`; `otlp_logs` sends log records to the collector as well, linked to their traces. With an OTLP endpoint, each request gets a span and its trace context is propagated to the backend. Prometheus metrics include `http_server_request_duration_seconds` and `rpc_server_call_duration_seconds` by route, `proxy_upstream_errors_total` and `proxy_upstream_retries_total` by cluster, and `quay_route_requests_total` by route (`http_route`), cluster (`proxy_upstream_cluster`), `quay_rollout` (`canary`, `split` or `route`, see [Gradual rollout](#gradual-rollout)), status (`http_response_status_code` or `rpc_grpc_status_code`) and `error_type`, and `quay_client_refusals_total`, see [Client versions](#client-versions). Per-attempt upstream durations are not recorded, because lane does not report attempts. Each route's response cache reports `cache_requests_total` by `cache_result` (`hit` or `miss`), `cache_evictions_total`, `cache_entries` and `cache_cost` with `cache_name` set to the route, and each circuit breaker `resil_breaker_state` and `resil_breaker_transitions_total` with `resil_policy` set to the route ([obs](https://github.com/luminyra/obs)); a reload reports only the routes it keeps. `load_shedding` reports `resil_shedder_usage_ratio`, and the Go runtime metrics (`go_*`) are always there.
+**Telemetry.** `telemetry = {otlp_endpoint, otlp_insecure, otlp_logs, trace_sample_ratio, metric_interval, prometheus}`; `otlp_logs` sends log records to the collector as well, linked to their traces. With an OTLP endpoint, each request gets a span and its trace context is propagated to the backend. Prometheus metrics include `http_server_request_duration_seconds` and `rpc_server_call_duration_seconds` by route, `proxy_upstream_errors_total` and `proxy_upstream_retries_total` by cluster, and `quay_route_requests_total` by route (`http_route`), cluster (`proxy_upstream_cluster`), `quay_rollout` (`canary`, `split` or `route`, see [Gradual rollout](#gradual-rollout)), status (`http_response_status_code` or `rpc_grpc_status_code`) and `error_type`, `quay_limits_refusals_total`, see [Limits](#limits), and `quay_client_refusals_total`, see [Client versions](#client-versions). Per-attempt upstream durations are not recorded, because lane does not report attempts. Each route's response cache reports `cache_requests_total` by `cache_result` (`hit` or `miss`), `cache_evictions_total`, `cache_entries` and `cache_cost` with `cache_name` set to the route, and each circuit breaker `resil_breaker_state` and `resil_breaker_transitions_total` with `resil_policy` set to the route ([obs](https://github.com/luminyra/obs)); a reload reports only the routes it keeps. `load_shedding` reports `resil_shedder_usage_ratio`, and the Go runtime metrics (`go_*`) are always there.
 
 ## Deploying on Kubernetes
 

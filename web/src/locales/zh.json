@@ -539,6 +539,7 @@
     "request": "请求",
     "on": "已开启",
     "concurrency": "并发上限",
+    "subjectConcurrency": "每个调用方的并发上限",
     "breaker": "熔断",
     "cache": "缓存",
     "transcode": "转码为 gRPC",

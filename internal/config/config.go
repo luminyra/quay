@@ -33,6 +33,7 @@ type Config struct {
 	Upgrade        Upgrade               `toml:"upgrade" reload:"restart"`
 	TrustedProxies []string              `toml:"trusted_proxies" env:"TRUSTED_PROXIES" reload:"restart"`
 	LoadShedding   *LoadShedding         `toml:"load_shedding" reload:"restart"`
+	Limits         Limits                `toml:"limits"`
 	Discovery      map[string]Discoverer `toml:"discovery" reload:"restart"`
 	// Registration registers this gateway in Consul; Discovery only finds
 	// others.
@@ -125,6 +126,23 @@ type Listener struct {
 	ReadHeaderTimeout time.Duration `toml:"read_header_timeout"`
 	IdleTimeout       time.Duration `toml:"idle_timeout"`
 	MaxHeaderBytes    int           `toml:"max_header_bytes"`
+	// MaxConnections bounds the open connections, and MaxConnectionsPerIP
+	// those of one peer that is no trusted proxy: an IPv4 address or an IPv6
+	// /64, of which a /56 has three times as many. Zero means no bound.
+	MaxConnections      int `toml:"max_connections"`
+	MaxConnectionsPerIP int `toml:"max_connections_per_ip"`
+}
+
+// Limits bound what clients may do at the gateway as a whole, whatever route
+// they ask for, and before any route is looked for.
+type Limits struct {
+	// MaxRequests bounds the requests and streams in progress, and
+	// MaxRequestsPerIP those of one client: an IPv4 address or an IPv6 /64, of
+	// which a /56 has three times as many. Zero means no bound.
+	MaxRequests      int `toml:"max_requests"`
+	MaxRequestsPerIP int `toml:"max_requests_per_ip"`
+	// PerIP limits the rate of requests of one client.
+	PerIP *Limit `toml:"per_ip"`
 }
 
 // TCP forwards the connections of a listener. With tls the gateway terminates
@@ -494,13 +512,16 @@ type Plugins struct {
 	Auth *RouteAuth `toml:"auth"`
 	// ClientPolicy names the entry of client_policies that says which client
 	// versions may call.
-	ClientPolicy   string        `toml:"client_policy"`
-	RateLimit      *RateLimit    `toml:"rate_limit"`
-	CORS           *CORS         `toml:"cors"`
-	MaxConcurrency int           `toml:"max_concurrency"`
-	ExternalAuth   *ExternalAuth `toml:"external_auth"`
-	CircuitBreaker *Breaker      `toml:"circuit_breaker"`
-	Cache          *Cache        `toml:"cache"`
+	ClientPolicy   string     `toml:"client_policy"`
+	RateLimit      *RateLimit `toml:"rate_limit"`
+	CORS           *CORS      `toml:"cors"`
+	MaxConcurrency int        `toml:"max_concurrency"`
+	// MaxConcurrencyPerSubject bounds the requests and streams in progress of
+	// one caller, so that MaxConcurrency is not used up by one.
+	MaxConcurrencyPerSubject int           `toml:"max_concurrency_per_subject"`
+	ExternalAuth             *ExternalAuth `toml:"external_auth"`
+	CircuitBreaker           *Breaker      `toml:"circuit_breaker"`
+	Cache                    *Cache        `toml:"cache"`
 }
 
 // ExternalAuth asks a service of yours whether a request may pass, after

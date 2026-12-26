@@ -1,4 +1,6 @@
 {
+  "quay/TOO_MANY_AT_ONCE": "too many requests in progress",
+  "quay/BODY_UNSENT": "the request body did not arrive",
   "quay/OVERLOADED": "the gateway is overloaded",
   "quay/NO_ROUTE": "no route matches the request",
   "quay/METHOD_NOT_SERVED": "the route does not serve this gRPC method",

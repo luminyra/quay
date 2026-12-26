@@ -119,6 +119,18 @@ func (c *Config) validateServer(p *veto.Collector) {
 		}
 	}
 	nonNegative(p, "upgrade.ready_timeout", c.Upgrade.ReadyTimeout)
+	if c.Limits.MaxRequests < 0 || c.Limits.MaxRequestsPerIP < 0 {
+		p.Addf("limits", "max_requests and max_requests_per_ip must not be negative")
+	}
+	if l := c.Limits.PerIP; l != nil {
+		p.Check("limits.per_ip", l.Resil().Validate())
+		if l.Shared {
+			p.Addf("limits.per_ip.shared", "is for the limits of routes; each gateway counts these for itself")
+		}
+		if l.MaxKeys < 0 {
+			p.Addf("limits.per_ip.max_keys", "must not be negative")
+		}
+	}
 	if s := c.LoadShedding; s != nil && !(s.CPUThreshold > 0 && s.CPUThreshold <= 1) {
 		p.Addf("load_shedding.cpu_threshold", "must be above 0 and at most 1")
 	}
@@ -133,6 +145,9 @@ func (c *Config) validateListener(p *veto.Collector, f string, l Listener) {
 	}
 	nonNegative(p, f+".read_header_timeout", l.ReadHeaderTimeout)
 	nonNegative(p, f+".idle_timeout", l.IdleTimeout)
+	if l.MaxConnections < 0 || l.MaxConnectionsPerIP < 0 {
+		p.Addf(f, "max_connections and max_connections_per_ip must not be negative")
+	}
 	if l.MaxHeaderBytes < 0 {
 		p.Addf(f+".max_header_bytes", "must not be negative")
 	}
@@ -144,8 +159,8 @@ func (c *Config) validateListener(p *veto.Collector, f string, l Listener) {
 		if !slices.ContainsFunc(c.Clusters, func(cl Cluster) bool { return cl.Name == t.Cluster }) {
 			p.Addf(f+".tcp.cluster", "names no cluster %q", t.Cluster)
 		}
-		if l.ReadHeaderTimeout != 0 || l.IdleTimeout != 0 || l.MaxHeaderBytes != 0 {
-			p.Addf(f, "read_header_timeout, idle_timeout and max_header_bytes are for HTTP listeners")
+		if l.ReadHeaderTimeout != 0 || l.IdleTimeout != 0 || l.MaxHeaderBytes != 0 || l.MaxConnections != 0 || l.MaxConnectionsPerIP != 0 {
+			p.Addf(f, "read_header_timeout, idle_timeout, max_header_bytes, max_connections and max_connections_per_ip are for HTTP listeners; tcp has a max_connections of its own")
 		}
 	}
 	if l.TLS != nil {
@@ -242,6 +257,17 @@ func ParsePrefix(s string) (netip.Prefix, error) {
 		return netip.PrefixFrom(a, a.BitLen()), nil
 	}
 	return netip.ParsePrefix(s)
+}
+
+// Proxies returns trusted_proxies of a valid configuration.
+func (c *Config) Proxies() []netip.Prefix {
+	var out []netip.Prefix
+	for _, s := range c.TrustedProxies {
+		if p, err := ParsePrefix(s); err == nil {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // validateProviders returns the kind of each provider by name.
@@ -581,6 +607,11 @@ func validatePlugins(p *veto.Collector, f string, pl Plugins, providers map[stri
 	}
 	if pl.MaxConcurrency < 0 {
 		p.Addf(f+".max_concurrency", "must not be negative")
+	}
+	if n := pl.MaxConcurrencyPerSubject; n < 0 {
+		p.Addf(f+".max_concurrency_per_subject", "must not be negative")
+	} else if n > 0 && pl.Auth != nil && pl.Auth.Public {
+		p.Addf(f+".max_concurrency_per_subject", "needs authentication; the route is public")
 	}
 	if pl.RateLimit != nil {
 		validateRateLimit(p, f+".rate_limit", pl.RateLimit, pl.Auth != nil && pl.Auth.Public)

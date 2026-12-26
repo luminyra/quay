@@ -90,6 +90,7 @@ func externalAuthPolicy(g *Gateway, b *routeBuild) (trans.Middleware, error) {
 						w.Header()[h] = append(w.Header()[h], v...)
 					}
 				}
+				abandon(r)
 				w.WriteHeader(res.StatusCode)
 				_, _ = io.Copy(w, io.LimitReader(res.Body, maxDenialBytes))
 			default:

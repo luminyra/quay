@@ -35,7 +35,8 @@ type state struct {
 	transcoders map[string]*transcoder  // by route name
 	messages    *glot.Bundle
 	identity    *identityWriter
-	steered     bool // some route has canary rules or split_by.identity
+	entry       trans.Middleware // of limits; nil without them
+	steered     bool             // some route has canary rules or split_by.identity
 }
 
 type routePlan struct {
@@ -91,6 +92,10 @@ func (g *Gateway) build(cfg *config.Config, old *state) (_ *state, err error) {
 	}
 	for _, c := range cfg.ClientPolicies {
 		s.clients[c.Name] = newClientPolicy(c)
+	}
+
+	if s.entry, err = g.buildEntry(cfg.Limits, old, s); err != nil {
+		return nil, fmt.Errorf("limits: %w", err)
 	}
 
 	s.lane = cfg.Lane()

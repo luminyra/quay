@@ -30,6 +30,8 @@ var (
 	msgRateLimited     = newMessage("quay/RATE_LIMITED", "too many requests")
 	msgCircuitOpen     = newMessage("quay/CIRCUIT_OPEN", "the upstream is failing; retry later")
 	msgAuthUnavailable = newMessage("quay/AUTHORIZATION_UNAVAILABLE", "the request cannot be authorized now; retry")
+	msgTooManyAtOnce   = newMessage("quay/TOO_MANY_AT_ONCE", "too many requests in progress")
+	msgBodyUnsent      = newMessage("quay/BODY_UNSENT", "the request body did not arrive")
 	msgOverloaded      = newMessage("quay/OVERLOADED", "the gateway is overloaded")
 	msgMethodNotServed = newMessage("quay/METHOD_NOT_SERVED", "the route does not serve this gRPC method")
 	msgNotReady        = newMessage("quay/NOT_READY", "the service's descriptors are not loaded yet")
