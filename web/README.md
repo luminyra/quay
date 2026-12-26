@@ -26,9 +26,9 @@ A resource's page edits its common settings in a form and the whole resource as 
 
 `src/features` holds a folder per page, `src/components` the parts pages share, and `src/lib` the API client, ward sign-in and the spec, TOML and diff logic that `pnpm test` covers.
 
-## In bridge
+## In deck
 
-[bridge](https://github.com/luminyra/bridge), the console of all services, shows these pages too. It installs this directory from git as `quay-console` and imports `quay-console/embed` (`src/embed.tsx`): the whole console without its frame, and a card for its first page (`src/features/embed`). bridge signs the operator in at ward; a control plane key counts only where the console stands alone. [Embedding a console](https://github.com/luminyra/theme/blob/main/console/README.md#embedding-a-console) says how the two fit together. `src/app.tsx` and `src/main.tsx` are of the console that stands alone.
+[deck](https://github.com/luminyra/deck), the console of all services, shows these pages too. It installs this directory from git as `quay-console` and imports `quay-console/embed` (`src/embed.tsx`): the whole console without its frame, and a card for its first page (`src/features/embed`). deck signs the operator in at ward; a control plane key counts only where the console stands alone. [Embedding a console](https://github.com/luminyra/theme/blob/main/console/README.md#embedding-a-console) says how the two fit together. `src/app.tsx` and `src/main.tsx` are of the console that stands alone.
 
 ## Sign in
 

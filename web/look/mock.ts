@@ -246,7 +246,7 @@ const send = (res: ServerResponse, status: number, type: string, body: string) =
 const json = (res: ServerResponse, v: unknown, status = 200) => send(res, status, "application/json", JSON.stringify(v));
 
 // api is the control plane's API alone. A state other than the usual is in the
-// address, as /look-error/v1/draft. bridge's preview has it too.
+// address, as /look-error/v1/draft. deck's preview has it too.
 export const api: Connect.NextHandleFunction = (req, res, next) => {
   const url = new URL(req.url ?? "/", "http://look");
   const [, state = "", path] = /^(?:\/look-(\w+))?(\/v1\/.*)$/.exec(url.pathname) ?? [];

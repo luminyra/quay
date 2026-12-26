@@ -27,7 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `GET /v1/audit` of the control plane takes [`actor`, `action`, `kind`, `name`, `from` and `to`](README.md#the-audit-log), and pages through what they pick. Without them it lists the whole log, as before.
 - The web console's audit log is filtered by who, action, kind, name and days, and the filters are in its address.
-- The web console can be embedded in [bridge](https://github.com/luminyra/bridge), one console for all services: `web/` is a package that exports its pages and a card for bridge's first page. By itself it works as before.
+- The web console can be embedded in [deck](https://github.com/luminyra/deck), one console for all services: `web/` is a package that exports its pages and a card for deck's first page. By itself it works as before.
 - examples/chain gives weir the key of another app at ward, and sees that `weir check` names the app and that no application is linked to it.
 - examples/chain kills a flag while its app is turned off at mast, and sees that reach the app's backend.
 - `examples/platform` takes other ports of the machine, and another Compose project: `PORT_CONSUL` and the like in the environment or in `.env`. The defaults stay.
