@@ -189,6 +189,18 @@ if [ ! -e local/app.env ]; then
     export APP_ID SECRET_KEY
     echo "created the ward app $APP_ID"
 fi
+# A second key of it, which only reads: what the services that look its users up
+# get. A platform from before is given one too.
+if [ -z "${READ_KEY:-}" ]; then
+    READ_KEY=$(mtls -sf -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d '{"readOnly":true}' \
+        "https://127.0.0.1:$PORT_WARD/v1/apps/$APP_ID/secretKeys" | sed -n 's/.*"secret":"\([^"]*\)".*/\1/p')
+    if [ -z "$READ_KEY" ]; then
+        echo "could not make a key of the Demo app that only reads in ward" >&2
+        exit 1
+    fi
+    printf 'READ_KEY=%s\n' "$READ_KEY" >> local/app.env
+    export READ_KEY
+fi
 
 # ward_admin posts the JSON $2 to the path $1 of ward's admin API, and field
 # prints the string $1 of the JSON on stdin, the first one.
@@ -326,7 +338,7 @@ if [ -z "${BELL_KEY:-}" ]; then
     done
     revision=$(bell_admin POST "" '{"appId":"'"$APP_ID"'","defaultLocale":"en"}' | field revision)
     bell_admin PUT "/$APP_ID" '{"revision":"'"$revision"'","enabled":true,"defaultLocale":"en","categories":[{"name":"orders"}]}' > /dev/null
-    bell_admin POST "/$APP_ID:setWardKey" '{"key":"'"$SECRET_KEY"'"}' > /dev/null
+    bell_admin POST "/$APP_ID:setWardKey" '{"key":"'"$READ_KEY"'"}' > /dev/null
     bell_admin PUT "/$APP_ID/channels/CHANNEL_EMAIL" '{"enabled":true,"settings":{"addr":"mailpit:1025","security":"none","from":"Demo <noreply@example.test>"}}' > /dev/null
     bell_admin POST "/$APP_ID/templates" '{"name":"order.shipped","content":{"category":"orders","channels":["CHANNEL_INBOX"],
         "texts":[{"locale":"en","channel":"CHANNEL_INBOX","title":"Order {order} shipped","body":"It is on its way."}]}}' > /dev/null

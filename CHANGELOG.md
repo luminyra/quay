@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `examples/chain` and `examples/platform` give till, bell, lark, crate, murmur and atoll a key of their app at ward that only reads, `rk_`. till and atoll take no other now. `up.sh` makes one for a platform from before; what is in the services' databases already stays.
 - `examples/platform` and `examples/chain` set their app and its keys up at mast with an operator's key, as mast has its apps in its database now. A platform from before gets a new key for the Demo app: `up.sh` writes it to `local/mast.env`.
 - They set lark, crate and murmur up with `lark import`, `crate import` and `murmur import`, as these have their apps in their databases too. A platform from before needs new databases of the three.
 - `examples/platform` and `examples/chain` set till up with `till import`, as its apps and providers are in its database now. A platform from before needs a new database of till's.

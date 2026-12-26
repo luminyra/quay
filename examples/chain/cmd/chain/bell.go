@@ -72,7 +72,7 @@ func (s *suite) setupBell() (string, error) {
 		in           any
 	}{
 		{"PUT", app, obj{"revision": added.str("revision"), "enabled": true, "defaultLocale": "en", "categories": []obj{{"name": "usage"}}}},
-		{"POST", app + ":setWardKey", obj{"key": s.secret}},
+		{"POST", app + ":setWardKey", obj{"key": s.readKey}},
 		{"PUT", app + "/channels/CHANNEL_EMAIL", obj{"enabled": true, "settings": obj{
 			"addr": fmt.Sprintf("127.0.0.1:%d", portMailSMTP), "security": "none", "from": "Scribe <noreply@example.test>"}}},
 		{"PUT", app + "/channels/CHANNEL_FEISHU", obj{"enabled": true, "secrets": obj{"groups.ops.url": local(portRobot, "/hook/ops")}}},

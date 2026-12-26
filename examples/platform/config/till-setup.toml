@@ -21,6 +21,10 @@ id = "team-monthly"
 name = "Team"
 stripe_price = "@PRICE_TEAM@"
 
+# Whom till customer close asks about at ward, with a key that only reads.
+[ward]
+secret_keys = { "@APP_ID@" = "@READ_KEY@" }
+
 [stripe]
 base_url = "@STRIPE_BASE_URL@"
 secret_key = "@STRIPE_KEY@"

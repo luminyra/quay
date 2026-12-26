@@ -13,6 +13,11 @@ jwks_url = "https://ward:8080/.well-known/jwks.json"
 gateway_secrets = ["@IDENTITY@"]
 
 # Short, so that the demo settles what no webhook told within seconds.
+# Where till asks about its apps and their keys: the issuer is quay's address,
+# which this network does not have.
+[ward]
+origin = "https://ward:8080"
+
 [payments]
 currencies = ["usd"]
 poll_interval = "5s"

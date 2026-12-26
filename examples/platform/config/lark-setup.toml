@@ -2,4 +2,4 @@
 # up.sh fills the @...@ values.
 [[apps]]
 id = "@APP_ID@"
-secret_key = "@SECRET_KEY@"
+secret_key = "@READ_KEY@"

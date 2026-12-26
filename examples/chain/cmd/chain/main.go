@@ -40,6 +40,7 @@ type suite struct {
 	a, b              *vendor
 	robot             *robot
 	app, secret       string // the ward app's ID and secret key
+	readKey           string // one of the app's that only reads
 	li, ada, bob, ops *user  // li reads Chinese
 	seq               int
 	job               *ward.MachineTokens // a machine of the app's

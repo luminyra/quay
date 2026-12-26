@@ -212,6 +212,9 @@ credit = 50000
 credit_currency = "mcu"
 user_selectable = true
 
+[ward]
+secret_keys = { "@APP_ID@" = "@APP_READ_KEY@" }
+
 [stripe]
 base_url = "http://127.0.0.1:27161"
 secret_key = "sk_test_fake"
@@ -231,6 +234,9 @@ channels = { allow_networks = ["127.0.0.0/8"] } # the fake Stripe and the app
 issuer = "@ISSUER@"
 jwks_url = "http://127.0.0.1:27101/.well-known/jwks.json"
 gateway_secrets = ["@IDENTITY@"]
+
+[ward]
+origin = "http://127.0.0.1:27101"
 
 [payments]
 currencies = ["usd"]
@@ -319,7 +325,7 @@ jwks = { allow_http = true }
 `,
 	// What crate import moves into crate's database.
 	"crate-setup.toml": `
-ward = { secret_keys = { "@APP_ID@" = "@APP_SECRET@" } }
+ward = { secret_keys = { "@APP_ID@" = "@APP_READ_KEY@" } }
 
 [[apps]]
 id = "@APP_ID@"
@@ -358,7 +364,7 @@ jwks = { allow_http = true }
 `,
 	// What murmur import moves into murmur's database.
 	"murmur-setup.toml": `
-ward = { secret_keys = { "@APP_ID@" = "@APP_SECRET@" } }
+ward = { secret_keys = { "@APP_ID@" = "@APP_READ_KEY@" } }
 
 [[apps]]
 id = "@APP_ID@"
@@ -401,7 +407,7 @@ jwks = { allow_http = true }
 	"lark-setup.toml": `
 [[apps]]
 id = "@APP_ID@"
-secret_key = "@APP_SECRET@"
+secret_key = "@APP_READ_KEY@"
 reports = true
 `,
 	// It has no sandboxes to give: nothing answers at origin. What it keeps of
@@ -426,7 +432,7 @@ apps = ["@APP_ID@"]
 
 [ward]
 events = { enabled = true, nats = { url = "nats://127.0.0.1:27042" } }
-secret_keys = { "@APP_ID@" = "@APP_SECRET@" }
+secret_keys = { "@APP_ID@" = "@APP_READ_KEY@" }
 `,
 }
 

@@ -75,7 +75,13 @@ func (s *suite) setupWard() (string, error) {
 		return "", err
 	}
 	s.secret = k.str("secret")
-	s.secrets["APP_ID"], s.secrets["APP_SECRET"] = s.app, s.secret
+	// The services that only look users up get a key that can do no more.
+	r, err := must(s.ctx, 200, "POST", base+"/"+s.app+"/secretKeys", s.admin(), map[string]any{"readOnly": true})
+	if err != nil {
+		return "", err
+	}
+	s.readKey = r.str("secret")
+	s.secrets["APP_ID"], s.secrets["APP_SECRET"], s.secrets["APP_READ_KEY"] = s.app, s.secret, s.readKey
 	if _, err := must(s.ctx, 200, "POST", base+"/"+s.app+":setRedirectURIs", s.admin(),
 		map[string]any{"redirectUris": []string{appURL + "/auth/callback"}, "postLogoutRedirectUris": []string{appURL + "/"}}); err != nil {
 		return "", err
