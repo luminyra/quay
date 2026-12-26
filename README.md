@@ -121,18 +121,19 @@ A change to a `restart` section is logged and ignored until the next start or bi
 | `max_connections` | none | open connections; one beyond it is closed at once |
 | `max_connections_per_ip` | none | those of one peer that is not in `trusted_proxies`: an IPv4 address or an IPv6 /64, of which a /56 has three times as many |
 
-There is no server read or write timeout, which would cut streams; routes have their own limits. A body that nobody waits for has one: once a request is answered, its client has 2 seconds to send the rest before the connection is closed, so that a refused request does not hold one. A proxy of `trusted_proxies` on this machine that left, or did not send the rest, has its connection reset, which leaves no port taken. A client that did send its body keeps the connection. A body of at most 16 KiB with a `Content-Length` is read before the backend is asked, for 30 seconds at most, after which the answer is 408. Larger bodies, those of unknown length and those of gRPC pass on as they come, for as long as the route allows.
+There is no server read or write timeout, which would cut streams; routes have their own limits. A body that nobody waits for has one: once a request is answered, its client has 2 seconds to send the rest before the connection is closed, so that a refused request does not hold one. A proxy of `trusted_proxies` on this machine that left, or did not send the rest, has its connection reset, which leaves no port taken. A client that did send its body keeps the connection. A body of at most 16 KiB with a `Content-Length` is read before the backend is asked, for 30 seconds at most, after which the answer is 408. Larger bodies, those of unknown length and those of gRPC pass on as they come, for as long as the route allows; over HTTP/1, a client that sends nothing more of one for `limits.body_idle_timeout` is disconnected. That says nothing about answers: a stream may be silent for as long as it likes, and a slow upload may go on.
 
 ### Limits
 
 ```toml
 [limits]
 max_requests = 4000                    # requests and streams in progress; beyond it 503
-max_requests_per_ip = 200              # those of one client; beyond it 429
-per_ip = { rate = 100, burst = 400 }   # how often one client may ask; beyond it 429
+max_requests_per_ip = 400              # those of one client; beyond it 429
+per_ip = { rate = 200, burst = 2000 }  # how often one client may ask; beyond it 429
+body_idle_timeout = "1m"               # how long a client may send nothing of a body; the default, and "-1s" turns it off
 ```
 
-All are off by default. They hold for every request, whatever its route and before one is looked for, so that paths without a route count too; the limits of a route apply besides. A client is the address that `trusted_proxies` report, an IPv4 address or an IPv6 /64, and a /56 has three times as much. Leave room for the people behind the one address of a company or a carrier. `quay_limits_refusals_total` counts what was refused here.
+The first three are off by default, and reload; `body_idle_timeout` takes effect at the start. They hold for every request, whatever its route and before one is looked for, so that paths without a route count too; the limits of a route apply besides. A WebSocket or another stream counts for as long as it is open. A client is the address that `trusted_proxies` report, an IPv4 address or an IPv6 /64, and a /56 has three times as much. Leave room for the people behind the one address of a company or a carrier, and for web pages: opening one may ask for some hundred files at once. `quay_limits_refusals_total` counts what was refused here.
 
 Behind a proxy on the same machine, count ports: a connection takes one at each end that opens it, and keeps it for a while after it ends, 30 seconds on macOS, which has 16,384, and 60 on Linux, which has 28,232.
 

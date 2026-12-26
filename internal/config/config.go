@@ -4,6 +4,7 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"slices"
 	"strings"
@@ -143,7 +144,14 @@ type Limits struct {
 	MaxRequestsPerIP int `toml:"max_requests_per_ip"`
 	// PerIP limits the rate of requests of one client.
 	PerIP *Limit `toml:"per_ip"`
+	// BodyIdleTimeout ends an HTTP/1 request whose client has sent nothing of
+	// its body for this long; the default is 1m, and negative means never. It
+	// takes effect at the start.
+	BodyIdleTimeout time.Duration `toml:"body_idle_timeout" reload:"restart"`
 }
+
+// BodyIdle returns BodyIdleTimeout with its default, or 0 for no limit.
+func (l Limits) BodyIdle() time.Duration { return max(0, cmp.Or(l.BodyIdleTimeout, time.Minute)) }
 
 // TCP forwards the connections of a listener. With tls the gateway terminates
 // TLS and forwards the plaintext.

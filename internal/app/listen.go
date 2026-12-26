@@ -129,7 +129,16 @@ type proxyConn struct {
 }
 
 // Linger implements gateway.Lingerer.
-func (c *proxyConn) Linger(until time.Time) { c.until.Store(&until) }
+func (c *proxyConn) Linger(until time.Time) {
+	if until.IsZero() {
+		c.until.Store(nil)
+		return
+	}
+	c.until.Store(&until)
+}
+
+// BrokenOff implements gateway.Lingerer.
+func (c *proxyConn) BrokenOff() { c.unsent.Store(true) }
 
 func (c *proxyConn) Read(p []byte) (int, error) {
 	n, err := c.tcpConn.Read(p)
@@ -164,17 +173,22 @@ func (c *proxyConn) ReadFrom(r io.Reader) (int64, error) {
 	return c.tcpConn.ReadFrom(r)
 }
 
+// abandoned reports whether nobody at the other end needs an ordinary end.
+func (c *proxyConn) abandoned() bool {
+	return c.left.Load() && !c.late.Load() || c.unsent.Load()
+}
+
 // CloseWrite does nothing where Close resets the connection: the proxy would
 // close its side, and leave the port taken here.
 func (c *proxyConn) CloseWrite() error {
-	if c.unsent.Load() {
+	if c.abandoned() {
 		return nil
 	}
 	return c.tcpConn.CloseWrite()
 }
 
 func (c *proxyConn) Close() error {
-	if c.left.Load() && !c.late.Load() || c.unsent.Load() {
+	if c.abandoned() {
 		_ = c.SetLinger(0)
 	}
 	return c.tcpConn.Close()

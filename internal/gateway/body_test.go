@@ -278,3 +278,79 @@ func TestSmallBodyThenClientLeaves(t *testing.T) {
 		t.Fatal("the upstream goes on")
 	}
 }
+
+// A client that stops in the middle of a large body, or one of unknown length,
+// is disconnected, and so is the upstream. One that goes on slowly is not, nor
+// one that waits for its answer.
+func TestStalledBody(t *testing.T) {
+	t.Parallel()
+	const idle = 600 * time.Millisecond
+	gone := make(chan struct{}, 10)
+	address, _ := backend(t, func(w http.ResponseWriter, r *http.Request) {
+		n, err := io.Copy(io.Discard, r.Body)
+		if err != nil {
+			gone <- struct{}{}
+			return
+		}
+		time.Sleep(3 * idle)
+		if r.Context().Err() == nil {
+			_, _ = fmt.Fprint(w, n)
+		}
+	})
+	s := httptest.NewServer(apply(t, gateway.Options{BodyIdle: idle}, fmt.Sprintf(bodyRoutes, address)))
+	t.Cleanup(s.Close)
+	host := s.Listener.Addr().String()
+	for what, header := range map[string]string{"length": "Content-Length: 100000\r\n\r\n{", "chunked": "Transfer-Encoding: chunked\r\n\r\n1\r\n{\r\n"} {
+		t.Run(what, func(t *testing.T) {
+			c, start := dial(t, host), time.Now()
+			c.send("POST /open HTTP/1.1\r\nHost: a\r\n%s", header)
+			if res := c.answer(); res.StatusCode != 499 { // as when the client breaks off
+				t.Fatal(res.Status)
+			}
+			if _, err := io.Copy(io.Discard, c.r); err != nil || time.Since(start) > 5*time.Second {
+				t.Fatalf("closed after %v: %v", time.Since(start), err)
+			}
+			<-gone
+		})
+	}
+	c := dial(t, host)
+	for range 2 { // the connection goes on
+		c.send("POST /open HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n")
+		for range 8 {
+			time.Sleep(idle / 4)
+			c.send("1\r\nx\r\n")
+		}
+		c.send("0\r\n\r\n")
+		res := c.answer()
+		if got, err := io.ReadAll(res.Body); err != nil || string(got) != "8" {
+			t.Fatalf("%q, %v", got, err)
+		}
+	}
+}
+
+// An upstream that reads slowly does not count as a client that sends nothing.
+func TestSlowUpstreamIsNotAStalledBody(t *testing.T) {
+	t.Parallel()
+	const idle, size = 300 * time.Millisecond, 24 << 20 // more than the buffers on the way hold
+	address, _ := backend(t, func(w http.ResponseWriter, r *http.Request) {
+		n := int64(0)
+		for {
+			time.Sleep(3 * idle)
+			m, err := io.CopyN(io.Discard, r.Body, size/4)
+			if n += m; err != nil {
+				break
+			}
+		}
+		_, _ = fmt.Fprint(w, n)
+	})
+	s := httptest.NewServer(apply(t, gateway.Options{BodyIdle: idle}, fmt.Sprintf(bodyRoutes, address)))
+	t.Cleanup(s.Close)
+	res, err := http.Post(s.URL+"/open", "text/plain", strings.NewReader(strings.Repeat("x", size)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if got, err := io.ReadAll(res.Body); err != nil || string(got) != fmt.Sprint(size) {
+		t.Fatalf("%s: %q, %v", res.Status, got, err)
+	}
+}

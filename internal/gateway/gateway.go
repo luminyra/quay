@@ -52,6 +52,9 @@ type Options struct {
 	// configuration that has any.
 	Counters resil.CounterStore
 	Logger   *slog.Logger
+	// BodyIdle bounds the wait for the next byte of the body of an HTTP/1
+	// request; zero means no bound.
+	BodyIdle time.Duration
 	// Wait bounds how long Apply waits for endpoints and descriptors; zero
 	// means 2s, negative does not wait.
 	Wait time.Duration
@@ -149,7 +152,7 @@ func (g *Gateway) Apply(cfg *config.Config) error {
 // ServeHTTP removes identity headers that the client sent and proxies the
 // request.
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	r, settle := boundBody(w, r)
+	r, settle := boundBody(w, r, g.opts.BodyIdle)
 	defer settle()
 	stripIdentity(r)
 	if trans.ContextTranslator(r.Context()) == nil {

@@ -119,6 +119,7 @@ func register(c *ioc.Container, w wiring) {
 			Logger:      c.Need[*slog.Logger](),
 
 			TrustedProxies: cfg.Proxies(),
+			BodyIdle:       cfg.Limits.BodyIdle(),
 		}
 		if cfg.LoadShedding != nil {
 			opts.Shedder = c.Need[shedder]().Shedder
