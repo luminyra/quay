@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- examples/chain gives weir the key of another app at ward, and sees that `weir check` names the app and that no application is linked to it.
 - examples/chain kills a flag while its app is turned off at mast, and sees that reach the app's backend.
 - `examples/platform` takes other ports of the machine, and another Compose project: `PORT_CONSUL` and the like in the environment or in `.env`. The defaults stay.
 - examples/chain runs pier, lark and atoll too, and checks that till, crate and murmur start without NATS, that a deleted agent leaves its chat and is disconnected, that mast takes reports and drops no event of a type it does not know, and that weir, crate, murmur, lark and atoll make up for a deletion they missed.

@@ -387,7 +387,12 @@ func (s *suite) catchUp() (string, error) {
 // command runs a service's command with its configuration, which goes after
 // the other arguments.
 func (s *suite) command(name string, args ...string) (string, error) {
-	cmd := exec.Command(s.path("bin", name), append(args, "-config", s.path("config", name+".toml"))...)
+	return s.program(name, append(args, "-config", s.path("config", name+".toml"))...)
+}
+
+// program runs a service's program to its end.
+func (s *suite) program(name string, args ...string) (string, error) {
+	cmd := exec.Command(s.path("bin", name), args...)
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + s.path("home"), "TMPDIR=" + os.TempDir()}
 	out, err := cmd.CombinedOutput()
 	return string(out), err

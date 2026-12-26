@@ -26,6 +26,7 @@ func (s *suite) setup() {
 		{"ward, with an app and its secret key", s.setupWard},
 		{"start the other services", s.setupServices},
 		{"weir: providers, routes, prices, application", s.setupWeir},
+		{"weir with the key of another app of ward's", s.anothersKey},
 		{"bell: the app, its key, channels and templates", s.setupBell},
 		{"mast: the app and its keys", s.setupMast},
 		{"start the example app", s.setupApp},
