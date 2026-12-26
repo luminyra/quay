@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Web console: a route, a cluster, a provider and a revision open in a dialog over the list, each with an address of its own. The list keeps its filters and its place. What was typed there and not saved is asked about before it is lost.
+
 ## [0.20.0] - 2026-12-27
 
 Released as `v0.20.0`.

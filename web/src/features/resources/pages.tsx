@@ -10,6 +10,7 @@ import { Skeleton } from "@luminyra/console/ui/skeleton";
 import { Spinner } from "@luminyra/console/ui/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@luminyra/console/ui/tabs";
 import { Textarea } from "@luminyra/console/ui/textarea";
+import { Unsaved } from "@luminyra/console/unsaved";
 import { When } from "@luminyra/console/when";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
@@ -63,9 +64,15 @@ function ResourceEditor<V extends FieldValues>({ kind, def }: { kind: Kind; def:
   // base is the spec the form patches: as read, or as last typed as TOML.
   const [base, setBase] = useState<Obj>({});
   const loaded = useRef<number | null>(null);
+  // edited says that something was typed before the open tab was, or as TOML;
+  // saved, that the page goes on by itself.
+  const [edited, setEdited] = useState(false);
+  const { isDirty } = form.formState;
+  const saved = useRef(false);
 
   const load = (spec: Obj) => {
     setBase(spec);
+    setEdited(false);
     form.reset(def.values(spec));
     setTOML(specToTOML(spec));
     setTOMLError("");
@@ -103,8 +110,14 @@ function ResourceEditor<V extends FieldValues>({ kind, def }: { kind: Kind; def:
     if (tab === "toml") {
       switchTab("form");
     }
-    // The popover that asked gives the focus back first.
-    setTimeout(() => focus(section), 50);
+    // The popover that asked gives the focus back first, as it goes away, which
+    // takes as long as its motion.
+    const until = performance.now() + 1000;
+    const wait = () => {
+      if (document.querySelector("[data-slot=popover-content]") && performance.now() < until) requestAnimationFrame(wait);
+      else setTimeout(() => focus(section));
+    };
+    requestAnimationFrame(wait);
   };
   const focus = (section: string) => {
     const at = [...(page.current?.querySelectorAll("section") ?? [])].find((s) => s.getAttribute("aria-label") === section);
@@ -113,6 +126,7 @@ function ResourceEditor<V extends FieldValues>({ kind, def }: { kind: Kind; def:
   };
   const switchTab = (next: Tab) => {
     if (next === tab) return;
+    if (isDirty) setEdited(true);
     if (next === "toml") {
       setTOML(specToTOML(fromForm(form.getValues())));
       setTOMLError("");
@@ -136,9 +150,10 @@ function ResourceEditor<V extends FieldValues>({ kind, def }: { kind: Kind; def:
       if (!creating) spec = { ...spec, name };
       return { target, saved: await api.put<Item>(`/v1/resources/${kind}/${enc(target)}`, { spec, version: creating ? 0 : (item.data?.version ?? 0) }) };
     },
-    onSuccess: ({ target, saved }) => {
+    onSuccess: ({ target, saved: item }) => {
       toast.success(t("resources.saved", { name: target }));
-      queryClient.setQueryData(["resource", kind, target], saved);
+      queryClient.setQueryData(["resource", kind, target], item);
+      saved.current = creating;
       if (creating) void navigate({ to: `${kindPath[kind]}/$name`, params: { name: target }, replace: true });
     },
     onError: (e) => {
@@ -173,32 +188,27 @@ function ResourceEditor<V extends FieldValues>({ kind, def }: { kind: Kind; def:
   const key = kindKey[kind];
   const notFound = item.error instanceof ApiError && item.error.status === 404;
 
-  const actions = editable &&
-  !notFound && (
-    <>
-      {!creating && item.data && (
-        <ConfirmDialog
-          trigger={
-            <Button variant="outline" className="text-destructive">
-              <Trash2 data-icon="inline-start" />
-              {t("common.delete")}
-            </Button>
-          }
-          description={t("resources.deleteConfirm", { name })}
-          onConfirm={() => api.del(path, { version: item.data!.version })}
-          onDone={() => void navigate({ to: kindPath[kind] })}
-        />
-      )}
-      <Button onClick={submit} disabled={save.isPending || (!creating && !item.data)}>
-        {save.isPending ? <Spinner data-icon="inline-start" /> : <Save data-icon="inline-start" />}
-        {t("resources.saveDraft")}
-      </Button>
-    </>
+  const actions = editable && !notFound && !creating && item.data && (
+    <ConfirmDialog
+      trigger={
+        <Button variant="outline" className="text-destructive">
+          <Trash2 data-icon="inline-start" />
+          {t("common.delete")}
+        </Button>
+      }
+      description={t("resources.deleteConfirm", { name })}
+      onConfirm={() => api.del(path, { version: item.data!.version })}
+      onDone={() => {
+        saved.current = true;
+        void navigate({ to: kindPath[kind] });
+      }}
+    />
   );
 
   if (item.error && !item.data && !notFound) return <DetailError name={name} error={item.error} />;
   return (
     <>
+      <Unsaved dirty={editable && (isDirty || edited)} saved={saved} />
       {creating || notFound ? (
         <PageHeader title={creating ? t(`${key}.new`) : name} description={creating ? t(`${key}.newNote`) : undefined} actions={notFound ? undefined : actions} />
       ) : item.isPending ? (
@@ -312,12 +322,22 @@ function ResourceEditor<V extends FieldValues>({ kind, def }: { kind: Kind; def:
                 readOnly={!editable}
                 onChange={(e) => {
                   setTOML(e.target.value);
+                  setEdited(true);
                   setTOMLError("");
                 }}
                 spellCheck={false}
                 className="min-h-[28rem] font-mono text-[13px] leading-5"
               />
             </Card>
+          )}
+          {editable && (creating || item.data) && (
+            // In sight however far the form is scrolled.
+            <div className="sticky bottom-0 z-10 flex justify-end rounded-xl border bg-popover p-3 shadow-lg">
+              <Button onClick={submit} disabled={save.isPending}>
+                {save.isPending ? <Spinner data-icon="inline-start" /> : <Save data-icon="inline-start" />}
+                {t("resources.saveDraft")}
+              </Button>
+            </div>
           )}
         </div>
       )}
