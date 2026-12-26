@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-27
+
+Released as `v0.20.0`.
+
 ### Before you deploy
 
 - The control plane's `0001_init` changes in place: the audit log gains indexes. A database made by v0.18.0 or v0.19.0 fails cask's checksum check. Stop the control plane, back the database up and run this before the new version starts:
