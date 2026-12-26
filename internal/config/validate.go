@@ -104,6 +104,9 @@ func (c *Config) validateServer(p *veto.Collector) {
 	if c.Registration.Enabled {
 		c.validateRegistration(p)
 	}
+	if c.AccessLog.RefusedPerSecond < 0 {
+		p.Addf("access_log.refused_per_second", "must not be negative; 0 logs them all")
+	}
 	if t := c.Admin.WriteToken; t != "" && len(t) < 16 {
 		p.Addf("admin.write_token", "must be at least 16 characters")
 	}

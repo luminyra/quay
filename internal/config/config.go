@@ -181,6 +181,10 @@ type Admin struct {
 // AccessLog configures the request log.
 type AccessLog struct {
 	Disabled bool `toml:"disabled"`
+	// RefusedPerSecond bounds the lines of refused requests, 4xx and 503,
+	// after a burst of ten times as many. Those left out are counted once a
+	// minute. Zero logs them all.
+	RefusedPerSecond int `toml:"refused_per_second" default:"10"`
 }
 
 // Upgrade enables zero-downtime binary upgrades on SIGUSR2.

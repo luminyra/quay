@@ -208,6 +208,7 @@ func newService(c *ioc.Container) (*Service, error) {
 		handler = sl.HTTPMiddleware(logger, sl.HTTPConfig{
 			RequestIDHeader: "X-Request-Id",
 			ClientIP:        a.gw.ClientIP,
+			Level:           newRefusals(cfg.AccessLog.RefusedPerSecond, logger).level,
 		})(handler)
 	}
 	var public []srv.Component
