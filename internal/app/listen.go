@@ -122,14 +122,14 @@ func (c *conn) Close() error {
 // this machine alone, where what was written has arrived.
 type proxyConn struct {
 	tcpConn
-	left   atomic.Bool  // the proxy has
-	late   atomic.Bool  // something was written after that, and may be read yet
-	until  atomic.Int64 // when quay stops to wait for the rest of a body
-	unsent atomic.Bool  // it did not come
+	left   atomic.Bool               // the proxy has
+	late   atomic.Bool               // something was written after that, and may be read yet
+	until  atomic.Pointer[time.Time] // when quay stops to wait for the rest of a body
+	unsent atomic.Bool               // it did not come
 }
 
 // Linger implements gateway.Lingerer.
-func (c *proxyConn) Linger(until time.Time) { c.until.Store(until.UnixNano()) }
+func (c *proxyConn) Linger(until time.Time) { c.until.Store(&until) }
 
 func (c *proxyConn) Read(p []byte) (int, error) {
 	n, err := c.tcpConn.Read(p)
@@ -139,7 +139,8 @@ func (c *proxyConn) Read(p []byte) (int, error) {
 		c.left.Store(true)
 	case errors.Is(err, os.ErrDeadlineExceeded):
 		// net/http also interrupts reads by a deadline, long before this one.
-		if until := c.until.Load(); until != 0 && time.Now().UnixNano() >= until {
+		// The clocks of the two may differ by a little.
+		if until := c.until.Load(); until != nil && time.Until(*until) < 100*time.Millisecond {
 			c.unsent.Store(true)
 		}
 	}
