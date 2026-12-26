@@ -180,7 +180,7 @@ apps = ["@APP_ID@"]
 jwks_url = "http://127.0.0.1:27101/.well-known/jwks.json"
 address = "127.0.0.1:27102"
 insecure = true
-secret_keys = { "@APP_ID@" = "@APP_SECRET@" }
+secret_keys = { "@APP_ID@" = "@APP_READ_KEY@" }
 events = { url = "nats://127.0.0.1:27042" }
 `,
 	// What till import moves into till's database once; operators would enter it

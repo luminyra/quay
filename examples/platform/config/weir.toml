@@ -17,7 +17,7 @@ issuer = "http://auth.localhost:@PORT_PUBLIC@"
 apps = ["@APP_ID@"]
 jwks_url = "https://ward:8080/.well-known/jwks.json"
 address = "disc:///ward"
-secret_keys = { "@APP_ID@" = "@SECRET_KEY@" }
+secret_keys = { "@APP_ID@" = "@READ_KEY@" }
 
 [telemetry]
 otlp_endpoint = "otel-collector:4317"
