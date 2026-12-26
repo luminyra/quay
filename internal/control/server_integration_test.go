@@ -425,6 +425,39 @@ func TestAPI(t *testing.T) {
 
 // The audit log is filtered by who, what, on what and when, and paged under
 // the same filters.
+// Several who import at once, or add a resource meanwhile, all get through,
+// one after the other.
+func TestImportAtOnce(t *testing.T) {
+	h := newHarness(t, nil)
+	h.want(h.call(RoleEditor, http.MethodPost, "/v1/draft/import", imported), http.StatusOK)
+	const rounds, at = 5, 4
+	for range rounds {
+		var wg sync.WaitGroup
+		begin := make(chan struct{})
+		got := make([]result, at)
+		for i := range at {
+			wg.Go(func() {
+				<-begin
+				got[i] = h.call(RoleEditor, http.MethodPost, "/v1/draft/import", imported)
+			})
+		}
+		close(begin)
+		wg.Wait()
+		for _, r := range got {
+			h.want(r, http.StatusOK)
+		}
+	}
+	items, err := h.store.Draft(t.Context())
+	if err != nil || len(items) != 3 {
+		t.Fatalf("%d resources, %v", len(items), err)
+	}
+	for _, it := range items {
+		if it.Version != 1+rounds*at {
+			t.Errorf("%s %s has version %d", it.Kind, it.Name, it.Version)
+		}
+	}
+}
+
 func TestAuditFilters(t *testing.T) {
 	h := newHarness(t, nil)
 	day := time.Date(2026, 3, 9, 23, 30, 0, 0, time.UTC)

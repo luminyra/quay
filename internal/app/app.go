@@ -187,6 +187,7 @@ func newServer(l config.Listener, handler http.Handler, logger *slog.Logger) (*h
 		ReadHeaderTimeout: l.ReadHeaderTimeout,
 		IdleTimeout:       l.IdleTimeout,
 		MaxHeaderBytes:    l.MaxHeaderBytes,
+		ConnContext:       gateway.ConnContext,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelDebug),
 		// No ReadTimeout or WriteTimeout: they would cut streams short.
 		// Routes set their own limits.

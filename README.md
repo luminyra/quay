@@ -121,7 +121,7 @@ A change to a `restart` section is logged and ignored until the next start or bi
 | `max_connections` | none | open connections; one beyond it is closed at once |
 | `max_connections_per_ip` | none | those of one peer that is not in `trusted_proxies`: an IPv4 address or an IPv6 /64, of which a /56 has three times as many |
 
-There is no server read or write timeout, which would cut streams; routes have their own limits. A body that nobody waits for has one: once a request is answered, its client has 2 seconds to send the rest before the connection is closed, so that a refused request does not hold one. A client that did send its body keeps the connection. A body of at most 16 KiB with a `Content-Length` is read before the backend is asked, for 30 seconds at most, after which the answer is 408. Larger bodies, those of unknown length and those of gRPC pass on as they come, for as long as the route allows.
+There is no server read or write timeout, which would cut streams; routes have their own limits. A body that nobody waits for has one: once a request is answered, its client has 2 seconds to send the rest before the connection is closed, so that a refused request does not hold one. A proxy of `trusted_proxies` on this machine that left, or did not send the rest, has its connection reset, which leaves no port taken. A client that did send its body keeps the connection. A body of at most 16 KiB with a `Content-Length` is read before the backend is asked, for 30 seconds at most, after which the answer is 408. Larger bodies, those of unknown length and those of gRPC pass on as they come, for as long as the route allows.
 
 ### Limits
 

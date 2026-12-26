@@ -197,8 +197,13 @@ func (s *Store) stale(ctx context.Context, r *draftResource) error {
 	return refusedAs{aboutResource(ErrStale, r.Kind, r.Name), writ.Conflict(string(r.Kind), r.Name, r.Version())}
 }
 
-// replaceDraft makes rs the whole draft, in the transaction of ctx.
+// replaceDraft makes rs the whole draft, in the transaction of ctx. Others
+// who write to the draft wait for its end, so that two who replace it at once
+// do so one after the other; who reads it does not wait.
 func (s *Store) replaceDraft(ctx context.Context, actor string, rs []Resource) error {
+	if _, err := s.db.Exec(ctx, "LOCK TABLE quay_resources IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+		return err
+	}
 	old, err := s.Draft(ctx)
 	if err != nil {
 		return err

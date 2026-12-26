@@ -2,7 +2,10 @@ package gateway
 
 import (
 	"bytes"
+	"context"
+	"crypto/tls"
 	"io"
+	"net"
 	"net/http"
 	"sync/atomic"
 	"time"
@@ -31,8 +34,36 @@ const (
 // when nobody wants the body any longer, so that it cuts no upload short.
 type clientBody struct {
 	io.ReadCloser
-	deadline func(time.Time) error
-	ended    atomic.Bool // there is no more to read
+	rc    *http.ResponseController
+	conn  Lingerer    // nil if the connection is none
+	ended atomic.Bool // there is no more to read
+}
+
+// Lingerer is a connection that wants to know until when quay waits for a
+// client that owes the rest of a body. The zero time says that it does not.
+type Lingerer interface{ Linger(until time.Time) }
+
+type connKey struct{}
+
+// ConnContext is the ConnContext of a server whose connections may be
+// Lingerers.
+func ConnContext(ctx context.Context, c net.Conn) context.Context {
+	if t, ok := c.(*tls.Conn); ok {
+		c = t.NetConn()
+	}
+	if l, ok := c.(Lingerer); ok {
+		return context.WithValue(ctx, connKey{}, l)
+	}
+	return ctx
+}
+
+// wait gives the client linger for the rest of the body.
+func (b *clientBody) wait() {
+	until := time.Now().Add(linger)
+	if b.conn != nil {
+		b.conn.Linger(until)
+	}
+	_ = b.rc.SetReadDeadline(until)
 }
 
 // boundBody gives the body of r a deadline for when nobody wants it any
@@ -41,12 +72,13 @@ func boundBody(w http.ResponseWriter, r *http.Request) (_ *http.Request, settle 
 	if r.ProtoMajor != 1 || r.ContentLength == 0 {
 		return r, func() {}
 	}
-	b := &clientBody{ReadCloser: r.Body, deadline: http.NewResponseController(w).SetReadDeadline}
+	b := &clientBody{ReadCloser: r.Body, rc: http.NewResponseController(w)}
+	b.conn, _ = r.Context().Value(connKey{}).(Lingerer)
 	r = r.WithContext(r.Context()) // the caller's keeps its body
 	r.Body = b
 	return r, func() {
 		if !b.ended.Load() {
-			_ = b.deadline(time.Now().Add(linger)) // net/http takes it back
+			b.wait() // net/http takes the deadline back
 		}
 	}
 }
@@ -65,11 +97,11 @@ func (b *clientBody) Close() error {
 	if b.ended.Load() {
 		return b.ReadCloser.Close()
 	}
-	_ = b.deadline(time.Now().Add(linger))
+	b.wait()
 	err := b.ReadCloser.Close()
 	// From the end of the body on, net/http listens for the client leaving,
 	// which a deadline would look like.
-	_ = b.deadline(time.Time{})
+	_ = b.rc.SetReadDeadline(time.Time{})
 	return err
 }
 
@@ -77,7 +109,7 @@ func (b *clientBody) Close() error {
 // at length: an answer beyond net/http's buffer waits for the body, too.
 func abandon(r *http.Request) {
 	if b, ok := r.Body.(*clientBody); ok && !b.ended.Load() {
-		_ = b.deadline(time.Now().Add(linger))
+		b.wait()
 	}
 }
 
