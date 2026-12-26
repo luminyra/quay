@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -341,5 +342,34 @@ routes:
 	}
 	if err := decode(t, route(store, "{rate: 5, shared: true}")).Validate(); err != nil {
 		t.Error(err)
+	}
+}
+
+// What one address is refused does not count for the route as a whole, or it
+// would keep everybody else out.
+func TestLimitByAddressBeforeGlobal(t *testing.T) {
+	addr, _ := counting(t)
+	g := apply(t, gateway.Options{TrustedProxies: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}}, `
+clusters: [{name: web, endpoints: [{address: "`+addr+`"}]}]
+routes:
+  - name: ws
+    cluster: web
+    plugins: {auth: {public: true}, rate_limit: {global: {rate: 1, per: 1h, burst: 10}, per_ip: {rate: 1, per: 1h, burst: 5}}}
+`)
+	from := func(ip string) int { return serve(g, "GET", "/", "X-Forwarded-For", ip).Code } // httptest's peer is 192.0.2.1
+	got := map[int]int{}
+	for range 100 {
+		got[from("203.0.113.1")]++
+	}
+	if got[200] != 5 || got[429] != 95 {
+		t.Fatalf("one address: %v", got)
+	}
+	for i := range 5 {
+		if code := from("203.0.113.2"); code != 200 {
+			t.Fatalf("another address, request %d: %d", i, code)
+		}
+	}
+	if code := from("203.0.113.3"); code != 429 {
+		t.Fatalf("beyond the limit of the route: %d", code)
 	}
 }

@@ -88,6 +88,7 @@ The file is [TOML](https://toml.io). Durations are strings such as `"500ms"`, `"
 | `admin` | restart | administration address |
 | `log.level`, `log.format` | restart | `debug`, `info` (default), `warn`, `error`; `json` (default) or `text` |
 | `access_log.disabled` | restart | turns the request log off |
+| `access_log.refused_per_second` | restart | lines a second for refused requests, 4xx and 503, 10 by default, after a burst of ten times as many; the others are counted in one line a minute, so that nobody outside fills the disk. `0` logs them all. Metrics count every request |
 | `telemetry` | restart | tracing and metrics |
 | `lifecycle` | restart | startup and shutdown times |
 | `upgrade` | restart | binary upgrade on `SIGUSR2` |
@@ -318,7 +319,7 @@ The keys are [lane](https://github.com/luminyra/lane)'s, plus `upstream_tls`.
 
 ### plugins
 
-They run in this order: CORS, `client_policy`, `max_concurrency`, `global`, `per_ip`, authentication, `per_subject`, `external_auth`, then the route's [rollout](#gradual-rollout) (`canary` and `split_by.identity`), `cache`, `circuit_breaker`. So preflight requests need no credentials, and `per_ip` also limits attempts to guess them.
+They run in this order: CORS, `client_policy`, `max_concurrency`, `per_ip`, `global`, authentication, `per_subject`, `external_auth`, then the route's [rollout](#gradual-rollout) (`canary` and `split_by.identity`), `cache`, `circuit_breaker`. So preflight requests need no credentials, and `per_ip` also limits attempts to guess them.
 
 ```toml
 [[routes]]

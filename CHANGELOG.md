@@ -36,6 +36,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `rate_limit.per_ip` is applied before `rate_limit.global`. What one address is refused no longer counts for the route as a whole, so that one address can no longer use up the limit of everybody.
+- The request log has at most `access_log.refused_per_second` lines a second, 10 by default, of requests that were refused with a 4xx or 503, and one line a minute with how many it left out. `0` logs them all, as before.
 - `examples/chain` and `examples/platform` give weir, till, bell, lark, crate, murmur and atoll a key of their app at ward that only reads, `rk_`. weir, till and atoll take no other now. `up.sh` makes one for a platform from before; what is in the services' databases already stays.
 - `examples/platform` and `examples/chain` set their app and its keys up at mast with an operator's key, as mast has its apps in its database now. A platform from before gets a new key for the Demo app: `up.sh` writes it to `local/mast.env`.
 - They set lark, crate and murmur up with `lark import`, `crate import` and `murmur import`, as these have their apps in their databases too. A platform from before needs new databases of the three.

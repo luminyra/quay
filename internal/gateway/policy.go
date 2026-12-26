@@ -31,14 +31,16 @@ type policy struct {
 // and before the client policy, whose refusals pages must be able to read. A
 // client that is refused for its version costs the least right after, takes
 // nothing from the limits and learns to upgrade before it is asked to sign in.
-// Limits by address also bound attempts to guess credentials. Limits by
+// The limit by address comes before the limit of the whole route: what one
+// address is refused does not count for the others, whom it would otherwise
+// keep out. Limits by address also bound attempts to guess credentials. Limits by
 // subject need to know it, so they come after.
 var policies = []policy{
 	{"cors", corsPolicy},
 	{"client_policy", clientVersionPolicy},
 	{"max_concurrency", concurrencyPolicy},
-	{"rate_limit.global", globalLimitPolicy},
 	{"rate_limit.per_ip", ipLimitPolicy},
+	{"rate_limit.global", globalLimitPolicy},
 	{"auth", authPolicy},
 	{"rate_limit.per_subject", subjectLimitPolicy},
 	{"external_auth", externalAuthPolicy},
