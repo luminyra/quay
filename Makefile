@@ -13,7 +13,7 @@ WORKSPACE := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))../go.work)
 export GOWORK ?= $(if $(wildcard $(WORKSPACE)),$(WORKSPACE),off)
 
 .DEFAULT_GOAL := help
-.PHONY: help fmt fmt-check tidy vet fix test integration cover check vuln bench build run image web web-check
+.PHONY: help fmt fmt-check tidy vet fix test integration cover check vuln bench build run image
 
 help: ## List targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-z-]+:.*## / { printf "  %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -68,12 +68,6 @@ build: ## Build bin/quay
 
 run: ## Run quay with the configuration file CONFIG, examples/quay.toml by default
 	$(GO) run ./cmd/quay -config $(or $(CONFIG),examples/quay.toml)
-
-web: ## Build the control plane's web console into web/dist, a static site deployed apart from quay
-	cd web && pnpm install --frozen-lockfile && pnpm build
-
-web-check: ## Lint, type check, test and build the web console
-	cd web && pnpm install --frozen-lockfile && pnpm lint && pnpm types:check && pnpm test && pnpm build
 
 image: ## Build the quay image from the workspace root, using go.work
 	docker build --build-arg GOPROXY="$$($(GO) env GOPROXY)" -f Dockerfile -t quay:dev ..

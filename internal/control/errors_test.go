@@ -42,8 +42,8 @@ func answered(t *testing.T, w *httptest.ResponseRecorder, status int, code, reas
 	return p
 }
 
-// Every refusal is answered with its status, code and reason, and the README
-// and both of the console's catalogs know it.
+// Every refusal is answered with its status, code and reason, and
+// the README documents it. In a workspace, check Deck's catalogs as well.
 func TestRefusals(t *testing.T) {
 	read := func(path string) string {
 		data, err := os.ReadFile(path)
@@ -54,12 +54,14 @@ func TestRefusals(t *testing.T) {
 	}
 	readme := read("../../README.md")
 	catalogs := map[string]map[string]string{}
-	for _, lang := range []string{"en", "zh"} {
-		var c struct{ Errors map[string]string }
-		if err := json.Unmarshal([]byte(read("../../web/src/locales/"+lang+".json")), &c); err != nil {
-			t.Fatal(err)
+	if _, err := os.Stat("../../../deck"); !os.IsNotExist(err) {
+		for _, lang := range []string{"en", "zh"} {
+			var c struct{ Errors map[string]string }
+			if err := json.Unmarshal([]byte(read("../../../deck/modules/quay/src/locales/"+lang+".json")), &c); err != nil {
+				t.Fatal(err)
+			}
+			catalogs[lang] = c.Errors
 		}
-		catalogs[lang] = c.Errors
 	}
 	seen := map[string]bool{}
 	for _, e := range refusals {

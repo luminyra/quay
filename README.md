@@ -784,7 +784,7 @@ What a backend answers is never rewritten on a passed-through request. quay forw
 
 ## Control plane
 
-A gateway's file is enough for one machine. For a fleet, `quay control` keeps the providers, client policies, clusters and routes in PostgreSQL, and every gateway takes them from it. People change them in the [web console](web), over the API or with `quay ctl`. A change goes into a **draft** first. Publishing the draft makes it a numbered **revision**, which never changes afterwards, and the gateways apply it within a second. Each gateway reports the revision it runs, or the one it rejected and why, and any earlier revision can be published again.
+A gateway's file is enough for one machine. For a fleet, `quay control` keeps the providers, client policies, clusters and routes in PostgreSQL, and every gateway takes them from it. People change them in [Deck](https://github.com/luminyra/deck) at `#/quay`, over the API or with `quay ctl`. A change goes into a **draft** first. Publishing the draft makes it a numbered **revision**, which never changes afterwards, and the gateways apply it within a second. Each gateway reports the revision it runs, or the one it rejected and why, and any earlier revision can be published again.
 
 ```sh
 docker run -d --name quay-pg -e POSTGRES_PASSWORD=quay -e POSTGRES_DB=quay -p 127.0.0.1:5432:5432 postgres:18
@@ -824,10 +824,12 @@ Secrets are not stored in the control plane. HMAC key secrets and `api_key.store
 
 ### Running the control plane
 
+Set `QUAY_SERVER` on [Deck](https://github.com/luminyra/deck#deploy) to the root of `quay control`. Set `ward.app` below to Deck's operator app ID. For a separate Ward app, also set `QUAY_APP` on Deck to its ID. In a shared app, restrict accepted roles to `quay.viewer`, `quay.editor` and `quay.publisher` as shown below.
+
 ```toml
 [http]
 address = ":9902"
-cors_origins = ["https://quay-console.example.com"]   # every origin that a console is served from
+# cors_origins = ["https://deck.example.com"]        # for direct cross-origin API calls
 # tls = {cert_file, key_file, client_ca_file}         # HTTPS, and certificates from the gateways
 
 [database]

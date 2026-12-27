@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The management pages now live in [Deck](https://github.com/luminyra/deck/tree/main/modules/quay).
+
 ## [0.21.0] - 2026-12-27
 
 Released as `v0.21.0`.
