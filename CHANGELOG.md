@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-29
+
+Released as `v0.23.0`.
+
+- Add per-listener HTTP site routing, static sites, redirects and loopback proxy destinations.
+
 ## [0.22.0] - 2026-12-28
 
 Released as `v0.22.0`.
