@@ -117,8 +117,10 @@ const DefaultMaxWindow = time.Hour
 
 // Listener is one public address.
 type Listener struct {
-	Name    string `toml:"name"`
-	Address string `toml:"address"`
+	MaxBodyBytes int64  `toml:"max_body_bytes"`
+	Sites        []Site `toml:"sites"`
+	Name         string `toml:"name"`
+	Address      string `toml:"address"`
 	// TLS terminates TLS. Without it the listener speaks HTTP/1.1 and h2c.
 	TLS *TLS `toml:"tls"`
 	// TCP makes the listener forward connections to a cluster, whatever they

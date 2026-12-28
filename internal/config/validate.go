@@ -148,6 +148,12 @@ func (c *Config) validateListener(p *veto.Collector, f string, l Listener) {
 	if l.MaxConnections < 0 || l.MaxConnectionsPerIP < 0 {
 		p.Addf(f, "max_connections and max_connections_per_ip must not be negative")
 	}
+	if l.MaxBodyBytes < 0 || (l.TCP != nil && (l.MaxBodyBytes != 0 || len(l.Sites) > 0)) {
+		p.Addf(f, "body limits must be nonnegative and sites and body limits require HTTP")
+	}
+	for i, site := range l.Sites {
+		p.Check(at(f+".sites", i), site.validate(l.Address))
+	}
 	if l.MaxHeaderBytes < 0 {
 		p.Addf(f+".max_header_bytes", "must not be negative")
 	}
@@ -569,7 +575,9 @@ func (c *Config) Lane() lane.Config {
 }
 
 func (c *Config) validateRoutes(p *veto.Collector, providers map[string]string, clients map[string]bool, clusters map[string]Cluster) {
-	http := len(c.Listeners) == 0 || slices.ContainsFunc(c.Listeners, func(l Listener) bool { return l.TCP == nil })
+	http := len(c.Listeners) == 0 || slices.ContainsFunc(c.Listeners, func(l Listener) bool {
+		return l.TCP == nil && (len(l.Sites) == 0 || slices.ContainsFunc(l.Sites, func(s Site) bool { return s.Action == "gateway" }))
+	})
 	// A control plane supplies the routes, and has checked that they exist.
 	if len(c.Routes) == 0 && http && !c.Control.Enabled() {
 		p.Addf("routes", "at least one route is required")

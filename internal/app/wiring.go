@@ -224,7 +224,7 @@ func newService(c *ioc.Container) (*Service, error) {
 			public = append(public, srv.Serve(l.Name, server))
 			continue
 		}
-		server, run, err := newServer(l, handler, logger)
+		server, run, err := newServer(l, siteHandler(l, handler), logger)
 		if err != nil {
 			return nil, srv.UsageError(fmt.Errorf("listener %s: %w", l.Name, err))
 		}

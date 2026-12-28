@@ -118,6 +118,8 @@ A change to a `restart` section is logged and ignored until the next start or bi
 | `read_header_timeout` | `10s` | time to read request headers |
 | `idle_timeout` | `2m` | keep-alive idle time |
 | `max_header_bytes` | 1 MiB | |
+| `max_body_bytes` | 0 (unlimited) | HTTP request body limit in bytes. Oversized bodies receive 413. With a limit, unknown-length requests are buffered in memory before dispatch. |
+| `sites` | none | ordered HTTP rules evaluated before gateway routes |
 | `max_connections` | none | open connections; one beyond it is closed at once |
 | `max_connections_per_ip` | none | those of one peer that is not in `trusted_proxies`: an IPv4 address or an IPv6 /64, of which a /56 has three times as many |
 
@@ -163,6 +165,38 @@ tls.acme.email = "ops@example.com"          # optional
 ```
 
 Certificates are requested at the first handshake for a domain and renewed before they expire, from Let's Encrypt unless `directory_url` names another authority. quay answers the TLS-ALPN-01 challenge, so the authority must reach this listener on port 443 of each domain. There are no wildcard names, and `acme` excludes certificate files and client certificates. Replicas need a shared `cache_dir`, or each requests its own certificates, which authorities limit.
+
+#### HTTP sites
+
+```toml
+[[listeners]]
+name = "web"
+address = ":8080"
+max_body_bytes = 16777216
+
+[[listeners.sites]]
+host = "app.example.com"
+path = "^/api(/|$)"
+action = "gateway"
+
+[[listeners.sites]]
+host = "app.example.com"
+action = "static"
+root = "/srv/web/current"
+spa = true
+```
+
+The first matching rule wins. Hosts match exactly ignoring case and port.
+Anchor path regular expressions explicitly. Omitted fields match any host or path.
+When sites are configured, unmatched requests and `deny` rules return 404.
+Only `gateway` enters the gateway routes and their authentication plugins.
+It can set the host with `target` and prepend a path with `prefix`.
+A `redirect` sends a 302 to `target`. A `local_proxy` requires loopback
+addresses for both the listener and its destination.
+
+Static sites serve GET and HEAD from an absolute root. With `spa = true`,
+missing paths fall back to index.html except under /assets/. Use versioned
+filenames under /assets/ because these files are cached for one year.
 
 #### TCP listeners
 
