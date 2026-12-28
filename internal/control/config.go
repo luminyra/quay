@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -13,7 +12,8 @@ import (
 	"github.com/luminyra/disc/consul"
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/quay/internal/config"
-	"github.com/luminyra/seal"
+	domain "github.com/luminyra/quay/internal/domain/control"
+	portcontrol "github.com/luminyra/quay/internal/port/control"
 	"github.com/luminyra/sl"
 	"github.com/luminyra/srv"
 )
@@ -47,88 +47,22 @@ type HTTP struct {
 	LongPoll time.Duration `toml:"long_poll"`
 }
 
-// Ward signs people in to the console: they sign in at ward's login page as
-// users of App, whose roles there grant access.
-type Ward struct {
-	Issuer string `toml:"issuer"`
-	// App is the console's ward app: its client_id, and the audience of the
-	// access tokens it gets.
-	App string `toml:"app"`
-	// ViewerRoles, EditorRoles and PublisherRoles are the roles in App that
-	// make somebody a viewer, an editor or a publisher here; the strongest
-	// counts. The default is quay.viewer and viewer, and so on; an empty list
-	// gives nobody the role. Where other services share App, list only names
-	// that are quay's own: their publishers would be quay's too.
-	ViewerRoles    []string `toml:"viewer_roles"`
-	EditorRoles    []string `toml:"editor_roles"`
-	PublisherRoles []string `toml:"publisher_roles"`
-	// JWKSURL fetches the keys elsewhere, such as at ward's address inside
-	// the network; the default is <issuer>/.well-known/jwks.json.
-	JWKSURL string          `toml:"jwks_url"`
-	JWKS    seal.JWKSConfig `toml:"jwks"`
-}
-
-// roleList is the names in ward's app of a role here, and their setting.
-type roleList struct {
-	role  Role
-	field string
-	names []string
-}
-
-// roleLists are the names of each role that people have, the strongest first.
-// The defaults are here since conf leaves the default tags of an optional
-// section alone.
-func (w Ward) roleLists() []roleList {
-	lists := []roleList{
-		{RolePublisher, "ward.publisher_roles", w.PublisherRoles},
-		{RoleEditor, "ward.editor_roles", w.EditorRoles},
-		{RoleViewer, "ward.viewer_roles", w.ViewerRoles},
-	}
-	for i, l := range lists {
-		if l.names == nil {
-			lists[i].names = []string{"quay." + string(l.role), string(l.role)}
-		}
-	}
-	return lists
-}
-
-// Role is what a caller may do. Each role may do what the ones before it
-// may.
-type Role string
-
-// The roles.
-const (
-	RoleNode      Role = "node"
-	RoleViewer    Role = "viewer"
-	RoleEditor    Role = "editor"
-	RolePublisher Role = "publisher"
+// Re-exported configuration types from the domain and inbound port layers.
+type (
+	Ward       = portcontrol.Ward
+	Key        = portcontrol.Key
+	Validation = domain.Validation
+	Role       = domain.Role
 )
 
-var people = []Role{RoleViewer, RoleEditor, RolePublisher}
-
-// Allows reports whether r may do what need takes. Gateways may only fetch
-// their configuration and report.
-func (r Role) Allows(need Role) bool {
-	if r == RoleNode || need == RoleNode {
-		return r == need
-	}
-	return slices.Index(people, r) >= slices.Index(people, need)
-}
-
-// Key is an API key, made with quay apikey, for the command line, automation
-// or a gateway.
-type Key struct {
-	ID     string `toml:"id"`
-	SHA256 string `toml:"sha256"`
-	// Name says whose key it is, in the audit log.
-	Name string `toml:"name"`
-	Role Role   `toml:"role"`
-	// ExpiresAt, if set, ends the key.
-	ExpiresAt time.Time `toml:"expires_at"`
-}
-
-// KeyPrefix is the prefix of the control plane's API keys.
-const KeyPrefix = "qcp"
+// Re-exported role constants and API key prefix.
+const (
+	RoleNode      = domain.RoleNode
+	RoleViewer    = domain.RoleViewer
+	RoleEditor    = domain.RoleEditor
+	RolePublisher = domain.RolePublisher
+	KeyPrefix     = portcontrol.KeyPrefix
+)
 
 // Mirroring also writes the published revision to a Consul KV entry, for
 // gateways that read their configuration there.
@@ -162,11 +96,11 @@ func (c Config) Validate() error {
 			add("ward.app", "is required")
 		}
 		some := false
-		for _, l := range w.roleLists() {
-			some = some || len(l.names) > 0
-			for i, name := range l.names {
+		for _, l := range w.RoleLists() {
+			some = some || len(l.Names) > 0
+			for i, name := range l.Names {
 				if name == "" || strings.TrimSpace(name) != name {
-					add(fmt.Sprintf("%s[%d]", l.field, i), "must name a role, without space around it")
+					add(fmt.Sprintf("%s[%d]", l.Field, i), "must name a role, without space around it")
 				}
 			}
 		}
@@ -187,7 +121,7 @@ func (c Config) Validate() error {
 		if k.Name == "" {
 			add(f+".name", "is required")
 		}
-		if k.Role != RoleNode && !slices.Contains(people, k.Role) {
+		if !k.Role.Valid() {
 			add(f+".role", "must be node, viewer, editor or publisher")
 		}
 	}

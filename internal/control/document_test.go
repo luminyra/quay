@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/luminyra/codec/toml"
+	domain "github.com/luminyra/quay/internal/domain/control"
 )
 
 const sample = `[[auth.providers]]
@@ -207,7 +208,11 @@ func TestChanges(t *testing.T) {
 	b := parse(t, strings.Replace(sample, `timeout = "5s"`, `timeout = "6s"`, 1)+"\n[[clusters]]\nname = \"more\"\n")
 	b = b[1:] // drop the provider keys
 	got := Changes(a, b)
-	want := []Changed{{KindProvider, "keys", Removed}, {KindCluster, "more", Added}, {KindRoute, "echo-rest", Modified}}
+	want := []Changed{
+		{Kind: KindProvider, Name: "keys", Change: Removed},
+		{Kind: KindCluster, Name: "more", Change: Added},
+		{Kind: KindRoute, Name: "echo-rest", Change: Modified},
+	}
 	if len(got) != len(want) {
 		t.Fatalf("Changes = %v", got)
 	}
@@ -265,11 +270,11 @@ func TestProblems(t *testing.T) {
 	if got := err.Error(); got != "routes is required; route a: bad" {
 		t.Errorf("Error() = %q", got)
 	}
-	got := asProblems(errors.New("plain"), Problem{Field: "x"})
+	got := domain.AsProblems(errors.New("plain"), Problem{Field: "x"})
 	if len(got) != 1 || got[0].Field != "x" {
 		t.Errorf("asProblems = %v", got)
 	}
-	got = asProblems(Problems{{Field: "y", Message: "m"}}, Problem{Field: "x"})
+	got = domain.AsProblems(Problems{{Field: "y", Message: "m"}}, Problem{Field: "x"})
 	if got[0].Field != "x.y" {
 		t.Errorf("asProblems = %v", got)
 	}

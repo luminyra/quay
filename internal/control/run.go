@@ -19,6 +19,7 @@ import (
 	"github.com/luminyra/disc/consul"
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/quay/internal/config"
+	"github.com/luminyra/quay/internal/control/migrations"
 	"github.com/luminyra/quay/internal/gateway"
 	"github.com/luminyra/sl"
 	"github.com/luminyra/srv"
@@ -107,7 +108,7 @@ func Run(ctx context.Context, args []string, o Options) error {
 		IdleTimeout:       2 * time.Minute,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelDebug),
 	}
-	lifecycle.Add(srv.Hook("migrations", store.Migrate, nil))
+	lifecycle.Add(srv.Hook("migrations", func(ctx context.Context) error { return db.Migrate(ctx, migrations.FS) }, nil))
 	if t := cfg.HTTP.TLS; t != nil {
 		tlsConfig, watchers, err := gateway.ServerTLS(*t, logger)
 		if err != nil {

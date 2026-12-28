@@ -4,6 +4,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	portcontrol "github.com/luminyra/quay/internal/port/control"
 )
 
 func TestDecodeRejectsTrailingData(t *testing.T) {
@@ -15,7 +17,7 @@ func TestDecodeRejectsTrailingData(t *testing.T) {
 		`{"node":"gw-1"}]`:         false,
 	} {
 		var v NodeReport
-		err := decode(httptest.NewRequest("POST", "/", strings.NewReader(body)), &v)
+		err := portcontrol.Decode(httptest.NewRequest("POST", "/", strings.NewReader(body)), &v)
 		if (err == nil) != ok {
 			t.Errorf("decode(%q) = %v", body, err)
 		}

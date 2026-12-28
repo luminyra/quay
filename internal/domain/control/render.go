@@ -20,7 +20,7 @@ func Render(rs []Resource) ([]byte, error) {
 		if i > 0 {
 			b.WriteByte('\n')
 		}
-		path := r.Kind.list()
+		path := r.Kind.ListKey()
 		b.WriteString("[[" + path + "]]\n")
 		if err := writeTable(&b, path, r.Spec); err != nil {
 			return nil, fmt.Errorf("%s %s: %w", r.Kind, r.Name, err)

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	portcontrol "github.com/luminyra/quay/internal/port/control"
 	"github.com/luminyra/seal"
 )
 
@@ -21,7 +22,7 @@ func TestWardCallerName(t *testing.T) {
 		}}
 	}
 	for name, want := range map[string]string{"alice": "alice", "key:deploy": "a@example.com"} {
-		c, err := wardCaller(claims(name), Ward{}.roleLists())
+		c, err := portcontrol.WardCaller(claims(name), Ward{}.RoleLists())
 		if err != nil || c.Name != want || c.Role != RoleEditor {
 			t.Errorf("wardCaller(%q) = %+v, %v; want name %q", name, c, err, want)
 		}
@@ -81,7 +82,7 @@ func TestWardRoles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c, err := wardCaller(&seal.Claims{Subject: "u-1", Raw: map[string]json.RawMessage{"roles": held}}, w.roleLists())
+		c, err := portcontrol.WardCaller(&seal.Claims{Subject: "u-1", Raw: map[string]json.RawMessage{"roles": held}}, w.RoleLists())
 		if c.Role != tt.want || (tt.want == "") != errors.Is(err, ErrNoRole) {
 			t.Errorf("%q with %q: role %q, %v; want %q", tt.held, tt.file, c.Role, err, tt.want)
 		}

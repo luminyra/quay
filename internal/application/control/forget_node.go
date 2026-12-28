@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 
+	domain "github.com/luminyra/quay/internal/domain/control"
 	"github.com/luminyra/writ"
 )
 
@@ -13,12 +14,12 @@ type ForgetNode struct {
 	Name string
 }
 
-type forgetNode struct{ store *Store }
+type forgetNode struct{ store Store }
 
 func (h forgetNode) Handle(ctx context.Context, c ForgetNode) (struct{}, error) {
-	if err := h.store.forgetNode(ctx, c.Name); err != nil {
+	if err := h.store.ForgetNode(ctx, c.Name); err != nil {
 		return struct{}{}, err
 	}
-	writ.Raise(ctx, change(Entry{Actor: c.By.Name, Action: "forget_node", Name: c.Name}))
+	writ.Raise(ctx, domain.NewAudited(domain.Entry{Actor: c.By.Name, Action: "forget_node", Name: c.Name}))
 	return struct{}{}, nil
 }

@@ -14,6 +14,9 @@ import (
 	"strings"
 	"testing"
 
+	appcontrol "github.com/luminyra/quay/internal/application/control"
+	domain "github.com/luminyra/quay/internal/domain/control"
+	portcontrol "github.com/luminyra/quay/internal/port/control"
 	"github.com/luminyra/quay/internal/problem"
 	"github.com/luminyra/seal"
 )
@@ -64,13 +67,13 @@ func TestRefusals(t *testing.T) {
 		}
 	}
 	seen := map[string]bool{}
-	for _, e := range refusals {
+	for _, e := range domain.Refusals() {
 		if seen[e.Reason] {
 			t.Errorf("%s is used twice", e.Reason)
 		}
 		seen[e.Reason] = true
 		w := httptest.NewRecorder()
-		fail(w, httptest.NewRequest(http.MethodGet, "/v1/x", nil), e)
+		portcontrol.Fail(w, httptest.NewRequest(http.MethodGet, "/v1/x", nil), e)
 		if p := answered(t, w, e.Status, e.Code.String(), e.Reason); p.Detail != e.Message {
 			t.Errorf("%s says %q", e.Reason, p.Detail)
 		}
@@ -88,28 +91,31 @@ func TestRefusals(t *testing.T) {
 // Errors that are no refusals tell the caller nothing about themselves.
 func TestFailure(t *testing.T) {
 	var log strings.Builder
-	s := &Server{logger: slog.New(slog.NewTextHandler(&log, nil))}
+	s, err := portcontrol.NewServer(portcontrol.ServerConfig{}, nil, appcontrol.Commands{}, nil, nil, slog.New(slog.NewTextHandler(&log, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
 	r := httptest.NewRequest(http.MethodGet, "/v1/draft", nil)
 	w := httptest.NewRecorder()
-	s.failure(w, r, errors.New("dial tcp 10.0.0.9:5432: password=hunter2"))
+	s.Failure(w, r, errors.New("dial tcp 10.0.0.9:5432: password=hunter2"))
 	answered(t, w, http.StatusInternalServerError, "INTERNAL", "")
 	if strings.Contains(w.Body.String(), "10.0.0.9") || strings.Contains(w.Body.String(), "hunter2") || !strings.Contains(log.String(), "10.0.0.9") {
 		t.Errorf("answered %s, logged %s", w.Body, &log)
 	}
 	// A deadline within the control plane is its failure, not the caller's.
 	w = httptest.NewRecorder()
-	s.failure(w, r, context.DeadlineExceeded)
+	s.Failure(w, r, context.DeadlineExceeded)
 	answered(t, w, http.StatusInternalServerError, "INTERNAL", "")
 
 	w = httptest.NewRecorder()
-	s.failure(w, r, &http.MaxBytesError{Limit: 5})
+	s.Failure(w, r, &http.MaxBytesError{Limit: 5})
 	answered(t, w, http.StatusRequestEntityTooLarge, "RESOURCE_EXHAUSTED", "BODY_TOO_LARGE")
 
 	w = httptest.NewRecorder()
-	s.failure(w, r, Problems{{Kind: KindRoute, Name: "a", Field: "match", Message: "bad \xff"}, {Message: "whole"}})
+	s.Failure(w, r, Problems{{Kind: KindRoute, Name: "a", Field: "match", Message: "bad \xff"}, {Message: "whole"}})
 	p := answered(t, w, http.StatusUnprocessableEntity, "INVALID_ARGUMENT", "CONFIGURATION_REJECTED")
-	var d problemsDetail
-	if !p.Decode(problemsType, &d) || len(d.Problems) != 2 || d.Problems[0] != (Problem{KindRoute, "a", "match", "bad \uFFFD"}) {
+	var d portcontrol.ProblemsDetail
+	if !p.Decode(portcontrol.ProblemsType, &d) || len(d.Problems) != 2 || d.Problems[0] != (Problem{Kind: KindRoute, Name: "a", Field: "match", Message: "bad \uFFFD"}) {
 		t.Errorf("problems %+v in %s", d, w.Body)
 	}
 
@@ -117,7 +123,7 @@ func TestFailure(t *testing.T) {
 	gone, cancel := context.WithCancel(t.Context())
 	cancel()
 	w = httptest.NewRecorder()
-	s.failure(w, r.WithContext(gone), errors.New("x"))
+	s.Failure(w, r.WithContext(gone), errors.New("x"))
 	if w.Body.Len() != 0 {
 		t.Errorf("answered a caller that left: %s", w.Body)
 	}
@@ -133,7 +139,7 @@ func TestDecodeKeepsValuesOut(t *testing.T) {
 		``:                      "not valid JSON",
 	} {
 		var v NodeReport
-		err := decode(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)), &v)
+		err := portcontrol.Decode(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)), &v)
 		if !errors.Is(err, ErrInvalidBody) || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "hunter2") || strings.Contains(err.Error(), "987654") {
 			t.Errorf("%s: %v, want %q", body, err, want)
 		}
@@ -212,7 +218,7 @@ func TestUnrouted(t *testing.T) {
 // Whatever a role lacks, the answer names it.
 func TestRoleRequired(t *testing.T) {
 	w := httptest.NewRecorder()
-	fail(w, httptest.NewRequest(http.MethodGet, "/", nil), roleRequired(RolePublisher, RoleEditor))
+	portcontrol.Fail(w, httptest.NewRequest(http.MethodGet, "/", nil), domain.RoleRequired(RolePublisher, RoleEditor))
 	p := answered(t, w, http.StatusForbidden, "PERMISSION_DENIED", "ROLE_REQUIRED")
 	if p.Detail != "this needs the publisher role; you have editor" || !strings.Contains(w.Body.String(), `"metadata":{"required":"publisher","role":"editor"}`) {
 		t.Errorf("%s", w.Body)
@@ -225,7 +231,7 @@ func TestCLIErrors(t *testing.T) {
 	status, body := 0, ""
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
-			fail(w, r, err)
+			portcontrol.Fail(w, r, err)
 			return
 		}
 		w.WriteHeader(status)

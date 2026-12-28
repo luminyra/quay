@@ -1,23 +1,25 @@
-package control
+// Package persistence implements quay control plane's PostgreSQL store and
+// transactional audit sink on top of github.com/luminyra/cask.
+package persistence
 
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"database/sql/driver"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/luminyra/cask"
-	"github.com/luminyra/quay/internal/control/migrations"
+	appcontrol "github.com/luminyra/quay/internal/application/control"
+	domain "github.com/luminyra/quay/internal/domain/control"
 	"github.com/luminyra/writ"
 )
+
+var _ appcontrol.Store = (*Store)(nil)
 
 // Store keeps the control plane's data in PostgreSQL.
 type Store struct {
@@ -28,9 +30,23 @@ type Store struct {
 // NewStore returns a store on db.
 func NewStore(db *cask.DB) *Store { return &Store{db: db, now: time.Now} }
 
+// DB returns the underlying cask.DB (used by lifecycle checks and tests).
+func (s *Store) DB() *cask.DB { return s.db }
+
+// Transactor returns the writ.Transactor backed by s's database.
+func (s *Store) Transactor() writ.Transactor { return s.db }
+
+// SetClock overrides the clock used for timestamps (used by tests).
+func (s *Store) SetClock(now func() time.Time) {
+	if now == nil {
+		now = time.Now
+	}
+	s.now = now
+}
+
 // specJSON stores a spec as JSON, and reads whole numbers back as integers,
 // which TOML tells apart from floats.
-type specJSON struct{ V Spec }
+type specJSON struct{ V domain.Spec }
 
 func (j specJSON) Value() (driver.Value, error) { return json.Marshal(j.V) }
 
@@ -43,7 +59,7 @@ func (j *specJSON) Scan(src any) error {
 }
 
 // resourcesJSON stores resources as JSON, like specJSON.
-type resourcesJSON struct{ V []Resource }
+type resourcesJSON struct{ V []domain.Resource }
 
 func (j resourcesJSON) Value() (driver.Value, error) { return json.Marshal(j.V) }
 
@@ -53,13 +69,13 @@ func (j *resourcesJSON) Scan(src any) error {
 		return err
 	}
 	list, _ := v.([]any)
-	j.V = make([]Resource, 0, len(list))
+	j.V = make([]domain.Resource, 0, len(list))
 	for _, item := range list {
 		m, _ := item.(map[string]any)
 		kind, _ := m["kind"].(string)
 		name, _ := m["name"].(string)
 		spec, _ := m["spec"].(map[string]any)
-		j.V = append(j.V, Resource{Kind: Kind(kind), Name: name, Spec: spec})
+		j.V = append(j.V, domain.Resource{Kind: domain.Kind(kind), Name: name, Spec: spec})
 	}
 	return nil
 }
@@ -80,21 +96,10 @@ func scanJSON(src any) (any, error) {
 	if err := d.Decode(&v); err != nil {
 		return nil, err
 	}
-	return FromJSON(v)
+	return domain.FromJSON(v)
 }
-
-// Migrate creates or updates the schema.
-func (s *Store) Migrate(ctx context.Context) error { return s.db.Migrate(ctx, migrations.FS) }
 
 func (s *Store) stamp() time.Time { return s.now().UTC().Truncate(time.Microsecond) }
-
-// Item is a resource of the draft.
-type Item struct {
-	Resource
-	Version   int64     `json:"version"`
-	UpdatedBy string    `json:"updated_by"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
 
 type itemRow struct {
 	Kind      string    `db:"kind"`
@@ -105,78 +110,70 @@ type itemRow struct {
 	UpdatedAt time.Time `db:"updated_at"`
 }
 
-func (r itemRow) item() Item {
-	return Item{Kind: Kind(r.Kind), Name: r.Name, Spec: r.Spec.V, Version: r.Version, UpdatedBy: r.UpdatedBy, UpdatedAt: r.UpdatedAt}
+func (r itemRow) item() domain.Item {
+	return domain.Item{
+		Kind: domain.Kind(r.Kind), Name: r.Name, Spec: r.Spec.V,
+		Version:   r.Version,
+		UpdatedBy: r.UpdatedBy,
+		UpdatedAt: r.UpdatedAt,
+	}
 }
 
 const itemColumns = "kind, name, spec, version, updated_by, updated_at"
 
 // Draft returns every resource of the draft in document order.
-func (s *Store) Draft(ctx context.Context) ([]Item, error) {
+func (s *Store) Draft(ctx context.Context) ([]domain.Item, error) {
 	rows, err := s.db.List[itemRow](ctx, "SELECT "+itemColumns+" FROM quay_resources")
 	if err != nil {
 		return nil, err
 	}
-	items := make([]Item, len(rows))
+	items := make([]domain.Item, len(rows))
 	for i, r := range rows {
 		items[i] = r.item()
 	}
-	sortItems(items)
+	domain.SortItems(items)
 	return items, nil
 }
 
-func sortItems(items []Item) {
-	slices.SortFunc(items, func(a, b Item) int { return compare(a.Resource, b.Resource) })
-}
-
-// Resources returns the resources of items.
-func Resources(items []Item) []Resource {
-	rs := make([]Resource, len(items))
-	for i, it := range items {
-		rs[i] = it.Resource
-	}
-	return rs
-}
-
 // Item returns one resource of the draft.
-func (s *Store) Item(ctx context.Context, k Kind, name string) (Item, error) {
+func (s *Store) Item(ctx context.Context, k domain.Kind, name string) (domain.Item, error) {
 	r, err := s.db.Get[itemRow](ctx, "SELECT "+itemColumns+" FROM quay_resources WHERE kind = @kind AND name = @name",
 		cask.Args{"kind": string(k), "name": name})
 	if errors.Is(err, cask.ErrNotFound) {
-		return Item{}, aboutResource(ErrResourceNotFound, k, name)
+		return domain.Item{}, domain.AboutResource(domain.ErrResourceNotFound, k, name)
 	}
 	return r.item(), err
 }
 
-// saveResource writes r to the draft: it inserts r at version 1 when r is
+// SaveResource writes r to the draft: it inserts r at version 1 when r is
 // new, or replaces the stored resource if it still has r's version.
-func (s *Store) saveResource(ctx context.Context, r *draftResource) (Item, error) {
+func (s *Store) SaveResource(ctx context.Context, r *domain.DraftResource) (domain.Item, error) {
 	args := cask.Args{"kind": string(r.Kind), "name": r.Name, "spec": specJSON{r.Spec}, "version": r.Version(),
-		"actor": r.actor, "now": s.stamp()}
+		"actor": r.Actor(), "now": s.stamp()}
 	var res itemRow
 	var err error
 	if r.Version() == 0 {
 		res, err = s.db.Get[itemRow](ctx, `INSERT INTO quay_resources (kind, name, spec, version, updated_by, updated_at)
 			VALUES (@kind, @name, @spec, 1, @actor, @now) ON CONFLICT DO NOTHING RETURNING `+itemColumns, args)
 		if errors.Is(err, cask.ErrNotFound) {
-			return Item{}, aboutResource(ErrExists, r.Kind, r.Name)
+			return domain.Item{}, domain.AboutResource(domain.ErrExists, r.Kind, r.Name)
 		}
 	} else {
 		res, err = s.db.Get[itemRow](ctx, `UPDATE quay_resources SET spec = @spec, version = version + 1, updated_by = @actor, updated_at = @now
 			WHERE kind = @kind AND name = @name AND version = @version RETURNING `+itemColumns, args)
 		if errors.Is(err, cask.ErrNotFound) {
-			return Item{}, s.stale(ctx, r)
+			return domain.Item{}, s.stale(ctx, r)
 		}
 	}
 	if err != nil {
-		return Item{}, err
+		return domain.Item{}, err
 	}
 	writ.Track(ctx, r)
 	return res.item(), nil
 }
 
-// removeResource deletes r from the draft if it still has r's version.
-func (s *Store) removeResource(ctx context.Context, r *draftResource) error {
+// RemoveResource deletes r from the draft if it still has r's version.
+func (s *Store) RemoveResource(ctx context.Context, r *domain.DraftResource) error {
 	res, err := s.db.Exec(ctx, "DELETE FROM quay_resources WHERE kind = @kind AND name = @name AND version = @version",
 		cask.Args{"kind": string(r.Kind), "name": r.Name, "version": r.Version()})
 	if err != nil {
@@ -190,17 +187,20 @@ func (s *Store) removeResource(ctx context.Context, r *draftResource) error {
 }
 
 // stale explains why r matched no row: it is gone, or it changed.
-func (s *Store) stale(ctx context.Context, r *draftResource) error {
+func (s *Store) stale(ctx context.Context, r *domain.DraftResource) error {
 	if _, err := s.Item(ctx, r.Kind, r.Name); err != nil {
 		return err
 	}
-	return refusedAs{aboutResource(ErrStale, r.Kind, r.Name), writ.Conflict(string(r.Kind), r.Name, r.Version())}
+	return domain.RefusedAs{
+		Refusal: domain.AboutResource(domain.ErrStale, r.Kind, r.Name),
+		Cause:   writ.Conflict(string(r.Kind), r.Name, r.Version()),
+	}
 }
 
-// replaceDraft makes rs the whole draft, in the transaction of ctx. Others
+// ReplaceDraft makes rs the whole draft, in the transaction of ctx. Others
 // who write to the draft wait for its end, so that two who replace it at once
 // do so one after the other; who reads it does not wait.
-func (s *Store) replaceDraft(ctx context.Context, actor string, rs []Resource) error {
+func (s *Store) ReplaceDraft(ctx context.Context, actor string, rs []domain.Resource) error {
 	if _, err := s.db.Exec(ctx, "LOCK TABLE quay_resources IN SHARE ROW EXCLUSIVE MODE"); err != nil {
 		return err
 	}
@@ -230,18 +230,6 @@ func (s *Store) replaceDraft(ctx context.Context, actor string, rs []Resource) e
 	return nil
 }
 
-// Revision is a published document.
-type Revision struct {
-	Number       int64      `json:"number"`
-	Document     string     `json:"document,omitempty"`
-	Resources    []Resource `json:"resources,omitempty"`
-	SHA256       string     `json:"sha256"`
-	Message      string     `json:"message"`
-	Author       string     `json:"author"`
-	RestoredFrom int64      `json:"restored_from,omitempty"`
-	CreatedAt    time.Time  `json:"created_at"`
-}
-
 type revisionRow struct {
 	Number       int64         `db:"number"`
 	Document     string        `db:"document"`
@@ -253,8 +241,8 @@ type revisionRow struct {
 	CreatedAt    time.Time     `db:"created_at"`
 }
 
-func (r revisionRow) revision() Revision {
-	out := Revision{Number: r.Number, Document: r.Document, Resources: r.Resources.V, SHA256: r.SHA256,
+func (r revisionRow) revision() domain.Revision {
+	out := domain.Revision{Number: r.Number, Document: r.Document, Resources: r.Resources.V, SHA256: r.SHA256,
 		Message: r.Message, Author: r.Author, CreatedAt: r.CreatedAt}
 	if r.RestoredFrom != nil {
 		out.RestoredFrom = *r.RestoredFrom
@@ -263,6 +251,10 @@ func (r revisionRow) revision() Revision {
 }
 
 const revisionColumns = "number, document, resources, sha256, message, author, restored_from, created_at"
+
+type stateRow struct {
+	Active *int64 `db:"active"`
+}
 
 // Active returns the number of the revision that gateways run, 0 before the
 // first is published.
@@ -274,29 +266,25 @@ func (s *Store) Active(ctx context.Context) (int64, error) {
 	return *r.Active, nil
 }
 
-type stateRow struct {
-	Active *int64 `db:"active"`
-}
-
 // Revision returns a published revision.
-func (s *Store) Revision(ctx context.Context, n int64) (Revision, error) {
+func (s *Store) Revision(ctx context.Context, n int64) (domain.Revision, error) {
 	r, err := s.db.Get[revisionRow](ctx, "SELECT "+revisionColumns+" FROM quay_revisions WHERE number = @n", cask.Args{"n": n})
 	if errors.Is(err, cask.ErrNotFound) {
-		return Revision{}, ErrRevisionNotFound.with(fmt.Sprintf("revision %d: not found", n), "revision", strconv.FormatInt(n, 10))
+		return domain.Revision{}, domain.ErrRevisionNotFound.With(fmt.Sprintf("revision %d: not found", n), "revision", strconv.FormatInt(n, 10))
 	}
 	return r.revision(), err
 }
 
 // Revisions returns up to limit revisions older than before, newest first,
 // without their documents. Before 0 starts at the newest.
-func (s *Store) Revisions(ctx context.Context, before int64, limit int) ([]Revision, error) {
+func (s *Store) Revisions(ctx context.Context, before int64, limit int) ([]domain.Revision, error) {
 	rows, err := s.db.List[revisionRow](ctx, `SELECT number, '' AS document, '[]'::jsonb AS resources, sha256, message, author, restored_from, created_at
 		FROM quay_revisions WHERE @before = 0 OR number < @before ORDER BY number DESC LIMIT @limit`,
 		cask.Args{"before": before, "limit": limit})
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Revision, len(rows))
+	out := make([]domain.Revision, len(rows))
 	for i, r := range rows {
 		out[i] = r.revision()
 		out[i].Resources = nil
@@ -304,15 +292,9 @@ func (s *Store) Revisions(ctx context.Context, before int64, limit int) ([]Revis
 	return out, nil
 }
 
-// Digest is the SHA-256 of a document, in hex.
-func Digest(document []byte) string {
-	sum := sha256.Sum256(document)
-	return hex.EncodeToString(sum[:])
-}
-
-// lockState locks the state row for the transaction and returns the active
+// LockState locks the state row for the transaction and returns the active
 // revision.
-func (s *Store) lockState(ctx context.Context) (int64, error) {
+func (s *Store) LockState(ctx context.Context) (int64, error) {
 	r, err := s.db.Get[stateRow](ctx, "SELECT active FROM quay_state FOR UPDATE")
 	if err != nil || r.Active == nil {
 		return 0, err
@@ -320,20 +302,20 @@ func (s *Store) lockState(ctx context.Context) (int64, error) {
 	return *r.Active, nil
 }
 
-// insertRevision adds the next revision, of rs and document, and makes it
+// InsertRevision adds the next revision, of rs and document, and makes it
 // the active one, in the transaction of ctx. restored is the revision a
 // rollback restores, or 0.
-func (s *Store) insertRevision(ctx context.Context, actor, message string, rs []Resource, document []byte, restored int64) (Revision, error) {
+func (s *Store) InsertRevision(ctx context.Context, actor, message string, rs []domain.Resource, document []byte, restored int64) (domain.Revision, error) {
 	type nextRow struct {
 		N int64 `db:"n"`
 	}
 	r, err := s.db.Get[nextRow](ctx, "SELECT COALESCE(MAX(number), 0) + 1 AS n FROM quay_revisions")
 	if err != nil {
-		return Revision{}, err
+		return domain.Revision{}, err
 	}
 	next := r.N
 	if rs == nil {
-		rs = []Resource{}
+		rs = []domain.Resource{}
 	}
 	var from *int64
 	if restored != 0 {
@@ -342,26 +324,14 @@ func (s *Store) insertRevision(ctx context.Context, actor, message string, rs []
 	row, err := s.db.Get[revisionRow](ctx, `INSERT INTO quay_revisions (`+revisionColumns+`)
 		VALUES (@number, @document, @resources, @sha256, @message, @author, @restored, @now) RETURNING `+revisionColumns,
 		cask.Args{"number": next, "document": string(document), "resources": resourcesJSON{rs},
-			"sha256": Digest(document), "message": message, "author": actor, "restored": from, "now": s.stamp()})
+			"sha256": domain.Digest(document), "message": message, "author": actor, "restored": from, "now": s.stamp()})
 	if err != nil {
-		return Revision{}, err
+		return domain.Revision{}, err
 	}
 	if _, err := s.db.Exec(ctx, "UPDATE quay_state SET active = @n", cask.Args{"n": next}); err != nil {
-		return Revision{}, err
+		return domain.Revision{}, err
 	}
 	return row.revision(), nil
-}
-
-// Node is a gateway as it last reported.
-type Node struct {
-	Name             string     `json:"name"`
-	Address          string     `json:"address"`
-	Version          string     `json:"quay_version"`
-	Revision         int64      `json:"revision"`
-	RejectedRevision int64      `json:"rejected_revision,omitempty"`
-	Error            string     `json:"error,omitempty"`
-	StartedAt        *time.Time `json:"started_at,omitempty"`
-	SeenAt           time.Time  `json:"seen_at"`
 }
 
 type nodeRow struct {
@@ -376,7 +346,7 @@ type nodeRow struct {
 }
 
 // Report records what a gateway says about itself.
-func (s *Store) Report(ctx context.Context, n Node) error {
+func (s *Store) Report(ctx context.Context, n domain.Node) error {
 	_, err := s.db.Exec(ctx, `INSERT INTO quay_nodes (name, address, quay_version, revision, rejected_revision, error, started_at, seen_at)
 		VALUES (@name, @address, @version, @revision, @rejected, @error, @started, @now)
 		ON CONFLICT (name) DO UPDATE SET address = EXCLUDED.address, quay_version = EXCLUDED.quay_version,
@@ -396,40 +366,28 @@ func (s *Store) Seen(ctx context.Context, name, address string) error {
 }
 
 // Nodes returns every gateway by name.
-func (s *Store) Nodes(ctx context.Context) ([]Node, error) {
+func (s *Store) Nodes(ctx context.Context) ([]domain.Node, error) {
 	rows, err := s.db.List[nodeRow](ctx, "SELECT name, address, quay_version, revision, rejected_revision, error, started_at, seen_at FROM quay_nodes ORDER BY name")
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Node, len(rows))
+	out := make([]domain.Node, len(rows))
 	for i, r := range rows {
-		out[i] = Node(r)
+		out[i] = domain.Node(r)
 	}
 	return out, nil
 }
 
-// forgetNode removes a gateway, which reappears if it reports again.
-func (s *Store) forgetNode(ctx context.Context, name string) error {
+// ForgetNode removes a gateway, which reappears if it reports again.
+func (s *Store) ForgetNode(ctx context.Context, name string) error {
 	res, err := s.db.Exec(ctx, "DELETE FROM quay_nodes WHERE name = @name", cask.Args{"name": name})
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrGatewayNotFound.with("gateway "+name+": not found", "name", name)
+		return domain.ErrGatewayNotFound.With("gateway "+name+": not found", "name", name)
 	}
 	return nil
-}
-
-// Entry is one line of the audit log.
-type Entry struct {
-	ID       int64          `json:"id"`
-	At       time.Time      `json:"at"`
-	Actor    string         `json:"actor"`
-	Action   string         `json:"action"`
-	Kind     Kind           `json:"kind,omitempty"`
-	Name     string         `json:"name,omitempty"`
-	Revision int64          `json:"revision,omitempty"`
-	Detail   map[string]any `json:"detail,omitempty"`
 }
 
 type entryRow struct {
@@ -443,7 +401,8 @@ type entryRow struct {
 	Detail   cask.JSON[map[string]any] `db:"detail"`
 }
 
-func (s *Store) audit(ctx context.Context, e Entry) error {
+// WriteAudit inserts a single audit entry.
+func (s *Store) WriteAudit(ctx context.Context, e domain.Entry) error {
 	if e.Detail == nil {
 		e.Detail = map[string]any{}
 	}
@@ -454,19 +413,22 @@ func (s *Store) audit(ctx context.Context, e Entry) error {
 	return err
 }
 
-// AuditFilter selects entries of the audit log; its zero value selects all.
-type AuditFilter struct {
-	Actor, Action string
-	// Kind and Name are of what was changed. A gateway has a name alone.
-	Kind Kind
-	Name string
-	// From is included, To is not; a zero time is no bound.
-	From, To time.Time
+// AuditSink writes the audit entry of each Audited domain event a command
+// raised, in the command's transaction.
+func (s *Store) AuditSink(ctx context.Context, events []writ.Event) error {
+	for _, e := range events {
+		if a, ok := e.(*domain.Audited); ok {
+			if err := s.WriteAudit(ctx, a.Entry); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
-// where is the condition of f and its arguments. It names only what f asks
-// for, so that PostgreSQL finds the index that fits.
-func (f AuditFilter) where(before int64) (string, cask.Args) {
+// AuditWhere builds the SQL WHERE clause and arguments for f and before.
+// It names only what f asks for, so that PostgreSQL finds the index that fits.
+func AuditWhere(f domain.AuditFilter, before int64) (string, cask.Args) {
 	conds, args := []string{"TRUE"}, cask.Args{}
 	add := func(cond, name string, v any) {
 		conds = append(conds, cond)
@@ -498,17 +460,17 @@ func (f AuditFilter) where(before int64) (string, cask.Args) {
 
 // Audit returns up to limit of the entries that f selects and that are older
 // than before, newest first. Before 0 starts at the newest.
-func (s *Store) Audit(ctx context.Context, f AuditFilter, before int64, limit int) ([]Entry, error) {
-	where, args := f.where(before)
+func (s *Store) Audit(ctx context.Context, f domain.AuditFilter, before int64, limit int) ([]domain.Entry, error) {
+	where, args := AuditWhere(f, before)
 	args["limit"] = limit
 	rows, err := s.db.List[entryRow](ctx, `SELECT id, at, actor, action, kind, name, revision, detail FROM quay_audit
 		WHERE `+where+` ORDER BY id DESC LIMIT @limit`, args)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Entry, len(rows))
+	out := make([]domain.Entry, len(rows))
 	for i, r := range rows {
-		out[i] = Entry{ID: r.ID, At: r.At, Actor: r.Actor, Action: r.Action, Kind: Kind(r.Kind), Name: r.Name, Revision: r.Revision, Detail: r.Detail.V}
+		out[i] = domain.Entry{ID: r.ID, At: r.At, Actor: r.Actor, Action: r.Action, Kind: domain.Kind(r.Kind), Name: r.Name, Revision: r.Revision, Detail: r.Detail.V}
 		if len(out[i].Detail) == 0 {
 			out[i].Detail = nil
 		}
@@ -516,22 +478,15 @@ func (s *Store) Audit(ctx context.Context, f AuditFilter, before int64, limit in
 	return out, nil
 }
 
-// Mirror is how far the copy in Consul KV got.
-type Mirror struct {
-	Revision int64      `json:"revision"`
-	Error    string     `json:"error,omitempty"`
-	At       *time.Time `json:"at,omitempty"`
-}
-
 // Mirror returns the state of the Consul copy.
-func (s *Store) Mirror(ctx context.Context) (Mirror, error) {
+func (s *Store) Mirror(ctx context.Context) (domain.Mirror, error) {
 	type row struct {
 		Revision int64      `db:"consul_revision"`
 		Error    string     `db:"consul_error"`
 		At       *time.Time `db:"consul_at"`
 	}
 	r, err := s.db.Get[row](ctx, "SELECT consul_revision, consul_error, consul_at FROM quay_state")
-	return Mirror(r), err
+	return domain.Mirror(r), err
 }
 
 // SetMirror records an attempt to copy revision n to Consul KV.

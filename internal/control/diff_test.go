@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	domain "github.com/luminyra/quay/internal/domain/control"
 )
 
 func TestDiff(t *testing.T) {
@@ -65,12 +67,12 @@ func TestDiff(t *testing.T) {
 
 func TestDiffFarApart(t *testing.T) {
 	var a, b []string
-	for i := range maxEdits {
+	for i := range domain.MaxEdits {
 		a = append(a, fmt.Sprint("a", i))
 		b = append(b, fmt.Sprint("b", i))
 	}
 	got := Diff("a", "b", []byte(strings.Join(a, "\n")), []byte(strings.Join(b, "\n")))
-	if strings.Count(got, "\n-a") != maxEdits || strings.Count(got, "\n+b") != maxEdits {
+	if strings.Count(got, "\n-a") != domain.MaxEdits || strings.Count(got, "\n+b") != domain.MaxEdits {
 		t.Errorf("far-apart documents are not one replaced by the other")
 	}
 }

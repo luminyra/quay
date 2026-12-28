@@ -69,7 +69,7 @@ func TestCommands(t *testing.T) {
 	}
 
 	// An audit entry that cannot be written rolls the change back.
-	if _, err := store.db.Exec(ctx, "ALTER TABLE quay_audit ADD CONSTRAINT no_updates CHECK (action <> 'update') NOT VALID"); err != nil {
+	if _, err := store.DB().Exec(ctx, "ALTER TABLE quay_audit ADD CONSTRAINT no_updates CHECK (action <> 'update') NOT VALID"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cmd.PutResource.Handle(ctx, PutResource{Acting: editor, Resource: cluster, Version: 2}); err == nil {
@@ -78,7 +78,7 @@ func TestCommands(t *testing.T) {
 	if it, err := store.Item(ctx, KindCluster, "echo"); err != nil || it.Version != 2 {
 		t.Fatalf("after the failed update: %+v %v", it, err)
 	}
-	if _, err := store.db.Exec(ctx, "ALTER TABLE quay_audit DROP CONSTRAINT no_updates"); err != nil {
+	if _, err := store.DB().Exec(ctx, "ALTER TABLE quay_audit DROP CONSTRAINT no_updates"); err != nil {
 		t.Fatal(err)
 	}
 

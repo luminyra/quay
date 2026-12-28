@@ -3,6 +3,8 @@ package control
 import (
 	"os"
 	"testing"
+
+	portcontrol "github.com/luminyra/quay/internal/port/control"
 )
 
 // The files in examples/control load and validate.
@@ -11,7 +13,7 @@ func TestExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := newAuthenticator(cfg); err != nil {
+	if _, err := portcontrol.NewAuthenticator(cfg.Keys, cfg.Ward); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile("../../examples/control/routes.toml")

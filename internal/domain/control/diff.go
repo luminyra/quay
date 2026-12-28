@@ -75,9 +75,9 @@ type edit struct {
 	a, b int // lines of a and b before this one
 }
 
-// maxEdits bounds the search: two documents further apart are shown as one
+// MaxEdits bounds the search: two documents further apart are shown as one
 // replaced the other.
-const maxEdits = 2000
+const MaxEdits = 2000
 
 // edits is Myers' shortest edit script from x to y.
 func edits(x, y []string) []edit {
@@ -89,7 +89,7 @@ func edits(x, y []string) []edit {
 	v := make([]int, 2*limit+2)
 	// trace[d] keeps v[k] for -d-1 <= k <= d+1, before round d.
 	var trace [][]int
-	for d := 0; d <= min(limit, maxEdits); d++ {
+	for d := 0; d <= min(limit, MaxEdits); d++ {
 		lo, hi := max(limit-d-1, 0), min(limit+d+2, len(v))
 		trace = append(trace, append([]int(nil), v[lo:hi]...))
 		for k := -d; k <= d; k += 2 {

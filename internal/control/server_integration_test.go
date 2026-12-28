@@ -24,6 +24,10 @@ import (
 
 	"github.com/luminyra/cask"
 	"github.com/luminyra/cask/casktest"
+	adapterconsul "github.com/luminyra/quay/internal/adapter/consul"
+	"github.com/luminyra/quay/internal/adapter/persistence"
+	"github.com/luminyra/quay/internal/control/migrations"
+	portcontrol "github.com/luminyra/quay/internal/port/control"
 	"github.com/luminyra/quay/internal/problem"
 	"github.com/luminyra/seal"
 )
@@ -47,7 +51,7 @@ func newStore(t testing.TB) *Store {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	s := NewStore(db)
-	if err := s.Migrate(t.Context()); err != nil {
+	if err := db.Migrate(t.Context(), migrations.FS); err != nil {
 		t.Fatal(err)
 	}
 	return s
@@ -81,7 +85,7 @@ func newHarness(t *testing.T, edit func(*Config)) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.hub.interval = 50 * time.Millisecond
+	s.hub.SetInterval(50 * time.Millisecond)
 	h.server = s
 	h.http = httptest.NewServer(s.Handler())
 	t.Cleanup(h.http.Close)
@@ -252,8 +256,8 @@ func TestAPI(t *testing.T) {
 		t.Fatalf("draft = %+v", draft)
 	}
 	rejected, _ := problem.Read(h.want(h.call(RolePublisher, http.MethodPost, "/v1/revisions", map[string]string{"message": "broken"}), http.StatusUnprocessableEntity).body)
-	var problems problemsDetail
-	if !rejected.Decode(problemsType, &problems) || len(problems.Problems) == 0 || problems.Problems[0].Name != "orphan" {
+	var problems portcontrol.ProblemsDetail
+	if !rejected.Decode(portcontrol.ProblemsType, &problems) || len(problems.Problems) == 0 || problems.Problems[0].Name != "orphan" {
 		t.Errorf("rejected = %+v", rejected)
 	}
 	var orphan Item
@@ -266,7 +270,7 @@ func TestAPI(t *testing.T) {
 
 	// The list shows the removed cluster with its published spec.
 	var list struct {
-		Items []resourceView `json:"items"`
+		Items []ResourceView `json:"items"`
 	}
 	h.want(h.call(RoleViewer, http.MethodGet, "/v1/resources", nil), http.StatusOK).json(t, &list)
 	changes := map[string]Change{}
@@ -373,7 +377,7 @@ func TestAPI(t *testing.T) {
 
 	// Gateways and the audit log.
 	var nodes struct {
-		Items []nodeView `json:"items"`
+		Items []NodeView `json:"items"`
 	}
 	h.want(h.call(RoleViewer, http.MethodGet, "/v1/nodes", nil), http.StatusOK).json(t, &nodes)
 	if len(nodes.Items) != 1 || nodes.Items[0].State != NodeBehind || nodes.Items[0].Version != "v1" {
@@ -469,12 +473,12 @@ func TestAuditFilters(t *testing.T) {
 		{Actor: "ada", Action: "update", Kind: KindRoute, Name: "other"},
 		{Actor: "ada", Action: "forget_node", Name: "gw-1"},
 	} {
-		h.store.now = func() time.Time { return day.Add(time.Duration(i) * 20 * time.Minute) }
-		if err := h.store.audit(t.Context(), e); err != nil {
+		h.store.SetClock(func() time.Time { return day.Add(time.Duration(i) * 20 * time.Minute) })
+		if err := h.store.WriteAudit(t.Context(), e); err != nil {
 			t.Fatal(err)
 		}
 	}
-	h.store.now = time.Now
+	h.store.SetClock(time.Now)
 	type listed struct {
 		Items []Entry `json:"items"`
 		Next  *int64  `json:"next"`
@@ -524,12 +528,12 @@ func TestAuditFilters(t *testing.T) {
 func TestAuditIndexes(t *testing.T) {
 	store := newStore(t)
 	ctx := t.Context()
-	if _, err := store.db.Exec(ctx, `INSERT INTO quay_audit (at, actor, action, kind, name)
+	if _, err := store.DB().Exec(ctx, `INSERT INTO quay_audit (at, actor, action, kind, name)
 		SELECT TIMESTAMPTZ '2026-01-01' + n * INTERVAL '1 minute', 'a' || n % 500, 'x' || n % 500, 'k' || n % 500, 'n' || n % 500
 		FROM generate_series(1, 50000) n`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.Exec(ctx, "ANALYZE quay_audit"); err != nil {
+	if _, err := store.DB().Exec(ctx, "ANALYZE quay_audit"); err != nil {
 		t.Fatal(err)
 	}
 	from := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
@@ -541,11 +545,11 @@ func TestAuditIndexes(t *testing.T) {
 		"quay_audit_at":     {From: from, To: from.Add(time.Hour)},
 		"quay_audit_pkey":   {},
 	} {
-		where, args := f.where(0)
+		where, args := persistence.AuditWhere(f, 0)
 		type row struct {
 			Line string `db:"QUERY PLAN"`
 		}
-		plan, err := store.db.List[row](ctx, "EXPLAIN SELECT id FROM quay_audit WHERE "+where+" ORDER BY id DESC LIMIT 50", args)
+		plan, err := store.DB().List[row](ctx, "EXPLAIN SELECT id FROM quay_audit WHERE "+where+" ORDER BY id DESC LIMIT 50", args)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -639,9 +643,9 @@ func TestCORSAndLimits(t *testing.T) {
 	if resp.Header.Get("Access-Control-Allow-Origin") != "" {
 		t.Error("another origin was allowed")
 	}
-	big := "[[routes]]\nname = \"a\"\n# " + strings.Repeat("x", maxBody) + "\n"
+	big := "[[routes]]\nname = \"a\"\n# " + strings.Repeat("x", portcontrol.MaxBody) + "\n"
 	h.want(h.call(RoleEditor, http.MethodPost, "/v1/draft/import", big), http.StatusRequestEntityTooLarge)
-	h.want(h.call(RoleEditor, http.MethodPut, "/v1/resources/route/a", map[string]any{"spec": map[string]any{"name": strings.Repeat("x", maxBody)}}), http.StatusRequestEntityTooLarge)
+	h.want(h.call(RoleEditor, http.MethodPut, "/v1/resources/route/a", map[string]any{"spec": map[string]any{"name": strings.Repeat("x", portcontrol.MaxBody)}}), http.StatusRequestEntityTooLarge)
 }
 
 // fakeConsul is a Consul KV with one entry.
@@ -730,11 +734,11 @@ func TestConsulMirror(t *testing.T) {
 		h.want(h.call(RoleViewer, http.MethodGet, "/v1/overview", nil), http.StatusOK).json(t, &overview)
 		return strings.Contains(overview.Consul.Error, "500")
 	})
-	m := newMirror(Mirroring{Addr: "http://127.0.0.1:1", Key: "k"}, h.store, h.server.hub, slog.New(slog.DiscardHandler))
-	if err := m.put(t.Context(), "x"); err == nil {
+	kvClient := adapterconsul.NewKV("http://127.0.0.1:1", "k", "")
+	if err := kvClient.Put(t.Context(), "x"); err == nil {
 		t.Error("put to nowhere succeeded")
 	}
-	if _, err := m.get(t.Context()); err == nil {
+	if _, err := kvClient.Get(t.Context()); err == nil {
 		t.Error("get from nowhere succeeded")
 	}
 }
@@ -1037,7 +1041,7 @@ func TestReasons(t *testing.T) {
 	reason(h.call(RoleEditor, http.MethodDelete, "/v1/resources/cluster/echo?version=9", nil), 409, "RESOURCE_STALE")
 
 	reason(h.call(RoleEditor, http.MethodPost, "/v1/draft/import", "routes = [1]"), 422, "CONFIGURATION_REJECTED")
-	reason(h.call(RoleEditor, http.MethodPost, "/v1/draft/import", strings.Repeat("#", maxBody+1)), 413, "BODY_TOO_LARGE")
+	reason(h.call(RoleEditor, http.MethodPost, "/v1/draft/import", strings.Repeat("#", portcontrol.MaxBody+1)), 413, "BODY_TOO_LARGE")
 	h.want(h.call(RoleEditor, http.MethodPost, "/v1/draft/import", imported), http.StatusOK)
 
 	publish := func(in map[string]any) result { return h.call(RolePublisher, http.MethodPost, "/v1/revisions", in) }

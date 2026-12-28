@@ -16,6 +16,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	domain "github.com/luminyra/quay/internal/domain/control"
 	"github.com/luminyra/quay/internal/problem"
 )
 
@@ -138,10 +139,10 @@ func (a client) call(ctx context.Context, method, path, contentType string, body
 		if reason := p.Reason(); reason != "" {
 			message.WriteString(" (" + reason + ")")
 		}
-		var rejected problemsDetail
-		if p.Decode(problemsType, &rejected) {
-			for _, problem := range rejected.Problems {
-				message.WriteString("\n  " + problem.String())
+		var rejected ProblemsDetail
+		if p.Decode(ProblemsType, &rejected) {
+			for _, prob := range rejected.Problems {
+				message.WriteString("\n  " + prob.String())
 			}
 		}
 		return errors.New(message.String())
@@ -171,14 +172,14 @@ func ago(t time.Time) string {
 
 func (c CLI) status(ctx context.Context, api client) error {
 	var o struct {
-		Active *Revision `json:"active"`
+		Active *domain.Revision `json:"active"`
 		Draft  struct {
 			Changes int `json:"changes"`
 		} `json:"draft"`
 		Resources map[string]int `json:"resources"`
 		Nodes     struct {
-			Total  int               `json:"total"`
-			States map[NodeState]int `json:"states"`
+			Total  int                      `json:"total"`
+			States map[domain.NodeState]int `json:"states"`
 		} `json:"nodes"`
 	}
 	if err := api.call(ctx, http.MethodGet, "/v1/overview", "", nil, &o); err != nil {
@@ -192,7 +193,7 @@ func (c CLI) status(ctx context.Context, api client) error {
 	fmt.Fprintf(c.Stdout, "draft: %d changes; %d providers, %d client policies, %d clusters, %d routes\n",
 		o.Draft.Changes, o.Resources["providers"], o.Resources["client_policies"], o.Resources["clusters"], o.Resources["routes"])
 	fmt.Fprintf(c.Stdout, "gateways: %d current, %d behind, %d failing, %d offline\n",
-		o.Nodes.States[NodeCurrent], o.Nodes.States[NodeBehind], o.Nodes.States[NodeFailing], o.Nodes.States[NodeOffline])
+		o.Nodes.States[domain.NodeCurrent], o.Nodes.States[domain.NodeBehind], o.Nodes.States[domain.NodeFailing], o.Nodes.States[domain.NodeOffline])
 	return nil
 }
 
@@ -202,7 +203,7 @@ func (c CLI) list(ctx context.Context, api client, args []string) error {
 		path += "?kind=" + url.QueryEscape(args[0])
 	}
 	var out struct {
-		Items []resourceView `json:"items"`
+		Items []domain.ResourceView `json:"items"`
 	}
 	if err := api.call(ctx, http.MethodGet, path, "", nil, &out); err != nil {
 		return err
@@ -229,7 +230,7 @@ func (c CLI) importFile(ctx context.Context, api client, args []string) error {
 	if err != nil {
 		return err
 	}
-	var d DraftView
+	var d domain.DraftView
 	if err := api.call(ctx, http.MethodPost, "/v1/draft/import", "application/toml", data, &d); err != nil {
 		return err
 	}
@@ -256,7 +257,7 @@ func (c CLI) export(ctx context.Context, api client, args []string) error {
 	return err
 }
 
-func (c CLI) printDraft(d DraftView) {
+func (c CLI) printDraft(d domain.DraftView) {
 	if len(d.Changes) == 0 {
 		fmt.Fprintf(c.Stdout, "the draft is revision %d, unchanged\n", d.Base)
 	} else {
@@ -274,8 +275,8 @@ func (c CLI) printDraft(d DraftView) {
 	}
 }
 
-func (c CLI) diff(ctx context.Context, api client) (DraftView, error) {
-	var d DraftView
+func (c CLI) diff(ctx context.Context, api client) (domain.DraftView, error) {
+	var d domain.DraftView
 	if err := api.call(ctx, http.MethodGet, "/v1/draft", "", nil, &d); err != nil {
 		return d, err
 	}
@@ -298,7 +299,7 @@ func (c CLI) publish(ctx context.Context, api client, args []string) error {
 		return err
 	}
 	body, _ := json.Marshal(map[string]string{"message": *message, "draft_sha256": d.SHA256})
-	var rev Revision
+	var rev domain.Revision
 	if err := api.call(ctx, http.MethodPost, "/v1/revisions", "application/json", body, &rev); err != nil {
 		return err
 	}
@@ -308,8 +309,8 @@ func (c CLI) publish(ctx context.Context, api client, args []string) error {
 
 func (c CLI) revisions(ctx context.Context, api client) error {
 	var out struct {
-		Items  []Revision `json:"items"`
-		Active int64      `json:"active"`
+		Items  []domain.Revision `json:"items"`
+		Active int64             `json:"active"`
 	}
 	if err := api.call(ctx, http.MethodGet, "/v1/revisions", "", nil, &out); err != nil {
 		return err
@@ -342,7 +343,7 @@ func (c CLI) rollback(ctx context.Context, api client, args []string) error {
 		return err
 	}
 	body, _ := json.Marshal(map[string]any{"message": *message, "force": *force})
-	var rev Revision
+	var rev domain.Revision
 	if err := api.call(ctx, http.MethodPost, fmt.Sprintf("/v1/revisions/%d/rollback", n), "application/json", body, &rev); err != nil {
 		return err
 	}
@@ -352,8 +353,8 @@ func (c CLI) rollback(ctx context.Context, api client, args []string) error {
 
 func (c CLI) nodes(ctx context.Context, api client) error {
 	var out struct {
-		Items  []nodeView `json:"items"`
-		Active int64      `json:"active"`
+		Items  []domain.NodeView `json:"items"`
+		Active int64             `json:"active"`
 	}
 	if err := api.call(ctx, http.MethodGet, "/v1/nodes", "", nil, &out); err != nil {
 		return err
