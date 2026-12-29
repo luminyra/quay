@@ -70,11 +70,10 @@ func Load(args []string, lookup func(string) (string, bool), version string, off
 	if err != nil {
 		return Sources{}, err
 	}
-	key, _ := lookup("QUAY_CONSUL_KEY")
-	switch {
-	case ctl.Enabled() && key != "":
-		return Sources{}, errors.New("control.url and QUAY_CONSUL_KEY both supply the routes; choose one")
-	case ctl.Enabled():
+	if ctl.Enabled() {
+		if key, _ := lookup("QUAY_CONSUL_KEY"); key != "" {
+			return Sources{}, errors.New("control.url and QUAY_CONSUL_KEY both supply the routes; choose one")
+		}
 		client, err := newControlClient(ctl, version, lookup)
 		if err != nil {
 			return Sources{}, err
@@ -83,14 +82,9 @@ func Load(args []string, lookup func(string) (string, bool), version string, off
 		program.Decode = withoutManaged(config.Decode)
 		program.Sources = []conf.Source{client.source}
 		return Sources{Program: program, Triggers: []conf.Trigger{client.follow}, control: client}, nil
-	case key != "":
-		kv := consul.KVConfig{Key: key}
-		kv.Addr, _ = lookup("QUAY_CONSUL_ADDR")
-		kv.Token, _ = lookup("QUAY_CONSUL_TOKEN")
-		program.Sources = []conf.Source{consul.KV(kv, config.Decode)}
-		return Sources{Program: program, Triggers: []conf.Trigger{consul.Changes(kv)}}, nil
 	}
-	return Sources{Program: program}, nil
+	program, triggers := consul.WithKVFromEnv(program)
+	return Sources{Program: program, Triggers: triggers}, nil
 }
 
 // app holds what the admin address and reloads share.

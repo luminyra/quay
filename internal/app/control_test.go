@@ -284,6 +284,27 @@ disabled = true
 	waitBody(t, q.url("/env"), "/env hi")
 }
 
+func TestControlPlaneConsulKey(t *testing.T) {
+	vars := map[string]string{
+		"QUAY_CONTROL_URL": "https://control.example", "QUAY_CONTROL_KEY": nodeKey, "QUAY_CONTROL_NODE": "gw-test",
+		"QUAY_CONSUL_KEY": "", "QUAY_CONSUL_KEY_FILE": "unused",
+	}
+	lookup := func(key string) (string, bool) {
+		if key == "QUAY_CONSUL_ADDR" || key == "QUAY_CONSUL_TOKEN" {
+			t.Fatalf("control mode read %s", key)
+		}
+		v, ok := vars[key]
+		return v, ok
+	}
+	if _, err := app.Load(nil, lookup, "test", true); err != nil {
+		t.Fatalf("empty Consul key: %v", err)
+	}
+	vars["QUAY_CONSUL_KEY"] = "quay/config"
+	if _, err := app.Load(nil, lookup, "test", true); err == nil || !strings.Contains(err.Error(), "choose one") {
+		t.Fatalf("control and Consul together: %v", err)
+	}
+}
+
 func TestControlSites(t *testing.T) {
 	cp := newControlPlane(t)
 	doc := managedDoc(echoBackend(t).URL, "/one")

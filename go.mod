@@ -8,7 +8,7 @@ require (
 	github.com/luminyra/cask/postgres v0.1.0
 	github.com/luminyra/codec v0.7.1
 	github.com/luminyra/conf v0.7.0
-	github.com/luminyra/conf/consul v0.6.0
+	github.com/luminyra/conf/consul v0.7.0
 	github.com/luminyra/disc v0.6.0
 	github.com/luminyra/disc/consul v0.6.0
 	github.com/luminyra/disc/k8s v0.2.3
@@ -26,7 +26,7 @@ require (
 	github.com/luminyra/seal v0.11.0
 	github.com/luminyra/sl v0.7.1
 	github.com/luminyra/srv v0.10.0
-	github.com/luminyra/trans v0.8.1
+	github.com/luminyra/trans v0.9.0
 	github.com/luminyra/trans/rest v0.7.1
 	github.com/luminyra/trans/rpc v0.8.1
 	github.com/luminyra/trans/sse v0.3.1
