@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-29
+
+Released as `v0.24.0`.
+
+### Added
+
+- Reload discovery sources, trusted proxies, log level, HTTP site rules, body limits and file-based TLS certificates. Preview changes and inspect pending restart fields in the admin API.
+- Add and drain named listeners at runtime when binary upgrade and Consul registration are disabled.
+- Bind listeners to named site sets with ordered rules. Manage site sets alongside routes in PostgreSQL through the control API and `quay ctl`, including draft validation, publication and rollback.
+
 ## [0.23.1] - 2026-12-29
 
 Released as `v0.23.1`.

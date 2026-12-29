@@ -15,7 +15,7 @@ A gRPC-first API gateway assembled from the [Luminyra](https://github.com/luminy
 - its own errors in the client's language, for HTTP and gRPC, by `Accept-Language`;
 - discovery by DNS, Consul or Kubernetes EndpointSlices;
 - hot reload, graceful shutdown, zero-downtime binary upgrade, metrics and tracing;
-- a control plane, `quay control`, that keeps the providers, client policies, clusters and routes of a fleet of gateways in PostgreSQL, lets people edit them in a web console, over its API or with `quay ctl`, and publishes them as numbered revisions that every gateway follows, reports on and can be rolled back from ([Control plane](#control-plane)).
+- a control plane, `quay control`, that keeps the providers, client policies, clusters, routes and site sets of a fleet of gateways in PostgreSQL, lets people edit them in a web console, over its API or with `quay ctl`, and publishes them as numbered revisions that every gateway follows, reports on and can be rolled back from ([Control plane](#control-plane)).
 
 <p align="center"><img src="https://images.luminyra.dev/luminyra/github/quay/cover-v4.webp" alt="A lighthouse guides a paper boat." width="640"></p>
 
@@ -84,19 +84,21 @@ The file is [TOML](https://toml.io). Durations are strings such as `"500ms"`, `"
 
 | Key | Reload | Meaning |
 | --- | --- | --- |
-| `listeners` | restart | public addresses; at least one |
+| `listeners` | partial | public addresses and [HTTP sites](#http-sites), at least one listener |
+| `site_sets` | yes | named HTTP rules and body limits |
 | `admin` | restart | administration address |
-| `log.level`, `log.format` | restart | `debug`, `info` (default), `warn`, `error`; `json` (default) or `text` |
+| `log.level` | yes | `debug`, `info` (default), `warn`, `error` |
+| `log.format` | restart | `json` (default) or `text` |
 | `access_log.disabled` | restart | turns the request log off |
 | `access_log.refused_per_second` | restart | lines a second for refused requests, 4xx and 503, 10 by default, after a burst of ten times as many; the others are counted in one line a minute, so that nobody outside fills the disk. `0` logs them all. Metrics count every request |
 | `telemetry` | restart | tracing and metrics |
 | `lifecycle` | restart | startup and shutdown times |
 | `upgrade` | restart | binary upgrade on `SIGUSR2` |
-| `trusted_proxies` | restart | addresses or CIDRs whose `X-Forwarded-For` names the client |
+| `trusted_proxies` | yes | addresses or CIDRs whose `X-Forwarded-For` names the client |
 | `limits` | yes | what clients may do at the gateway as a whole, see [Limits](#limits) |
 | `load_shedding.cpu_threshold` | restart | above 0, at most 1: shed requests with 503 when the process runs short of CPU |
 | `i18n.default_language`, `i18n.directory` | yes | the language of quay's [error messages](#error-messages) |
-| `discovery` | restart | named sources of endpoints |
+| `discovery` | yes | named sources of endpoints |
 | `registration` | restart | list this gateway in [Consul](#registration) |
 | `shared_store` | restart | where the counters of shared rate limits live |
 | `auth.providers` | yes | named ways to authenticate |
@@ -104,9 +106,15 @@ The file is [TOML](https://toml.io). Durations are strings such as `"500ms"`, `"
 | `client_policies` | yes | named sets of [client versions](#client-versions) that may call |
 | `clusters` | yes | backends |
 | `routes` | yes | which requests go where, under which policies |
-| `control` | restart | take `auth.providers`, `client_policies`, `clusters` and `routes` from a [control plane](#control-plane) instead |
+| `control` | restart | take `auth.providers`, `client_policies`, `clusters`, `routes` and `site_sets` from a [control plane](#control-plane) instead |
 
-A change to a `restart` section is logged and ignored until the next start or binary upgrade.
+A change to a `restart` section is logged and held until the next start or binary upgrade. Other changes in the same revision can still apply. See `GET /status` for the effective changes and outstanding restart fields.
+
+Listeners are matched by name. Existing HTTP listeners reload `sites`, `site_set` and `max_body_bytes`. File-based TLS listeners reload certificate paths, the SNI list and the polling interval for subsequent handshakes. Changing an existing address, protocol, TLS policy, ACME settings, TCP target, connection limits or timeouts requires a restart.
+
+You can add and remove named HTTP and TCP listeners unless binary upgrade or Consul registration is enabled. New addresses must be free. A failed bind rejects the update and releases newly bound ports. Removed listeners stop accepting and drain within `lifecycle.shutdown_timeout`. To move traffic live, add a new name and address, switch clients, then remove the old listener.
+
+Changing discovery sources or trusted proxies rebuilds the upstream connection pools. Forwarding headers are evaluated per request and connection limits use the trust rules at accept time.
 
 ### listeners
 
@@ -120,6 +128,7 @@ A change to a `restart` section is logged and ignored until the next start or bi
 | `max_header_bytes` | 1 MiB | |
 | `max_body_bytes` | 0 (unlimited) | HTTP request body limit in bytes. Oversized bodies receive 413. With a limit, unknown-length requests are buffered in memory before dispatch. |
 | `sites` | none | ordered HTTP rules evaluated before gateway routes |
+| `site_set` | none | name of a [managed set](#managed-http-sites), exclusive with inline rules and body limit |
 | `max_connections` | none | open connections; one beyond it is closed at once |
 | `max_connections_per_ip` | none | those of one peer that is not in `trusted_proxies`: an IPv4 address or an IPv6 /64, of which a /56 has three times as many |
 
@@ -191,12 +200,44 @@ Anchor path regular expressions explicitly. Omitted fields match any host or pat
 When sites are configured, unmatched requests and `deny` rules return 404.
 Only `gateway` enters the gateway routes and their authentication plugins.
 It can set the host with `target` and prepend a path with `prefix`.
-A `redirect` sends a 302 to `target`. A `local_proxy` requires loopback
+A site can require an exact HTTP `method` and use `max_body_bytes` to tighten
+the listener limit. A `deny` can set a 4xx or 5xx `status` (default 404).
+A `redirect` sends a 302 to `target` by default. Set `status` to 301, 302,
+303, 307 or 308. With `append_path = true`, use an origin without a trailing
+slash or omit the target for a local redirect. This preserves the escaped
+path and query. Set `strip` to remove a leading path prefix before appending. Use `trim_slash` to remove the final slash on non-root paths
+and `drop_query` to discard the query. A `local_proxy` requires loopback
 addresses for both the listener and its destination.
 
+For static sites, `strip` removes the mount prefix before file lookup.
+Use `directory_index = true` to serve index.html inside directories.
+A relative `fallback` file serves missing non-asset paths with 200, while
+`not_found` provides an HTML error page with 404 when no fallback applies.
 Static sites serve GET and HEAD from an absolute root. With `spa = true`,
 missing paths fall back to index.html except under /assets/. Use versioned
 filenames under /assets/ because these files are cached for one year.
+
+#### Managed HTTP sites
+
+A node opts in to a set by name in its local file.
+
+```toml
+[[listeners]]
+name = "public"
+address = ":8080"
+site_set = "edge"
+```
+
+Add this resource to the control plane draft alongside the routes and clusters, then publish. Without a control plane the same table goes in the local file.
+
+```toml
+[[site_sets]]
+name = "edge"
+max_body_bytes = 16777216
+sites = [{action = "deny", path = "^/private(/|$)"}, {action = "gateway"}]
+```
+
+A missing set returns 404, including after deletion or rollback. Sets support `gateway`, `deny` and `redirect`. Keep `static` and `local_proxy` inline on the node. Upgrade the control plane and all nodes before publishing the first `site_set`. Migration `0002_site_sets.sql` extends the resource kind constraint.
 
 #### TCP listeners
 
@@ -227,12 +268,13 @@ Each connection is balanced over the cluster's endpoints, and another is tried w
 | --- | --- | --- |
 | `GET /livez`, `GET /readyz` | any | liveness; readiness, which fails while draining |
 | `GET /metrics` | any | Prometheus metrics |
-| `GET /status` | loopback | generation, `identity_signing`, clusters and endpoint health, transcode routes, the last reload error |
+| `GET /status` | loopback | generation, `identity_signing`, clusters and endpoint health, transcode routes, last reload error, `changed` and `restart_required` field names when nonempty |
 | `GET /config` | loopback | the applied configuration, secrets masked |
 | `POST /reload` | loopback | reloads; 422 with the reason when the new configuration is rejected |
+| `POST /config/preview` | loopback, with `write_token` | checks a candidate TOML file (up to 1 MiB) and returns `changed` and `restart_required` without writing or applying it. Does not bind ports or test backend connectivity. |
 | `PUT /config` | loopback, with `write_token` | replaces the `-config` file with the body and applies it; 422 leaves the file as it was, 409 when there is no file |
 
-The loopback endpoints also require a loopback `Host`, and cross-origin browser requests are refused. With `allow_remote`, protect the address with the network: apart from `PUT /config` it has no authentication.
+The loopback endpoints also require a loopback `Host`, and cross-origin browser requests are refused. With `allow_remote`, protect the address with the network: apart from `PUT /config` and `POST /config/preview` it has no authentication.
 
 Whoever holds the write token controls the gateway, and `${NAME}` in what they send reads quay's environment. The admin listener has no TLS, so do not send the token over a network you do not trust. A file mounted read-only, such as from a ConfigMap, cannot be replaced, and with several replicas each has its own file.
 
@@ -818,7 +860,7 @@ What a backend answers is never rewritten on a passed-through request. quay forw
 
 ## Control plane
 
-A gateway's file is enough for one machine. For a fleet, `quay control` keeps the providers, client policies, clusters and routes in PostgreSQL, and every gateway takes them from it. People change them in [Deck](https://github.com/luminyra/deck) at `#/quay`, over the API or with `quay ctl`. A change goes into a **draft** first. Publishing the draft makes it a numbered **revision**, which never changes afterwards, and the gateways apply it within a second. Each gateway reports the revision it runs, or the one it rejected and why, and any earlier revision can be published again.
+A gateway's file is enough for one machine. For a fleet, `quay control` keeps the providers, client policies, clusters, routes and site sets in PostgreSQL, and every gateway takes them from it. Use the API or `quay ctl` to edit all resource kinds. [Deck](https://github.com/luminyra/deck) v0.8.0 and later provide editors for all five resource kinds at `#/quay`. A change goes into a **draft** first. Publishing the draft makes it a numbered **revision**, which never changes afterwards, and the gateways apply it within a second. Each gateway reports the revision it runs, or the one it rejected and why, and any earlier revision can be published again.
 
 ```sh
 docker run -d --name quay-pg -e POSTGRES_PASSWORD=quay -e POSTGRES_DB=quay -p 127.0.0.1:5432:5432 postgres:18
@@ -839,7 +881,7 @@ The keys in `examples/control` are public knowledge. Make your own with `quay ap
 
 ### What stays in the gateway's file
 
-The control plane holds `auth.providers`, `client_policies`, `clusters` and `routes`. Everything else belongs to each machine and stays in its file: listeners and their certificates, the admin address, `discovery`, `registration`, `shared_store`, `auth.identity`, telemetry and `trusted_proxies`. A gateway with a `control` section refuses a file that also has `routes`, `clusters`, `client_policies` or `auth.providers`.
+The control plane holds `auth.providers`, `client_policies`, `clusters`, `routes` and `site_sets`. Everything else belongs to each machine and stays in its file: listeners and their certificates, the admin address, `discovery`, `registration`, `shared_store`, `auth.identity`, telemetry and `trusted_proxies`. A gateway with a `control` section refuses a file that also has `routes`, `clusters`, `site_sets`, `client_policies` or `auth.providers`.
 
 ```toml
 [control]
@@ -851,6 +893,8 @@ cache = "/var/lib/quay/revision.toml"
 ```
 
 `QUAY_CONTROL_URL`, `QUAY_CONTROL_NODE`, `QUAY_CONTROL_KEY` (or `QUAY_CONTROL_KEY_FILE`) and `QUAY_CONTROL_CACHE` set the same without a file section. `control` and `QUAY_CONSUL_KEY` cannot both supply the routes.
+
+Only `quay control` needs PostgreSQL credentials. It stores drafts in `quay_resources`, published snapshots in `quay_revisions` and the active revision number in `quay_state`. Nodes serve requests from memory.
 
 A gateway asks for the active revision when it starts and then waits for the next one with a long poll, so a publication reaches it at once. It applies a revision like a [reload](#operating): requests in flight finish on the old one, and a revision it cannot apply, such as one that names a file it lacks, is reported and the previous one stays. It writes each revision it applies to `cache`. If the control plane cannot be reached when the gateway starts, it starts on that file, and it keeps serving the last revision for as long as the control plane is away. `quay check` reads the cache instead of asking.
 
@@ -928,8 +972,8 @@ publisher_roles = ["quay.publisher"]
 | Command | Does |
 | --- | --- |
 | `status` | the active revision, the draft's changes and the gateways' states |
-| `list [provider\|client_policy\|cluster\|route]` | the draft's resources, each with its version and change |
-| `import FILE` | makes the providers, client policies, clusters and routes of `FILE` (or `-`, standard input) the draft, and shows the diff |
+| `list [provider\|client_policy\|cluster\|route\|site_set]` | the draft's resources, each with its version and change |
+| `import FILE` | makes the providers, client policies, clusters, routes and site sets of `FILE` (or `-`, standard input) the draft, and shows the diff |
 | `export [-revision N]` | prints the draft, or revision `N`, as TOML |
 | `diff` | what the draft changes from the active revision, and the problems that block publishing |
 | `publish -m MESSAGE` | shows the diff and publishes exactly that draft |
@@ -948,7 +992,7 @@ JSON over HTTP under `/v1/`, with `Authorization: Bearer` and a ward access toke
 | `GET /v1/login` | none | `{"ward": {"issuer", "client_id"}}` for the console's sign-in, or `{"ward": null}` |
 | `GET /v1/me` | viewer | the caller: `{subject, name, role, via}` |
 | `GET /v1/overview` | viewer | the active revision, the draft's changes, resource counts, gateways by state and the Consul copy |
-| `GET /v1/resources?kind=` | viewer | the draft's resources, of the kinds `provider`, `client_policy`, `cluster` and `route`, with `version` and `change` (`added`, `modified`, or `removed` with the published spec) |
+| `GET /v1/resources?kind=` | viewer | the draft's resources, of the kinds `provider`, `client_policy`, `cluster`, `route` and `site_set`, with `version` and `change` (`added`, `modified`, or `removed` with the published spec) |
 | `GET /v1/resources/{kind}/{name}` | viewer | one resource: `{kind, name, spec, version, updated_by, updated_at}` |
 | `PUT /v1/resources/{kind}/{name}` | editor | `{spec, version}`: creates it with version 0, or replaces the version read; 409 when it changed meanwhile |
 | `DELETE /v1/resources/{kind}/{name}?version=` | editor | removes it from the draft |
@@ -975,7 +1019,7 @@ JSON over HTTP under `/v1/`, with `Authorization: Bearer` and a ward access toke
 | --- | --- |
 | `actor` | the changes of one person or key, by the exact name that the log has, such as `key:ci` |
 | `action` | `create`, `update`, `delete`, `import`, `discard_draft`, `publish`, `rollback`, `reset_draft` or `forget_node` |
-| `kind` | changes to resources of a kind: `provider`, `client_policy`, `cluster` or `route` |
+| `kind` | changes to resources of a kind: `provider`, `client_policy`, `cluster`, `route` or `site_set` |
 | `name` | changes to what has exactly this name, a resource or a gateway |
 | `from`, `to` | changes from a time on, and before one: RFC 3339, or `YYYY-MM-DD` for the start of that day in UTC |
 
@@ -1031,7 +1075,7 @@ Act on the `reason`, which does not change; `detail` is for people, in English, 
 
 A rejected configuration has a second detail, `{"@type": "quay.luminyra.dev/ConfigurationProblems", "problems": [{kind, name, field, message}]}`. A failure of the control plane itself is 500 with the `code` `INTERNAL` and no reason; its cause is in the log alone. A provider's secret that was written out instead of referred to is not repeated in the error or the log.
 
-A resource's `spec` has the keys of the configuration file, as in its `[[routes]]`, `[[clusters]]`, `[[client_policies]]` or `[[auth.providers]]` table, with durations as strings such as `"5s"`.
+A resource's `spec` has the keys of the configuration file, as in its `[[routes]]`, `[[clusters]]`, `[[client_policies]]`, `[[site_sets]]` or `[[auth.providers]]` table, with durations as strings such as `"5s"`.
 
 ## Operating
 
