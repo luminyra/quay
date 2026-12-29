@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-29
+
+Released as `v0.23.1`.
+
+### Dependencies
+
+- [`quay`](https://github.com/luminyra/quay/compare/v0.23.0...v0.23.1) updates its Go module dependencies, including `memo v0.9.4`, `resil/nats v0.1.2`, `seal v0.11.0`, `trans v0.8.1`.
+
 ## [0.23.0] - 2026-12-29
 
 Released as `v0.23.0`.
