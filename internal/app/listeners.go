@@ -38,6 +38,7 @@ type port struct {
 	site *liveSite
 	cert *liveTLS
 	gate chan struct{}
+	sni  *sniBinder
 }
 
 // Bind before applying the routes. Accept only after the whole candidate succeeds.
@@ -98,7 +99,20 @@ func (m *listeners) open(ctx context.Context, cfg *config.Config, l config.Liste
 		attach(&s.TLSConfig, run)
 		base := m.a.gw.Context(context.Background())
 		s.BaseContext = func(net.Listener) context.Context { return base }
-		p.endpoint = srv.HTTP(l.Address, s).Bind(limited(binder, l, m.a.gw.Trusted, m.a.logger))
+		front := limited(binder, l, m.a.gw.Trusted, m.a.logger)
+		if len(l.TLSPassthrough) > 0 {
+			routes := make(map[string]*tcpServer, len(l.TLSPassthrough))
+			for host, cluster := range l.TLSPassthrough {
+				target, _, err := m.a.newTCPServer(config.Listener{Name: l.Name + "/" + host, TCP: &config.TCP{Cluster: cluster}}, nil, cfg.AccessLog.Disabled)
+				if err != nil {
+					return nil, err
+				}
+				routes[host] = target
+			}
+			p.sni = &sniBinder{Binder: front, routes: routes, timeout: s.ReadHeaderTimeout}
+			front = p.sni
+		}
+		p.endpoint = srv.HTTP(l.Address, s).Bind(front)
 	}
 	if err := p.Start(ctx); err != nil {
 		return nil, err

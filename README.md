@@ -239,6 +239,28 @@ sites = [{action = "deny", path = "^/private(/|$)"}, {action = "gateway"}]
 
 A missing set returns 404, including after deletion or rollback. Sets support `gateway`, `deny` and `redirect`. Keep `static` and `local_proxy` inline on the node. Upgrade the control plane and all nodes before publishing the first `site_set`. Migration `0002_site_sets.sql` extends the resource kind constraint.
 
+#### TLS passthrough on an HTTPS listener
+
+To share TCP 443 with a TLS service such as TURN, add an exact lowercase
+DNS name to the HTTPS listener. Keep the usual HTTPS certificate and sites.
+
+```toml
+# Inside the existing [[listeners]] table
+tls_passthrough = { "turn.example.com" = "turn" }
+
+[[clusters]]
+name = "turn"
+endpoints = [{ address = "127.0.0.1:5349" }]
+```
+
+Quay reads the ClientHello within the listener's read header timeout.
+A matching SNI forwards the original TLS stream to a raw TCP cluster.
+Other names and clients without SNI continue to HTTPS. The backend sees
+Quay's address and must provide the certificate, authenticate clients and
+enforce its own access policy. HTTP routes, plugins and frontend mTLS do
+not apply to passthrough connections. Listener connection limits still apply.
+Restart to change the mapping. UDP on the same port is independent.
+
 #### TCP listeners
 
 ```toml

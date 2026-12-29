@@ -366,3 +366,27 @@ func TestRegistration(t *testing.T) {
 		}
 	}
 }
+
+func TestTLSPassthroughValidation(t *testing.T) {
+	const doc = `
+listeners:
+  - name: public
+    address: ":443"
+    tls: {cert_file: a.crt, key_file: a.key}
+    tls_passthrough: {"turn.example.test": relay}
+    sites: [{action: deny}]
+admin: {address: "127.0.0.1:9901"}
+clusters: [{name: relay, endpoints: [{address: "127.0.0.1:5349"}]}]
+`
+	if _, err := decode(t, doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range [][2]string{
+		{"turn.example.test", "*.example.test"}, {"turn.example.test", "TURN.example.test"}, {"turn.example.test", "127.0.0.1"},
+		{"tls: {cert_file: a.crt, key_file: a.key}", ""}, {"name: relay", "name: other"}, {"name: relay", "name: relay, tls: true"},
+	} {
+		if _, err := decode(t, strings.Replace(doc, change[0], change[1], 1)); err == nil || !strings.Contains(err.Error(), "tls_passthrough") {
+			t.Errorf("%v: %v", change, err)
+		}
+	}
+}

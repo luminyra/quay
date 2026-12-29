@@ -189,9 +189,41 @@ func (c *Config) validateListener(p *veto.Collector, f string, l Listener) {
 			p.Addf(f, "read_header_timeout, idle_timeout, max_header_bytes, max_connections and max_connections_per_ip are for HTTP listeners; tcp has a max_connections of its own")
 		}
 	}
+	for host, name := range l.TLSPassthrough {
+		key := f + ".tls_passthrough"
+		if l.TLS == nil || l.TCP != nil {
+			p.Addf(key, "requires an HTTPS listener")
+		}
+		if !validSNI(host) {
+			p.Addf(key, "expected an exact lowercase DNS name, got %q", host)
+		}
+		i := slices.IndexFunc(c.Clusters, func(cl Cluster) bool { return cl.Name == name })
+		if i < 0 {
+			p.Addf(key, "names no cluster %q", name)
+		} else if cl := c.Clusters[i]; cl.TLS || cl.UpstreamTLS != nil || cl.Protocol == lane.H2 {
+			p.Addf(key, "cluster %q must forward raw TCP without upstream TLS", name)
+		}
+	}
 	if l.TLS != nil {
 		validateListenerTLS(p, f+".tls", l.TLS)
 	}
+}
+
+func validSNI(name string) bool {
+	if len(name) > 253 || net.ParseIP(name) != nil {
+		return false
+	}
+	for label := range strings.SplitSeq(name, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func validateListenerTLS(p *veto.Collector, f string, t *TLS) {
