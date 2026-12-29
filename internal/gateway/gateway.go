@@ -64,8 +64,8 @@ type Options struct {
 type Gateway struct {
 	opts    Options
 	logger  *slog.Logger
-	proxy   *lane.Proxy
-	trusted trans.Middleware
+	initial *network
+	publish sync.RWMutex
 	tracer  trace.Tracer
 	// authClient asks external authorization services.
 	authClient *http.Client
@@ -90,7 +90,7 @@ type Gateway struct {
 func New(opts Options) *Gateway {
 	g := &Gateway{opts: opts, logger: cmp.Or(opts.Logger, slog.Default())}
 	g.ctx, g.cancel = context.WithCancel(context.Background())
-	g.trusted = trans.TrustProxies(opts.TrustedProxies...)
+
 	g.authClient = newAuthClient()
 	g.descriptors = newDescriptorSets()
 	if opts.Telemetry != nil {
@@ -100,16 +100,59 @@ func New(opts Options) *Gateway {
 			g.tracer = opts.Telemetry.TracerProvider().Tracer("github.com/luminyra/quay")
 		}
 	}
-	g.proxy = lane.New(lane.Options{
-		Discoverers:    opts.Discoverers,
+	g.initial = g.newNetwork(opts.Discoverers, opts.TrustedProxies)
+	return g
+}
+
+type network struct {
+	proxy    *lane.Proxy
+	prefixes []netip.Prefix
+	trusted  trans.Middleware
+	requests sync.WaitGroup
+}
+
+type proxyContextKey struct{}
+
+func (g *Gateway) newNetwork(sources map[string]disc.Discoverer, prefixes []netip.Prefix) *network {
+	p := lane.New(lane.Options{
+		Discoverers:    sources,
 		Wrap:           g.wrap,
 		Observer:       &observer{g},
-		TrustedProxies: opts.TrustedProxies,
+		TrustedProxies: prefixes,
 		Logger:         g.logger,
-		DiscoveryWait:  opts.Wait,
+		DiscoveryWait:  g.opts.Wait,
 		ErrorMessage:   g.laneMessage,
 	})
-	return g
+	return &network{proxy: p, prefixes: prefixes, trusted: trans.TrustProxies(prefixes...)}
+}
+
+func (g *Gateway) network(s *state) *network {
+	if s != nil {
+		return s.network
+	}
+	return g.initial
+}
+
+// Pin the proxy before a concurrent publication can start draining it.
+func (g *Gateway) acquire() (*state, *network) {
+	g.publish.RLock()
+	s := g.current.Load()
+	n := g.network(s)
+	n.requests.Add(1)
+	g.publish.RUnlock()
+	return s, n
+}
+
+func (g *Gateway) requestNetwork(r *http.Request) *network {
+	if n, ok := r.Context().Value(proxyContextKey{}).(*network); ok {
+		return n
+	}
+	return g.network(g.current.Load())
+}
+
+// Trusted reports whether a new connection comes from a trusted proxy.
+func (g *Gateway) Trusted(ip netip.Addr) bool {
+	return slices.ContainsFunc(g.network(g.current.Load()).prefixes, func(p netip.Prefix) bool { return p.Contains(ip) })
 }
 
 // Apply builds cfg, which must be valid, and switches to it. Requests in
@@ -117,6 +160,11 @@ func New(opts Options) *Gateway {
 // not change, such as rate limiters, key caches and connection pools, is
 // kept. On error the current configuration stays.
 func (g *Gateway) Apply(cfg *config.Config) error {
+	return g.ApplyNetwork(cfg, nil)
+}
+
+// ApplyNetwork also replaces discovery and proxy trust when sources is non-nil.
+func (g *Gateway) ApplyNetwork(cfg *config.Config, sources map[string]disc.Discoverer) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.closed {
@@ -136,9 +184,16 @@ func (g *Gateway) Apply(cfg *config.Config) error {
 		configs[name] = u.config
 	}
 	g.building = next
-	err = g.proxy.ApplyWithTLS(next.lane, configs)
+	next.network = g.network(old)
+	if sources != nil {
+		next.network = g.newNetwork(sources, cfg.Proxies())
+	}
+	err = next.network.proxy.ApplyWithTLS(next.lane, configs)
 	g.building = nil
 	if err != nil {
+		if sources != nil {
+			_ = next.network.proxy.Close()
+		}
 		g.discard(next, old)
 		return err
 	}
@@ -159,7 +214,9 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// A server without Context as its base context.
 		r = r.WithContext(g.Context(r.Context()))
 	}
-	s := g.current.Load()
+	s, n := g.acquire()
+	defer n.requests.Done()
+	r = r.WithContext(context.WithValue(r.Context(), proxyContextKey{}, n))
 	if s != nil && s.steered {
 		r = r.WithContext(context.WithValue(r.Context(), rolloutKey{}, &rollout{}))
 	}
@@ -199,11 +256,11 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 		// lane answers gRPC-Web with problem details, also before any route
 		// runs, so turn those into a status here.
 		grpcErrors(w, r, func(w http.ResponseWriter) {
-			g.proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), grpcKey{}, findGRPCWriter(w))))
+			g.requestNetwork(r).proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), grpcKey{}, findGRPCWriter(w))))
 		})
 		return
 	}
-	g.proxy.ServeHTTP(w, r)
+	g.requestNetwork(r).proxy.ServeHTTP(w, r)
 }
 
 // Shutdown ends the streams that transcode routes serve and waits for their
@@ -231,18 +288,20 @@ func (g *Gateway) Close() error {
 	g.cancel()
 	g.wg.Wait()
 	g.authClient.CloseIdleConnections()
-	return g.proxy.Close()
+	return g.network(g.current.Load()).proxy.Close()
 }
 
 // Dial connects to a cluster by its configured name, for a TCP listener. key
 // keeps a client on one endpoint with ring_hash.
 func (g *Gateway) Dial(ctx context.Context, cluster, key string) (net.Conn, error) {
-	if s := g.current.Load(); s != nil {
+	s, n := g.acquire()
+	defer n.requests.Done()
+	if s != nil {
 		if renamed, ok := s.renamed[cluster]; ok {
 			cluster = renamed
 		}
 	}
-	return g.proxy.Dial(ctx, cluster, key)
+	return n.proxy.Dial(ctx, cluster, key)
 }
 
 // Status describes what the gateway serves.
@@ -263,7 +322,7 @@ func (g *Gateway) Status() Status {
 	}
 	out.IdentitySigning = s.identity.signer != nil
 	out.Generation, out.AppliedAt = s.generation, s.appliedAt
-	out.Clusters = g.proxy.Status().Clusters
+	out.Clusters = s.network.proxy.Status().Clusters
 	for i := range out.Clusters {
 		out.Clusters[i].Name = clusterName(out.Clusters[i].Name)
 	}

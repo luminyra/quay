@@ -66,11 +66,12 @@ func clientIPOf(ctx context.Context) string {
 // clientIP returns the client's address, behind trusted proxies the one they
 // report.
 func (g *Gateway) clientIP(r *http.Request) string {
-	if len(g.opts.TrustedProxies) == 0 {
+	n := g.requestNetwork(r)
+	if len(n.prefixes) == 0 {
 		return trans.RemoteIP(r)
 	}
 	var ip string
-	g.trusted(http.HandlerFunc(func(_ http.ResponseWriter, inner *http.Request) {
+	n.trusted(http.HandlerFunc(func(_ http.ResponseWriter, inner *http.Request) {
 		ip = trans.RemoteIP(inner)
 	})).ServeHTTP(nil, r)
 	return ip

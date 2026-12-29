@@ -22,35 +22,36 @@ import (
 	"github.com/luminyra/srv"
 )
 
-// Config is the whole configuration file. Sections tagged reload:"restart"
+// Config is the whole configuration file. Sections tagged quay:"restart"
 // keep their value until the next start or binary upgrade.
 type Config struct {
-	Listeners      []Listener            `toml:"listeners" reload:"restart"`
-	Admin          Admin                 `toml:"admin" env:"ADMIN" reload:"restart"`
-	Log            sl.Config             `toml:"log" env:"LOG" reload:"restart"`
-	AccessLog      AccessLog             `toml:"access_log" reload:"restart"`
-	Telemetry      telemetry.Config      `toml:"telemetry" env:"TELEMETRY" reload:"restart"`
-	Lifecycle      srv.Config            `toml:"lifecycle" env:"LIFECYCLE" reload:"restart"`
-	Upgrade        Upgrade               `toml:"upgrade" reload:"restart"`
-	TrustedProxies []string              `toml:"trusted_proxies" env:"TRUSTED_PROXIES" reload:"restart"`
-	LoadShedding   *LoadShedding         `toml:"load_shedding" reload:"restart"`
+	SiteSets       []SiteSet             `toml:"site_sets"`
+	Listeners      []Listener            `toml:"listeners"`
+	Admin          Admin                 `toml:"admin" env:"ADMIN" quay:"restart"`
+	Log            sl.Config             `toml:"log" env:"LOG"`
+	AccessLog      AccessLog             `toml:"access_log" quay:"restart"`
+	Telemetry      telemetry.Config      `toml:"telemetry" env:"TELEMETRY" quay:"restart"`
+	Lifecycle      srv.Config            `toml:"lifecycle" env:"LIFECYCLE" quay:"restart"`
+	Upgrade        Upgrade               `toml:"upgrade" quay:"restart"`
+	TrustedProxies []string              `toml:"trusted_proxies" env:"TRUSTED_PROXIES"`
+	LoadShedding   *LoadShedding         `toml:"load_shedding" quay:"restart"`
 	Limits         Limits                `toml:"limits"`
-	Discovery      map[string]Discoverer `toml:"discovery" reload:"restart"`
+	Discovery      map[string]Discoverer `toml:"discovery"`
 	// Registration registers this gateway in Consul; Discovery only finds
 	// others.
-	Registration   Registration   `toml:"registration" env:"REGISTRATION" reload:"restart"`
+	Registration   Registration   `toml:"registration" env:"REGISTRATION" quay:"restart"`
 	I18n           I18n           `toml:"i18n" env:"I18N"`
-	SharedStore    *SharedStore   `toml:"shared_store" reload:"restart"`
+	SharedStore    *SharedStore   `toml:"shared_store" quay:"restart"`
 	Auth           Auth           `toml:"auth"`
 	ClientPolicies []ClientPolicy `toml:"client_policies"`
 	Clusters       []Cluster      `toml:"clusters"`
 	Routes         []Route        `toml:"routes"`
-	// Control takes auth.providers, client_policies, clusters and routes from
+	// Control takes auth.providers, client_policies, clusters, routes and site_sets from
 	// a control plane instead of this file.
-	Control Control `toml:"control" env:"CONTROL" reload:"restart"`
+	Control Control `toml:"control" env:"CONTROL" quay:"restart"`
 
 	// ControlRevision is the control plane's revision that auth.providers,
-	// client_policies, clusters and routes came from, 0 when they came from
+	// client_policies, clusters, routes and site_sets came from, 0 when they came from
 	// elsewhere.
 	ControlRevision int64 `toml:"-"`
 }
@@ -117,6 +118,7 @@ const DefaultMaxWindow = time.Hour
 
 // Listener is one public address.
 type Listener struct {
+	SiteSet      string `toml:"site_set"`
 	MaxBodyBytes int64  `toml:"max_body_bytes"`
 	Sites        []Site `toml:"sites"`
 	Name         string `toml:"name"`
@@ -149,7 +151,7 @@ type Limits struct {
 	// BodyIdleTimeout ends an HTTP/1 request whose client has sent nothing of
 	// its body for this long; the default is 1m, and negative means never. It
 	// takes effect at the start.
-	BodyIdleTimeout time.Duration `toml:"body_idle_timeout" reload:"restart"`
+	BodyIdleTimeout time.Duration `toml:"body_idle_timeout" quay:"restart"`
 }
 
 // BodyIdle returns BodyIdleTimeout with its default, or 0 for no limit.

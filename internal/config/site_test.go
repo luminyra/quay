@@ -29,3 +29,11 @@ listeners:
 		}
 	}
 }
+
+func TestInvalidEdgeSite(t *testing.T) {
+	for _, rule := range []string{"action: deny, status: 200", "action: redirect, target: /, status: 404", "action: static, root: /srv, fallback: ../file", "action: static, root: /srv, max_body_bytes: -1"} {
+		if _, err := decode(t, "admin: {disabled: true}\nlisteners:\n  - name: web\n    address: ':8080'\n    sites: [{"+rule+"}]\n"); err == nil {
+			t.Errorf("accepted %s", rule)
+		}
+	}
+}

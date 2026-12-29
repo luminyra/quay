@@ -106,6 +106,10 @@ type app struct {
 
 	mu        sync.Mutex // serializes reloads
 	applied   *config.Config
+	changes   changes
+	ports     *listeners
+	level     *slog.LevelVar
+	preview   func([]byte) (config.Config, error)
 	lastError string
 	applies   uint64 // counts apply calls
 	applyErr  error  // of the last apply
@@ -136,7 +140,11 @@ func Run(ctx context.Context, args []string, o Options) (err error) {
 		}
 		return srv.UsageError(err)
 	}
-	logger := sl.New(out, live.Get().Log, telemetry.LogMiddleware())
+	level := new(slog.LevelVar)
+	logConfig := live.Get().Log
+	level.Set(logConfig.Level)
+	logConfig.Level = -128
+	logger := slog.New(levelHandler{sl.New(out, logConfig, telemetry.LogMiddleware()).Handler(), level})
 	slog.SetDefault(logger)
 	if sources.control != nil {
 		sources.control.setLogger(logger)
@@ -144,6 +152,12 @@ func Run(ctx context.Context, args []string, o Options) (err error) {
 
 	c := ioc.New()
 	register(c, wiring{
+		level: level, preview: func(body []byte) (config.Config, error) {
+			p := program
+			decode := conf.Expand(p.Decode, p.Lookup)
+			p.Sources = append(p.Sources[:len(p.Sources):len(p.Sources)], func(v any) error { return decode(body, v) })
+			return p.Load[config.Config](append(args[:len(args):len(args)], "-config="))
+		},
 		options: o, live: live, base: logger, path: configPath(args, o.Lookup), hup: hup, control: sources.control,
 	})
 	defer func() {
@@ -246,8 +260,8 @@ func (a *app) apply() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.applies++
-	cfg := a.live.Get()
-	a.applyErr = a.gw.Apply(cfg)
+	cfg, diff := plan(a.applied, a.live.Get())
+	a.applyErr = a.activate(cfg)
 	if err := a.applyErr; err != nil {
 		a.lastError = err.Error()
 		a.logger.Error("configuration rejected; the previous one stays", slog.Any("error", err))
@@ -256,6 +270,13 @@ func (a *app) apply() error {
 		}
 		return err
 	}
+	if a.level != nil {
+		a.level.Set(cfg.Log.Level)
+	}
+	if len(diff.Restart) > 0 {
+		a.logger.Warn("configuration change needs a restart", slog.Any("fields", diff.Restart))
+	}
+	a.changes = diff
 	a.applied, a.lastError = cfg, ""
 	if a.control != nil {
 		a.control.appliedRevision(cfg.ControlRevision)
@@ -299,6 +320,7 @@ func (a *app) failed(err error) {
 
 type adminStatus struct {
 	gateway.Status
+	changes
 	ReloadError string `json:"reload_error,omitempty"`
 }
 
@@ -316,7 +338,7 @@ func (a *app) admin(service *srv.App, metrics http.Handler, allowRemote bool) ht
 	}
 	private("GET /status", func(w http.ResponseWriter, _ *http.Request) {
 		a.mu.Lock()
-		status := adminStatus{Status: a.gw.Status(), ReloadError: a.lastError}
+		status := adminStatus{changes: a.changes, Status: a.gw.Status(), ReloadError: a.lastError}
 		a.mu.Unlock()
 		data, err := json.Marshal(status)
 		if err != nil {
@@ -347,6 +369,7 @@ func (a *app) admin(service *srv.App, metrics http.Handler, allowRemote bool) ht
 	})
 	if a.writeToken != "" {
 		private("PUT /config", a.replaceConfig)
+		private("POST /config/preview", a.replaceConfig)
 	}
 	// A web page must not reach the admin address through a browser on this
 	// machine.

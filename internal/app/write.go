@@ -3,6 +3,7 @@ package app
 import (
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/json"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -10,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/luminyra/quay/internal/gateway"
 )
 
 const maxConfigBytes = 1 << 20
@@ -59,6 +62,23 @@ func (a *app) replaceConfig(w http.ResponseWriter, r *http.Request) {
 
 	a.writing.Lock()
 	defer a.writing.Unlock()
+	if r.Method == http.MethodPost {
+		candidate, err := a.preview(body)
+		if err != nil {
+			http.Error(w, "invalid configuration", http.StatusUnprocessableEntity)
+			return
+		}
+		a.mu.Lock()
+		cfg, diff := plan(a.applied, &candidate)
+		a.mu.Unlock()
+		if err := gateway.Check(cfg); err != nil {
+			http.Error(w, "invalid effective configuration", http.StatusUnprocessableEntity)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(diff)
+		return
+	}
 	previous, mode, err := readFile(a.path)
 	if err == nil {
 		err = writeFile(a.path, body, mode)

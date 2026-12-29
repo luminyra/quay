@@ -27,6 +27,8 @@ import (
 // wiring is what Run hands the container: the parts that exist before it.
 type wiring struct {
 	options Options
+	level   *slog.LevelVar
+	preview func([]byte) (config.Config, error)
 	live    *conf.Live[config.Config]
 	// base is the logger before telemetry wraps it: the telemetry reports
 	// failed exports to it, so that they are not exported in turn.
@@ -37,7 +39,7 @@ type wiring struct {
 }
 
 // startup is the configuration quay started with. The sections tagged
-// reload:"restart" are read from it; the gateway reads the rest from live.
+// quay:"restart" are read from it; the gateway reads the rest from live.
 type startup struct{ *config.Config }
 
 // ioc calls only one lifecycle method. Drain transcoders and always
@@ -84,7 +86,8 @@ func register(c *ioc.Container, w wiring) {
 	})
 	// With telemetry.otlp_logs, records also go to the collector.
 	c.Provide(func(c *ioc.Container) (*slog.Logger, error) {
-		logger := slog.New(c.Need[*telemetry.Instruments]().LogHandler(c.Need[wiring]().base.Handler()))
+		w := c.Need[wiring]()
+		logger := slog.New(levelHandler{c.Need[*telemetry.Instruments]().LogHandler(w.base.Handler()), w.level})
 		slog.SetDefault(logger)
 		return logger, nil
 	})
@@ -132,7 +135,7 @@ func register(c *ioc.Container, w wiring) {
 	c.Provide(func(c *ioc.Container) (*app, error) {
 		w, live := c.Need[wiring](), c.Need[*conf.Live[config.Config]]()
 		a := &app{
-			live: live, gw: c.Need[ownedGateway]().gateway, logger: c.Need[*slog.Logger](),
+			level: w.level, preview: w.preview, live: live, gw: c.Need[ownedGateway]().gateway, logger: c.Need[*slog.Logger](),
 			writeToken: c.Need[startup]().Admin.WriteToken, path: w.path, control: w.control,
 		}
 		if err := a.apply(); err != nil {
@@ -210,37 +213,8 @@ func newService(c *ioc.Container) (*Service, error) {
 			Level:           newRefusals(cfg.AccessLog.RefusedPerSecond, logger).level,
 		})(handler)
 	}
-	var public []srv.Component
-	for _, l := range cfg.Listeners {
-		if l.TCP != nil {
-			server, run, err := a.newTCPServer(l, binder, cfg.AccessLog.Disabled)
-			if err != nil {
-				return nil, srv.UsageError(fmt.Errorf("listener %s: %w", l.Name, err))
-			}
-			for i, fn := range run {
-				workers = append(workers, srv.Worker(fmt.Sprintf("certificates-%s-%d", l.Name, i), fn))
-			}
-			servers[l.Name] = server
-			public = append(public, srv.Serve(l.Name, server))
-			continue
-		}
-		server, run, err := newServer(l, siteHandler(l, handler), logger)
-		if err != nil {
-			return nil, srv.UsageError(fmt.Errorf("listener %s: %w", l.Name, err))
-		}
-		// Read once per error rather than put on every request.
-		base := a.gw.Context(context.Background())
-		server.BaseContext = func(net.Listener) context.Context { return base }
-		for i, fn := range run {
-			workers = append(workers, srv.Worker(fmt.Sprintf("certificates-%s-%d", l.Name, i), fn))
-		}
-		served := srv.HTTP(l.Address, server).Bind(limited(binder, l, cfg.Proxies(), logger))
-		servers[l.Name] = served
-		public = append(public, srv.Serve(l.Name, served))
-	}
-	// The transcoded streams end while the listeners drain.
-	public = append(public, srv.Drain("streams", a.gw))
-	service.Add(srv.Together(public...))
+	a.ports = &listeners{a: a, binder: binder, handler: handler, active: map[string]*port{}, done: make(chan error, 1)}
+	service.Add(srv.Together(srv.Serve("listeners", a.ports), srv.Drain("streams", a.gw)))
 	if ctl := w.control; ctl != nil {
 		workers = append(workers, srv.Worker("control-report", ctl.reporter))
 		for i, fn := range ctl.runs {
@@ -271,6 +245,11 @@ func newService(c *ioc.Container) (*Service, error) {
 			for name, s := range servers {
 				addrs[name] = s.Addr()
 			}
+			a.mu.Lock()
+			for name, p := range a.ports.active {
+				addrs[name] = p.Addr()
+			}
+			a.mu.Unlock()
 			started(addrs)
 			return nil
 		}, nil))

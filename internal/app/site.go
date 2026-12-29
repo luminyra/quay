@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"io"
 	"net"
@@ -20,14 +21,20 @@ func siteHandler(l config.Listener, next http.Handler) http.Handler {
 		return next
 	}
 	type rule struct {
-		host    string
-		pattern *regexp.Regexp
-		handler http.Handler
+		host, method string
+		limit        int64
+		headers      map[string]string
+		pattern      *regexp.Regexp
+		handler      http.Handler
 	}
 	var rules []rule
 	for _, s := range l.Sites {
 		var h http.Handler = http.NotFoundHandler()
 		switch s.Action {
+		case "deny":
+			if s.Status != 0 {
+				h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(s.Status) })
+			}
 		case "gateway":
 			h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if s.Target != "" {
@@ -43,15 +50,31 @@ func siteHandler(l config.Listener, next http.Handler) http.Handler {
 		case "redirect":
 			h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				dest := s.Target
-				if strings.HasPrefix(dest, "/") && r.URL.RawQuery != "" {
+				if s.AppendPath {
+					target := *r.URL
+					if s.Strip != "" {
+						target.Path = strings.TrimPrefix(target.Path, s.Strip)
+						target.RawPath = strings.TrimPrefix(target.RawPath, s.Strip)
+						if !strings.HasPrefix(target.Path, "/") {
+							http.NotFound(w, r)
+							return
+						}
+					}
+					u := target.EscapedPath()
+					if s.TrimSlash && u != "/" {
+						u = strings.TrimSuffix(u, "/")
+					}
+					dest += u
+				}
+				if !s.DropQuery && (s.AppendPath || strings.HasPrefix(dest, "/")) && r.URL.RawQuery != "" {
 					dest += "?" + r.URL.RawQuery
 				}
-				http.Redirect(w, r, dest, http.StatusFound)
+				http.Redirect(w, r, dest, cmp.Or(s.Status, http.StatusFound))
 			})
 		case "local_proxy":
 			h = localProxy(s)
 		}
-		rules = append(rules, rule{s.Host, regexp.MustCompile(s.Path), h})
+		rules = append(rules, rule{s.Host, s.Method, s.MaxBodyBytes, s.Headers, regexp.MustCompile(s.Path), h})
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if len(rules) == 0 {
@@ -71,8 +94,15 @@ func siteHandler(l config.Listener, next http.Handler) http.Handler {
 			return
 		}
 		for _, rule := range rules {
-			if (rule.host == "" || strings.EqualFold(rule.host, r.Host)) && rule.pattern.MatchString(u) {
-				if checkBody(w, r, l.MaxBodyBytes) {
+			if (rule.host == "" || strings.EqualFold(rule.host, r.Host)) && (rule.method == "" || rule.method == r.Method) && rule.pattern.MatchString(u) {
+				for k, v := range rule.headers {
+					w.Header().Set(k, v)
+				}
+				limit := l.MaxBodyBytes
+				if rule.limit > 0 && (limit == 0 || rule.limit < limit) {
+					limit = rule.limit
+				}
+				if checkBody(w, r, limit) {
 					rule.handler.ServeHTTP(w, r)
 				}
 				return
@@ -128,18 +158,28 @@ func serveStatic(w http.ResponseWriter, r *http.Request, s config.Site) {
 		return
 	}
 	defer root.Close()
-	name := strings.TrimPrefix(r.URL.Path, "/")
+	name := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, s.Strip), "/")
 	if name == "" {
 		name = "index.html"
 	}
 	asset := strings.HasPrefix(name, "assets/")
 	info, err := root.Stat(name)
+	if err == nil && info.IsDir() && s.DirectoryIndex {
+		name = path.Join(name, "index.html")
+		info, err = root.Stat(name)
+	}
+	missing := false
 	if err != nil || !info.Mode().IsRegular() {
-		if asset || !s.SPA {
+		switch {
+		case !asset && (s.SPA || s.Fallback != ""):
+			name = cmp.Or(s.Fallback, "index.html")
+		case !asset && s.NotFound != "":
+			name = s.NotFound
+			missing = true
+		default:
 			http.NotFound(w, r)
 			return
 		}
-		name = "index.html"
 	}
 	f, err := root.Open(name)
 	if err != nil {
@@ -159,6 +199,14 @@ func serveStatic(w http.ResponseWriter, r *http.Request, s config.Site) {
 	w.Header().Set("Cache-Control", cache)
 	for k, v := range s.Headers {
 		w.Header().Set(k, v)
+	}
+	if missing {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusNotFound)
+		if r.Method != "HEAD" {
+			_, _ = io.Copy(w, f)
+		}
+		return
 	}
 	http.ServeContent(w, r, name, info.ModTime(), f)
 }

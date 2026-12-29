@@ -45,3 +45,52 @@ func TestListenerSites(t *testing.T) {
 		}
 	}
 }
+
+func TestEdgeSites(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(root+"/docs", 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"docs/index.html": "docs", "index.html": "app", "404.html": "missing", "fallback.html": "check"} {
+		if err := os.WriteFile(root+"/"+name, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := siteHandler(config.Listener{Sites: []config.Site{
+		{Path: "^/en/", Action: "redirect", Strip: "/en", AppendPath: true, Status: 308},
+		{Host: "old", Action: "redirect", Target: "https://new", AppendPath: true, Status: 308},
+		{Path: "^/v1/payments$", Method: "POST", Action: "deny", Status: 403},
+		{Path: "^/v1/", Action: "gateway", MaxBodyBytes: 2},
+		{Path: "^/app/", Action: "static", Root: root, Strip: "/app", SPA: true},
+		{Path: "^/check/", Action: "static", Root: root, Fallback: "fallback.html"},
+		{Path: "^/.+/$", Action: "redirect", AppendPath: true, TrimSlash: true, Status: 301},
+		{Action: "static", Root: root, DirectoryIndex: true, NotFound: "404.html"},
+	}}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+	for _, tc := range []struct {
+		method, url    string
+		code           int
+		location, body string
+	}{
+		{"GET", "new/en/x?y=2", 308, "/x?y=2", ""},
+		{"GET", "old/a%20b?q=a%2Bb", 308, "https://new/a%20b?q=a%2Bb", ""},
+		{"GET", "new/docs/?x=1", 301, "/docs?x=1", ""},
+		{"GET", "new/docs", 200, "", "docs"},
+		{"GET", "new/no", 404, "", "missing"},
+		{"GET", "new/app/deep", 200, "", "app"},
+		{"GET", "new/app/assets/no", 404, "", ""},
+		{"GET", "new/check/id", 200, "", "check"},
+		{"POST", "new/v1/payments", 403, "", ""},
+		{"GET", "new/v1/payments", 204, "", ""},
+		{"POST", "new/v1/upload", 413, "", ""},
+	} {
+		r := httptest.NewRequest(tc.method, "https://"+tc.url, nil)
+		if tc.method == "POST" {
+			r.ContentLength = 3
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.code || w.Header().Get("Location") != tc.location || tc.body != "" && w.Body.String() != tc.body {
+			t.Errorf("%s %s: %d %s %s", tc.method, tc.url, w.Code, w.Header().Get("Location"), w.Body.String())
+		}
+	}
+}

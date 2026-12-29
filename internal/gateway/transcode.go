@@ -31,7 +31,7 @@ type originKey struct{}
 func (g *Gateway) internalConn(route string, maxRecv int) *grpcbridge.Conn {
 	name := internalRoutePrefix + route
 	return grpcbridge.New(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		g.proxy.ServeRoute(w, internalRequest(r), name)
+		g.requestNetwork(r).proxy.ServeRoute(w, internalRequest(r), name)
 	}), maxRecv, g.logger)
 }
 

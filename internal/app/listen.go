@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/netip"
 	"os"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -21,7 +20,7 @@ import (
 // limited returns a binder whose listeners hold no more connections than l
 // allows. trusted are the proxies, one of which has the connections of many
 // clients: they count for max_connections alone.
-func limited(binder srv.Binder, l config.Listener, trusted []netip.Prefix, logger *slog.Logger) srv.Binder {
+func limited(binder srv.Binder, l config.Listener, trusted func(netip.Addr) bool, logger *slog.Logger) srv.Binder {
 	limits := admission.Limits{Total: l.MaxConnections, PerClient: l.MaxConnectionsPerIP}
 	return &limitedBinder{binder, limits, trusted, logger.With(slog.String("listener", l.Name))}
 }
@@ -29,7 +28,7 @@ func limited(binder srv.Binder, l config.Listener, trusted []netip.Prefix, logge
 type limitedBinder struct {
 	next    srv.Binder
 	limits  admission.Limits
-	trusted []netip.Prefix
+	trusted func(netip.Addr) bool
 	logger  *slog.Logger
 }
 
@@ -89,7 +88,7 @@ func (l *limitedListener) peer(a net.Addr) (netip.Addr, bool) {
 		return netip.Addr{}, true // not one that has an address
 	}
 	ip := tcp.AddrPort().Addr().Unmap()
-	return ip, slices.ContainsFunc(l.binder.trusted, func(p netip.Prefix) bool { return p.Contains(ip) })
+	return ip, l.binder.trusted(ip)
 }
 
 // tcpConn gives its place back when it closes. It keeps what else a

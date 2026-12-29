@@ -22,6 +22,7 @@ import (
 // state is what one applied configuration uses. Its members are shared with
 // its predecessor where their settings did not change.
 type state struct {
+	network     *network
 	renamed     map[string]string // lane's names of clusters with upstream TLS
 	generation  int
 	appliedAt   time.Time
@@ -214,7 +215,15 @@ func (g *Gateway) discard(s, keep *state) {
 
 // commit starts what is new in next and stops what only old used.
 func (g *Gateway) commit(next, old *state) {
+	g.publish.Lock()
 	g.current.Store(next)
+	g.publish.Unlock()
+	if old != nil && old.network != next.network {
+		g.wg.Go(func() {
+			old.network.requests.Wait()
+			_ = old.network.proxy.Close()
+		})
+	}
 	used := map[string]bool{}
 	for _, t := range next.transcoders {
 		if t.cfg.DescriptorSet != "" {

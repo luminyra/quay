@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"io/fs"
 	"net"
 	"net/url"
 	"path/filepath"
@@ -11,6 +12,16 @@ import (
 
 // Site selects an HTTP action before the shared gateway's route lookup.
 type Site struct {
+	Method         string `toml:"method"`
+	Status         int    `toml:"status"`
+	MaxBodyBytes   int64  `toml:"max_body_bytes"`
+	AppendPath     bool   `toml:"append_path"`
+	TrimSlash      bool   `toml:"trim_slash"`
+	DropQuery      bool   `toml:"drop_query"`
+	DirectoryIndex bool   `toml:"directory_index"`
+	Fallback       string `toml:"fallback"`
+	NotFound       string `toml:"not_found"`
+
 	Host           string            `toml:"host"`
 	Path           string            `toml:"path"`
 	Action         string            `toml:"action"`
@@ -33,14 +44,37 @@ func (s Site) validate(address string) error {
 			return err
 		}
 	}
+	if s.MaxBodyBytes < 0 {
+		return errors.New("negative site body limit")
+	}
+	if s.Status != 0 && s.Action != "deny" && s.Action != "redirect" {
+		return errors.New("status requires deny or redirect")
+	}
 	switch s.Action {
-	case "deny", "gateway":
+	case "gateway":
+	case "deny":
+		if s.Status != 0 && (s.Status < 400 || s.Status > 599) {
+			return errors.New("invalid deny status")
+		}
 	case "static":
+		for _, name := range []string{s.Fallback, s.NotFound} {
+			if name != "" && (!fs.ValidPath(name) || name == ".") {
+				return errors.New("invalid static page")
+			}
+		}
 		if !filepath.IsAbs(s.Root) {
 			return errors.New("static root must be absolute")
 		}
 	case "redirect":
-		if s.Target == "" {
+		switch s.Status {
+		case 0, 301, 302, 303, 307, 308:
+		default:
+			return errors.New("invalid redirect status")
+		}
+		if s.TrimSlash && !s.AppendPath {
+			return errors.New("trim_slash requires append_path")
+		}
+		if s.Target == "" && !s.AppendPath {
 			return errors.New("missing redirect target")
 		}
 	case "local_proxy":
@@ -64,4 +98,26 @@ func (s Site) validate(address string) error {
 		return errors.New("unknown site action")
 	}
 	return nil
+}
+
+// SiteSet holds ordered rules for HTTP listeners that opt in by name.
+type SiteSet struct {
+	Name         string `toml:"name"`
+	Sites        []Site `toml:"sites"`
+	MaxBodyBytes int64  `toml:"max_body_bytes"`
+}
+
+// ResolveSites fails closed when a set is absent, including after rollback.
+func (c *Config) ResolveSites(l Listener) Listener {
+	if l.SiteSet == "" {
+		return l
+	}
+	for _, s := range c.SiteSets {
+		if s.Name == l.SiteSet {
+			l.Sites, l.MaxBodyBytes = s.Sites, s.MaxBodyBytes
+			return l
+		}
+	}
+	l.Sites = []Site{{Action: "deny"}}
+	return l
 }

@@ -91,9 +91,29 @@ func (c *Config) validateServer(p *veto.Collector) {
 	if len(c.Listeners) == 0 {
 		p.Addf("listeners", "at least one listener is required")
 	}
+	sets := map[string]bool{}
+	for i, set := range c.SiteSets {
+		f := at("site_sets", i)
+		checkName(p, f+".name", set.Name, sets)
+		if len(set.Sites) == 0 || set.MaxBodyBytes < 0 {
+			p.Addf(f, "requires sites and a nonnegative body limit")
+		}
+		for j, s := range set.Sites {
+			key := at(f+".sites", j)
+			switch s.Action {
+			case "gateway", "deny", "redirect":
+				p.Check(key, s.validate(""))
+			default:
+				p.Addf(key, "managed sites require gateway, deny or redirect")
+			}
+		}
+	}
 	names := map[string]bool{}
 	for i, l := range c.Listeners {
 		checkName(p, at("listeners", i)+".name", l.Name, names)
+		if l.SiteSet != "" && (len(l.Sites) > 0 || l.MaxBodyBytes != 0 || l.TCP != nil) {
+			p.Addf(at("listeners", i)+".site_set", "requires HTTP without inline sites or a body limit")
+		}
 		c.validateListener(p, at("listeners", i), l)
 	}
 	if !c.Admin.Disabled {
@@ -576,6 +596,7 @@ func (c *Config) Lane() lane.Config {
 
 func (c *Config) validateRoutes(p *veto.Collector, providers map[string]string, clients map[string]bool, clusters map[string]Cluster) {
 	http := len(c.Listeners) == 0 || slices.ContainsFunc(c.Listeners, func(l Listener) bool {
+		l = c.ResolveSites(l)
 		return l.TCP == nil && (len(l.Sites) == 0 || slices.ContainsFunc(l.Sites, func(s Site) bool { return s.Action == "gateway" }))
 	})
 	// A control plane supplies the routes, and has checked that they exist.

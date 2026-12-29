@@ -134,3 +134,68 @@ routes = [{name = "a", cluster = "a", plugins = {auth = {public = true}}}]
 		}
 	}
 }
+
+func TestHotDiscovery(t *testing.T) {
+	document := func(name string) string {
+		b := backend(t, name)
+		server := httptest.NewServer(&fakeConsul{index: 1, changed: make(chan struct{}), address: b.Address})
+		t.Cleanup(server.Close)
+		return base + `
+discovery:
+  registry: {consul: {addr: "` + server.URL + `"}}
+clusters:
+  - name: echo
+    protocol: h2c
+    discovery: {discoverer: registry, service: echo}
+routes:
+  - name: api
+    match: {prefix: /test.v1.Echo}
+    cluster: echo
+    plugins: {auth: {public: true}}
+`
+	}
+	one, two := document("one"), document("two")
+	q := start(t, one)
+	conn := dial(t, q.addrs["public"].String(), nil)
+	for _, step := range []struct{ doc, want string }{{one, "one"}, {two, "two"}, {one, "one"}} {
+		if r := q.reload(step.doc); r.status != 200 {
+			t.Fatal(r)
+		}
+		if got, _, err := say(t, conn, "hi"); err != nil || got != step.want {
+			t.Fatalf("say = %q %v, want %s", got, err, step.want)
+		}
+	}
+}
+
+func TestHotTrust(t *testing.T) {
+	b := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(r.Header.Get("X-Forwarded-For")))
+	}))
+	t.Cleanup(b.Close)
+	doc := base + `
+clusters: [{name: web, endpoints: [{address: "` + b.Listener.Addr().String() + `"}]}]
+routes: [{name: web, cluster: web, plugins: {auth: {public: true}}}]
+`
+	q := start(t, doc)
+	check := func(trusted bool) {
+		t.Helper()
+		r := q.get("/", "X-Forwarded-For", "203.0.113.12")
+		if r.status != 200 || strings.Contains(r.body, "203.0.113.12") != trusted {
+			t.Fatal(r)
+		}
+	}
+	check(false)
+	trusted := doc + "trusted_proxies: [127.0.0.1/32]\n"
+	if r := q.reload(trusted); r.status != 200 {
+		t.Fatal(r)
+	}
+	check(true)
+	if r := q.reload(doc + "discovery: {bad: {k8s: {token_file: /nonexistent, host: bad}}}\n"); r.status != 422 {
+		t.Fatal(r)
+	}
+	check(true)
+	if r := q.reload(doc); r.status != 200 {
+		t.Fatal(r)
+	}
+	check(false)
+}
