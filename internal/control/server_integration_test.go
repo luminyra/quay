@@ -1063,3 +1063,47 @@ func TestReasons(t *testing.T) {
 	h.want(h.call(RoleEditor, http.MethodDelete, "/v1/resources/cluster/spare?version=1", nil), http.StatusNoContent)
 	reason(rollback(1), 409, "UNPUBLISHED_CHANGES")
 }
+
+func TestSiteSets(t *testing.T) {
+	h := newHarness(t, nil)
+	doc := imported + `
+[[site_sets]]
+name="edge"
+max_body_bytes=32
+sites=[{action="deny",path="^/private"},{action="gateway"}]
+`
+	h.want(h.call(RoleEditor, http.MethodPost, "/v1/draft/import", doc), http.StatusOK)
+	const path = "/v1/resources/site_set/edge"
+	var item Item
+	h.want(h.call(RoleViewer, http.MethodGet, path, nil), http.StatusOK).json(t, &item)
+	deny := map[string]any{"action": "deny", "path": "^/private", "status": 200}
+	item.Spec["sites"] = []any{deny, map[string]any{"action": "gateway", "target": "api.example.com"}}
+	put := func(version int) result {
+		return h.call(RoleEditor, http.MethodPut, path, map[string]any{"spec": item.Spec, "version": version})
+	}
+	h.want(put(1), http.StatusOK)
+	var draft DraftView
+	h.want(h.call(RoleViewer, http.MethodGet, "/v1/draft", nil), http.StatusOK).json(t, &draft)
+	if len(draft.Problems) != 1 || draft.Problems[0].Kind != KindSiteSet || draft.Problems[0].Name != "edge" {
+		t.Fatalf("problems = %v", draft.Problems)
+	}
+	h.want(h.call(RolePublisher, http.MethodPost, "/v1/revisions", map[string]string{"message": "Broken"}), http.StatusUnprocessableEntity)
+	deny["status"] = 403
+	h.want(put(2), http.StatusOK)
+	h.want(h.call(RolePublisher, http.MethodPost, "/v1/revisions", map[string]string{"message": "Sites"}), http.StatusCreated)
+	r := h.want(h.call(RoleNode, http.MethodGet, "/v1/node/config?node=gw-1&revision=0", nil), http.StatusOK)
+	if !strings.Contains(string(r.body), "[[site_sets]]") {
+		t.Fatal(string(r.body))
+	}
+	body := string(r.body)
+	if first, second := strings.Index(body, "status = 403"), strings.Index(body, `target = "api.example.com"`); first < 0 || second <= first {
+		t.Fatalf("node rules out of order: %s", body)
+	}
+	var overview struct {
+		Resources map[string]int `json:"resources"`
+	}
+	h.want(h.call(RoleViewer, http.MethodGet, "/v1/overview", nil), http.StatusOK).json(t, &overview)
+	if overview.Resources["site_sets"] != 1 {
+		t.Errorf("overview = %v", overview)
+	}
+}

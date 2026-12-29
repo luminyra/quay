@@ -44,6 +44,7 @@ type (
 const (
 	KindProvider     = domain.KindProvider
 	KindClientPolicy = domain.KindClientPolicy
+	KindSiteSet      = domain.KindSiteSet
 	KindCluster      = domain.KindCluster
 	KindRoute        = domain.KindRoute
 

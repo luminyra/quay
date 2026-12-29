@@ -283,3 +283,21 @@ disabled = true
 	})
 	waitBody(t, q.url("/env"), "/env hi")
 }
+
+func TestControlSites(t *testing.T) {
+	cp := newControlPlane(t)
+	doc := managedDoc(echoBackend(t).URL, "/one")
+	cp.publish(doc)
+	file := strings.Replace(nodeFile(cp.server.URL, filepath.Join(t.TempDir(), "cache")), "[[listeners]]", "[[listeners]]\nsite_set='edge'", 1)
+	q := startTOML(t, file, map[string]string{"GREETING": "hello"})
+	if r := q.get("/one"); r.status != 404 {
+		t.Fatal(r)
+	}
+	cp.publish(doc + "\n[[site_sets]]\nname='edge'\nsites=[{action='gateway'}]\n")
+	waitBody(t, q.url("/one"), "/one hello")
+	cp.publish(doc)
+	cp.waitReport(revisionIs(3))
+	if r := q.get("/one"); r.status != 404 {
+		t.Fatal(r)
+	}
+}

@@ -24,11 +24,12 @@ type managed struct {
 	} `toml:"auth"`
 	ClientPolicies []any `toml:"client_policies"`
 	Clusters       []any `toml:"clusters"`
+	SiteSets       []any `toml:"site_sets"`
 	Routes         []any `toml:"routes"`
 }
 
 // ParseDocument reads a TOML document that holds [[auth.providers]],
-// [[client_policies]], [[clusters]] and [[routes]] alone, and validates each
+// [[client_policies]], [[clusters]], [[site_sets]] and [[routes]] alone, and validates each
 // resource with checkSpec (when non-nil) or CheckResourceMeta.
 func ParseDocument(data []byte, checkSpec func(Kind, string, Spec) error) ([]Resource, error) {
 	if checkSpec == nil {
@@ -39,7 +40,7 @@ func ParseDocument(data []byte, checkSpec func(Kind, string, Spec) error) ([]Res
 	}
 	var m managed
 	if err := toml.Unmarshal(data, &m); err != nil {
-		return nil, Problems{{Message: "the document holds auth.providers, client_policies, clusters and routes alone: " + err.Error()}}
+		return nil, Problems{{Message: "the document holds auth.providers, client_policies, clusters, routes and site_sets alone: " + err.Error()}}
 	}
 	var out []Resource
 	var problems Problems
@@ -52,6 +53,8 @@ func ParseDocument(data []byte, checkSpec func(Kind, string, Spec) error) ([]Res
 			items = m.Auth.Providers
 		case KindClientPolicy:
 			items = m.ClientPolicies
+		case KindSiteSet:
+			items = m.SiteSets
 		case KindCluster:
 			items = m.Clusters
 		}
@@ -180,7 +183,7 @@ func Secrets(r Resource) []Problem {
 	return out
 }
 
-var itemField = regexp.MustCompile(`^(auth\.providers|client_policies|clusters|routes)\[(\d+)\]\.?`)
+var itemField = regexp.MustCompile(`^(auth\.providers|client_policies|clusters|routes|site_sets)\[(\d+)\]\.?`)
 
 // Locate maps a validation violation path on a rendered document back to the
 // resource it belongs to.

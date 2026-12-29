@@ -148,6 +148,7 @@ func (q *Queries) Overview(ctx context.Context) (Overview, error) {
 		Resources: map[string]int{
 			"providers":       counts[domain.KindProvider],
 			"client_policies": counts[domain.KindClientPolicy],
+			"site_sets":       counts[domain.KindSiteSet],
 			"clusters":        counts[domain.KindCluster],
 			"routes":          counts[domain.KindRoute],
 		},
@@ -167,7 +168,7 @@ func (q *Queries) Overview(ctx context.Context) (Overview, error) {
 // resources, optionally filtered by kind, in document order.
 func (q *Queries) ListResources(ctx context.Context, kind domain.Kind) ([]domain.ResourceView, error) {
 	if kind != "" && !kind.Valid() {
-		return nil, domain.InvalidParameter("kind", "must be provider, client_policy, cluster or route")
+		return nil, domain.InvalidParameter("kind", "must be provider, client_policy, cluster, route or site_set")
 	}
 	rev, err := q.Published(ctx)
 	if err != nil {

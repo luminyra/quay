@@ -55,7 +55,7 @@ func (c *Checker) CheckDraft(rs []domain.Resource) domain.Problems {
 }
 
 // Parse reads a document that holds [[auth.providers]], [[client_policies]],
-// [[clusters]] and [[routes]] alone, as a gateway's configuration file writes
+// [[clusters]], [[site_sets]] and [[routes]] alone, as a gateway's configuration file writes
 // them, and returns its resources, each checked as the file would be.
 func Parse(data []byte) ([]domain.Resource, error) {
 	return domain.ParseDocument(data, CheckSpec)

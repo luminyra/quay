@@ -54,7 +54,7 @@ var (
 	ErrRoleRequired    = refusal(403, CodePermissionDenied, "ROLE_REQUIRED", "this needs another role")
 
 	ErrEndpointNotFound = refusal(404, CodeNotFound, "ENDPOINT_NOT_FOUND", "the API has no such endpoint")
-	ErrUnknownKind      = refusal(404, CodeNotFound, "UNKNOWN_KIND", "kind must be provider, client_policy, cluster or route")
+	ErrUnknownKind      = refusal(404, CodeNotFound, "UNKNOWN_KIND", "kind must be provider, client_policy, cluster, route or site_set")
 	ErrResourceNotFound = refusal(404, CodeNotFound, "RESOURCE_NOT_FOUND", "not found")
 	ErrRevisionNotFound = refusal(404, CodeNotFound, "REVISION_NOT_FOUND", "not found")
 	ErrGatewayNotFound  = refusal(404, CodeNotFound, "GATEWAY_NOT_FOUND", "not found")

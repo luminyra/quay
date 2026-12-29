@@ -32,7 +32,7 @@ const controlWait = 30 * time.Second
 // cacheHeader starts the cache file, followed by the revision's number.
 const cacheHeader = "# quay control revision "
 
-// controlClient takes auth.providers, client_policies, clusters and routes from
+// controlClient takes auth.providers, client_policies, clusters, routes and site_sets from
 // a control plane: it fetches the active revision, follows new ones by long polling,
 // keeps the last one applied in a cache file and reports to the control
 // plane what it applied or rejected.
@@ -235,7 +235,7 @@ func (c *controlClient) current() (int64, []byte, error) {
 	return n, doc, nil
 }
 
-// source fills auth.providers, client_policies, clusters and routes from the
+// source fills auth.providers, client_policies, clusters, routes and site_sets from the
 // latest revision, with ${NAME} references filled from the environment.
 func (c *controlClient) source(cfg any) error {
 	n, doc, err := c.current()
@@ -394,7 +394,7 @@ func (c *controlClient) readCache() (int64, []byte, error) {
 
 // managedKeys are the keys that a control plane provides, which the file
 // must leave out.
-var managedKeys = [][]string{{"routes"}, {"clusters"}, {"client_policies"}, {"auth", "providers"}}
+var managedKeys = [][]string{{"site_sets"}, {"routes"}, {"clusters"}, {"client_policies"}, {"auth", "providers"}}
 
 // withoutManaged wraps the file's decoder so that it refuses the keys that
 // the control plane provides.

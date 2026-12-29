@@ -105,7 +105,7 @@ func TestParseRenderRoundTrip(t *testing.T) {
 
 func TestParseRejects(t *testing.T) {
 	for _, c := range []struct{ doc, want string }{
-		{"[[listeners]]\nname = \"x\"\n", "holds auth.providers, client_policies, clusters and routes alone"},
+		{"[[listeners]]\nname = \"x\"\n", "holds auth.providers, client_policies, clusters, routes and site_sets alone"},
 		{"routes = [1]\n", "must be a table"},
 		{"[[routes]]\nname = \"a\"\n[[routes]]\nname = \"a\"\n", "is used twice"},
 		{"[[routes]]\nname = \"Bad Name\"\n", "lower-case"},

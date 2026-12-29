@@ -35,7 +35,7 @@ The control plane is QUAY_CTL_URL and the key QUAY_CTL_KEY, unless
 
   status                  the active revision, the draft and the gateways
   list [kind]             the draft's resources: provider, client_policy,
-                          cluster or route
+                          cluster, route or site_set
   import FILE             make FILE's providers, client policies, clusters
                           and routes the draft
   export [-revision N]    print the draft, or revision N, as TOML
@@ -190,8 +190,8 @@ func (c CLI) status(ctx context.Context, api client) error {
 	} else {
 		fmt.Fprintf(c.Stdout, "active revision: %d, %q by %s, %s\n", o.Active.Number, o.Active.Message, o.Active.Author, ago(o.Active.CreatedAt))
 	}
-	fmt.Fprintf(c.Stdout, "draft: %d changes; %d providers, %d client policies, %d clusters, %d routes\n",
-		o.Draft.Changes, o.Resources["providers"], o.Resources["client_policies"], o.Resources["clusters"], o.Resources["routes"])
+	fmt.Fprintf(c.Stdout, "draft: %d changes; %d providers, %d client policies, %d clusters, %d routes, %d site sets\n",
+		o.Draft.Changes, o.Resources["providers"], o.Resources["client_policies"], o.Resources["clusters"], o.Resources["routes"], o.Resources["site_sets"])
 	fmt.Fprintf(c.Stdout, "gateways: %d current, %d behind, %d failing, %d offline\n",
 		o.Nodes.States[domain.NodeCurrent], o.Nodes.States[domain.NodeBehind], o.Nodes.States[domain.NodeFailing], o.Nodes.States[domain.NodeOffline])
 	return nil

@@ -539,7 +539,7 @@ func auditFilter(r *http.Request) (domain.AuditFilter, error) {
 	q := r.URL.Query()
 	f := domain.AuditFilter{Actor: q.Get("actor"), Action: q.Get("action"), Kind: domain.Kind(q.Get("kind")), Name: q.Get("name")}
 	if f.Kind != "" && !f.Kind.Valid() {
-		return f, domain.InvalidParameter("kind", "must be provider, client_policy, cluster or route")
+		return f, domain.InvalidParameter("kind", "must be provider, client_policy, cluster, route or site_set")
 	}
 	// PostgreSQL takes no NUL in a text, which no entry has either.
 	for _, name := range []string{"actor", "action", "name"} {

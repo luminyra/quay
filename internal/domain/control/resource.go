@@ -18,10 +18,11 @@ const (
 	KindClientPolicy Kind = "client_policy"
 	KindCluster      Kind = "cluster"
 	KindRoute        Kind = "route"
+	KindSiteSet      Kind = "site_set"
 )
 
 // Kinds lists every kind in document order.
-var Kinds = []Kind{KindProvider, KindClientPolicy, KindCluster, KindRoute}
+var Kinds = []Kind{KindProvider, KindClientPolicy, KindCluster, KindRoute, KindSiteSet}
 
 // Valid reports whether k is a kind of resource.
 func (k Kind) Valid() bool { return slices.Contains(Kinds, k) }
@@ -33,6 +34,8 @@ func (k Kind) ListKey() string {
 		return "auth.providers"
 	case KindClientPolicy:
 		return "client_policies"
+	case KindSiteSet:
+		return "site_sets"
 	case KindCluster:
 		return "clusters"
 	}
@@ -43,7 +46,7 @@ func (k Kind) ListKey() string {
 // file's keys and durations are strings such as "5s".
 type Spec = map[string]any
 
-// Resource is one provider, client policy, cluster or route.
+// Resource is one provider, client policy, cluster, route or site set.
 type Resource struct {
 	Kind Kind   `json:"kind"`
 	Name string `json:"name"`
