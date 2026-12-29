@@ -214,17 +214,15 @@ func reply(w http.ResponseWriter, status int, v any) error {
 // Decode decodes a single JSON object from r.Body, rejecting unknown fields
 // and trailing data without echoing body values.
 func Decode(r *http.Request, v any) error {
-	d := json.NewDecoder(r.Body)
-	d.UseNumber()
-	d.DisallowUnknownFields()
-	if err := d.Decode(v); err != nil {
+	body := trans.JSONBody{DisallowUnknownFields: true, UseNumber: true}
+	if err := body.Decode(r.Body, v); err != nil {
+		if errors.Is(err, trans.ErrTrailingJSON) {
+			return domain.ErrInvalidBody.With(domain.ErrInvalidBody.Message + ": more follows the value")
+		}
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			return err
 		}
 		return domain.ErrInvalidBody.With(domain.ErrInvalidBody.Message + ": " + decodeProblem(err))
-	}
-	if _, err := d.Token(); err != io.EOF {
-		return domain.ErrInvalidBody.With(domain.ErrInvalidBody.Message + ": more follows the value")
 	}
 	return nil
 }

@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/luminyra/quay/internal/config"
 	"github.com/luminyra/seal"
+	"github.com/luminyra/trans"
 )
 
 // maxRecordBytes bounds the answer of an API key store.
@@ -93,18 +93,16 @@ func (s *remoteAPIKeys) lookup(ctx context.Context, id string) (*seal.APIKey, er
 		return nil, err
 	}
 	defer res.Body.Close()
-	body := io.LimitReader(res.Body, maxRecordBytes)
-	switch res.StatusCode {
-	case http.StatusOK:
-	case http.StatusNotFound, http.StatusGone:
-		_, _ = io.Copy(io.Discard, body)
-		return nil, seal.ErrUnauthenticated
-	default:
-		_, _ = io.Copy(io.Discard, body)
+	if res.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, maxRecordBytes))
+		if res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusGone {
+			return nil, seal.ErrUnauthenticated
+		}
 		return nil, fmt.Errorf("status %d", res.StatusCode)
 	}
 	var k storedKey
-	if err := json.NewDecoder(body).Decode(&k); err != nil {
+	body := trans.JSONBody{MaxBytes: maxRecordBytes}
+	if err := body.Decode(res.Body, &k); err != nil {
 		return nil, fmt.Errorf("decoding the record: %w", err)
 	}
 	record := &seal.APIKey{ID: k.ID, Subject: k.Subject, Tenant: k.Tenant, Scopes: k.Scopes, ExpiresAt: k.ExpiresAt}

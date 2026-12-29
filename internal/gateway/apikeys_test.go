@@ -43,6 +43,23 @@ func TestAPIKeyStore(t *testing.T) {
 	behave("missing", func(w http.ResponseWriter, _, _ string) { w.WriteHeader(http.StatusNotFound) })
 	behave("broken", func(w http.ResponseWriter, _, _ string) { w.WriteHeader(http.StatusBadGateway) })
 	behave("garbage", func(w http.ResponseWriter, _, _ string) { fmt.Fprint(w, "{") })
+	behave("null", func(w http.ResponseWriter, _, _ string) { fmt.Fprint(w, "null") })
+	for _, name := range []string{"at limit", "over limit", "second value", "short read"} {
+		behave(name, func(w http.ResponseWriter, id, hash string) {
+			body := fmt.Sprintf(`{"id":%q,"sha256":%q,"subject":"agent"}`, id, hash)
+			switch name {
+			case "at limit":
+				body += strings.Repeat(" ", (64<<10)-len(body))
+			case "over limit":
+				body += strings.Repeat(" ", (64<<10)+1-len(body))
+			case "second value":
+				body += "{}"
+			case "short read":
+				w.Header().Set("Content-Length", "65536")
+			}
+			fmt.Fprint(w, body)
+		})
+	}
 	behave("short hash", func(w http.ResponseWriter, id, _ string) {
 		record(w, map[string]any{"id": id, "sha256": "abcd", "subject": "agent"})
 	})
@@ -83,6 +100,7 @@ routes: [{name: web, cluster: web, plugins: {auth: {providers: [agents]}}}]
 
 	for name, want := range map[string]int{
 		"good": 200, "expired": 401, "gone": 401, "missing": 401, "broken": 503, "garbage": 503,
+		"at limit": 200, "over limit": 503, "second value": 503, "short read": 503, "null": 503,
 		"short hash": 503, "bad hash": 503, "other id": 503, "no subject": 503, "wrong secret": 401,
 	} {
 		if w := serve(g, "GET", "/", "X-API-Key", keys[name]); w.Code != want {
