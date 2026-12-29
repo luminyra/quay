@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-30
+
+Released as `v0.25.0`.
+
+### Added
+
+- Route exact SNI matches to TLS passthrough targets on a shared HTTPS listener. Restart to change mappings.
+
+### Changed
+
+- Validate optional Consul settings, bound JSON decoding and keep HTTP status mapping in the control port.
+
 ## [0.24.0] - 2026-12-29
 
 Released as `v0.24.0`.
