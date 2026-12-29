@@ -39,6 +39,12 @@ func WrapError(e *domain.Error) *APIError { return &APIError{domainErr: e} }
 // Unwrap returns the underlying domain refusal error.
 func (e *APIError) Unwrap() error { return e.domainErr }
 
+// HTTPStatus reports the HTTP status of the underlying domain error.
+func (e *APIError) HTTPStatus() int {
+	_, status := classify(e.domainErr)
+	return status
+}
+
 // Problem renders e as a trans.Problem with quay's ErrorInfo detail.
 func (e *APIError) Problem() *trans.Problem { return ErrorProblem(e.domainErr) }
 
@@ -50,38 +56,47 @@ func (e problemsAPIError) Error() string           { return e.problems.Error() }
 func (e problemsAPIError) Unwrap() error           { return e.problems }
 func (e problemsAPIError) Problem() *trans.Problem { return ProblemsProblem(e.problems) }
 
-func transCode(c domain.Code) trans.Code {
-	switch c {
-	case domain.CodeInvalidArgument:
-		return trans.InvalidArgument
-	case domain.CodeUnauthenticated:
-		return trans.Unauthenticated
-	case domain.CodePermissionDenied:
-		return trans.PermissionDenied
-	case domain.CodeNotFound:
-		return trans.NotFound
-	case domain.CodeUnimplemented:
-		return trans.Unimplemented
-	case domain.CodeAlreadyExists:
-		return trans.AlreadyExists
-	case domain.CodeAborted:
-		return trans.Aborted
-	case domain.CodeFailedPrecondition:
-		return trans.FailedPrecondition
-	case domain.CodeResourceExhausted:
-		return trans.ResourceExhausted
-	case domain.CodeUnavailable:
-		return trans.Unavailable
+// classify uses the canonical HTTP status except where the control API
+// promises a more specific one. With creates copies, so match by reason.
+func classify(e *domain.Error) (trans.Code, int) {
+	var code trans.Code
+	switch e.Reason {
+	case domain.ErrInvalidBody.Reason, domain.ErrInvalidParameter.Reason, domain.ErrSpecRequired.Reason,
+		domain.ErrVersionRequired.Reason, domain.ErrMessageRequired.Reason:
+		code = trans.InvalidArgument
+	case domain.ErrUnauthenticated.Reason:
+		code = trans.Unauthenticated
+	case domain.ErrNoRole.Reason, domain.ErrRoleRequired.Reason:
+		code = trans.PermissionDenied
+	case domain.ErrEndpointNotFound.Reason, domain.ErrUnknownKind.Reason, domain.ErrResourceNotFound.Reason,
+		domain.ErrRevisionNotFound.Reason, domain.ErrGatewayNotFound.Reason, domain.ErrNothingPublished.Reason:
+		code = trans.NotFound
+	case domain.ErrMethodNotAllowed.Reason:
+		return trans.Unimplemented, http.StatusMethodNotAllowed
+	case domain.ErrExists.Reason:
+		code = trans.AlreadyExists
+	case domain.ErrStale.Reason, domain.ErrDraftChanged.Reason:
+		code = trans.Aborted
+	case domain.ErrNoChanges.Reason, domain.ErrDirty.Reason:
+		return trans.FailedPrecondition, http.StatusConflict
+	case domain.ErrBodyTooLarge.Reason:
+		return trans.ResourceExhausted, http.StatusRequestEntityTooLarge
+	case domain.ErrRejected.Reason:
+		return trans.InvalidArgument, http.StatusUnprocessableEntity
+	case domain.ErrKeysUnavailable.Reason:
+		code = trans.Unavailable
 	default:
-		return trans.Internal
+		code = trans.Internal
 	}
+	return code, code.HTTPStatus()
 }
 
 // ErrorProblem converts a domain refusal into a *trans.Problem.
 func ErrorProblem(e *domain.Error) *trans.Problem {
+	code, status := classify(e)
 	p := &trans.Problem{
-		Status:  e.Status,
-		Code:    transCode(e.Code),
+		Status:  status,
+		Code:    code,
 		Message: e.Message,
 		Domain:  problem.Domain,
 		Reason:  e.Reason,

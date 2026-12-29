@@ -14,7 +14,7 @@ import (
 // each a writ.Command in a file of its own. They share one middleware chain,
 // outermost first:
 //
-//	otelwrit.Middleware(ins)                            // trace and measure
+//	otelwrit.Middleware(ins, otelwrit.RefusedWhen(domain.IsRefused)) // trace and measure
 //	writ.Log(logger, writ.RefusedWhen(domain.IsRefused)) // refusals at info, failures at error
 //	Requires(role)                                      // the input's caller must have the role
 //	writ.OnSuccess(announce)                            // publish and rollback: once committed
@@ -39,9 +39,11 @@ type Commands struct {
 // measures every command.
 func NewCommands(store Store, tx Transactor, auditSink AuditSink, checker Checker, announce Announcer,
 	logger *slog.Logger, ins *telemetry.Instruments) Commands {
+	observe := otelwrit.Middleware(ins, otelwrit.RefusedWhen(domain.IsRefused))
+	log := writ.Log(logger, writ.RefusedWhen(domain.IsRefused))
 	commit := writ.CommitTo(tx, auditSink)
 	layers := func(role domain.Role, extra ...writ.Layer) []writ.Layer {
-		l := []writ.Layer{otelwrit.Middleware(ins), writ.Log(logger, writ.RefusedWhen(domain.IsRefused)), Requires(role)}
+		l := []writ.Layer{observe, log, Requires(role)}
 		return append(append(l, extra...), writ.Validate(), commit)
 	}
 	onAnnounce := func(ctx context.Context, rev domain.Revision) {
@@ -51,8 +53,8 @@ func NewCommands(store Store, tx Transactor, auditSink AuditSink, checker Checke
 	}
 	// PutResource also runs the gateway schema check before opening a transaction.
 	putLayers := []writ.Layer{
-		otelwrit.Middleware(ins),
-		writ.Log(logger, writ.RefusedWhen(domain.IsRefused)),
+		observe,
+		log,
 		Requires(domain.RoleEditor),
 		writ.Validate(),
 		checkSpecLayer(checker),

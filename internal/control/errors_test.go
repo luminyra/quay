@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -56,6 +57,26 @@ func TestRefusals(t *testing.T) {
 		return string(data)
 	}
 	readme := read("../../README.md")
+	// The documented wire contract is independent of the port's mapping.
+	type contract struct {
+		status int
+		code   string
+	}
+	documented := map[string]contract{}
+	rows := regexp.MustCompile("(?m)^\\| `([A-Z_]+)` \\| ([45][0-9]{2}) \\| `([A-Z_]+)` \\|")
+	for _, row := range rows.FindAllStringSubmatch(readme, -1) {
+		if _, ok := documented[row[1]]; ok {
+			t.Errorf("README.md repeats %s", row[1])
+		}
+		status, _ := strconv.Atoi(row[2])
+		documented[row[1]] = contract{status, row[3]}
+	}
+	if domain.ErrNothingPublished.Reason != problem.NothingPublished {
+		t.Error("gateway will not recognize the absence of a published revision")
+	}
+	if _, ok := any(domain.ErrRejected).(interface{ HTTPStatus() int }); ok {
+		t.Error("domain errors must leave HTTP status to the port")
+	}
 	catalogs := map[string]map[string]string{}
 	if _, err := os.Stat("../../../deck"); !os.IsNotExist(err) {
 		for _, lang := range []string{"en", "zh"} {
@@ -72,19 +93,36 @@ func TestRefusals(t *testing.T) {
 			t.Errorf("%s is used twice", e.Reason)
 		}
 		seen[e.Reason] = true
+		want, ok := documented[e.Reason]
+		if !ok {
+			t.Errorf("README.md lacks %s", e.Reason)
+			continue
+		}
+		delete(documented, e.Reason)
+		with := e.With("with context", "name", "a")
+		api := portcontrol.WrapError(with)
+		if got := api.HTTPStatus(); got != want.status {
+			t.Errorf("%s HTTPStatus = %d, want %d", e.Reason, got, want.status)
+		}
+		if got, ok := errors.AsType[*domain.Error](api); !ok || got != with || !errors.Is(api, e) || !errors.Is(e, api) {
+			t.Errorf("%s lost domain identity", e.Reason)
+		}
+		if domain.IsRefused(api) != (want.status < 500) {
+			t.Errorf("%s refusal classification disagrees with %d", e.Reason, want.status)
+		}
 		w := httptest.NewRecorder()
 		portcontrol.Fail(w, httptest.NewRequest(http.MethodGet, "/v1/x", nil), e)
-		if p := answered(t, w, e.Status, e.Code.String(), e.Reason); p.Detail != e.Message {
+		if p := answered(t, w, want.status, want.code, e.Reason); p.Detail != e.Message {
 			t.Errorf("%s says %q", e.Reason, p.Detail)
-		}
-		if row := "| `" + e.Reason + "` | " + strconv.Itoa(e.Status) + " | `" + e.Code.String() + "` |"; !strings.Contains(readme, row) {
-			t.Errorf("README.md lacks %s", row)
 		}
 		for lang, words := range catalogs {
 			if words[e.Reason] == "" {
 				t.Errorf("%s.json has no errors.%s", lang, e.Reason)
 			}
 		}
+	}
+	for reason := range documented {
+		t.Errorf("README.md documents unknown refusal %s", reason)
 	}
 }
 

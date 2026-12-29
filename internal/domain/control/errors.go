@@ -5,36 +5,13 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-
-	"github.com/luminyra/quay/internal/problem"
 )
 
-// Code is a canonical status code name matching google.rpc.Code.
-type Code string
-
-// Canonical status code names.
-const (
-	CodeInvalidArgument    Code = "INVALID_ARGUMENT"
-	CodeUnauthenticated    Code = "UNAUTHENTICATED"
-	CodePermissionDenied   Code = "PERMISSION_DENIED"
-	CodeNotFound           Code = "NOT_FOUND"
-	CodeUnimplemented      Code = "UNIMPLEMENTED"
-	CodeAlreadyExists      Code = "ALREADY_EXISTS"
-	CodeAborted            Code = "ABORTED"
-	CodeFailedPrecondition Code = "FAILED_PRECONDITION"
-	CodeResourceExhausted  Code = "RESOURCE_EXHAUSTED"
-	CodeUnavailable        Code = "UNAVAILABLE"
-)
-
-func (c Code) String() string { return string(c) }
-
-// Error is a domain refusal with an HTTP status class, canonical code, and a
-// reason in quay's domain that clients act on and translate. Its message is
-// public, so it says nothing that the caller did not send or may not read.
-// Two errors of one reason match with errors.Is.
+// Error identifies a condition in quay's domain by a reason that clients
+// act on and translate. Its message is public, so it says nothing that the
+// caller did not send or may not read. Two errors of one reason match with
+// errors.Is.
 type Error struct {
-	Status int
-	Code   Code
 	Reason string
 	// Message is in English, for people; Metadata has its values.
 	Message  string
@@ -43,49 +20,49 @@ type Error struct {
 
 // The domain refusals. README.md lists them, and the web console has words for each.
 var (
-	ErrInvalidBody      = refusal(400, CodeInvalidArgument, "INVALID_BODY", "the body is not the JSON expected")
-	ErrInvalidParameter = refusal(400, CodeInvalidArgument, "INVALID_PARAMETER", "a parameter is invalid")
-	ErrSpecRequired     = refusal(400, CodeInvalidArgument, "SPEC_REQUIRED", "spec is required")
-	ErrVersionRequired  = refusal(400, CodeInvalidArgument, "VERSION_REQUIRED", "version is required: the version of the resource you read")
-	ErrMessageRequired  = refusal(400, CodeInvalidArgument, "MESSAGE_REQUIRED", "message is required: say what the revision changes")
+	ErrInvalidBody      = refusal("INVALID_BODY", "the body is not the JSON expected")
+	ErrInvalidParameter = refusal("INVALID_PARAMETER", "a parameter is invalid")
+	ErrSpecRequired     = refusal("SPEC_REQUIRED", "spec is required")
+	ErrVersionRequired  = refusal("VERSION_REQUIRED", "version is required: the version of the resource you read")
+	ErrMessageRequired  = refusal("MESSAGE_REQUIRED", "message is required: say what the revision changes")
 
-	ErrUnauthenticated = refusal(401, CodeUnauthenticated, "UNAUTHENTICATED", "sign in: send a ward access token or a control plane key as a bearer token")
-	ErrNoRole          = refusal(403, CodePermissionDenied, "NO_ROLE", "your ward account has none of the roles that quay takes in the console's app")
-	ErrRoleRequired    = refusal(403, CodePermissionDenied, "ROLE_REQUIRED", "this needs another role")
+	ErrUnauthenticated = refusal("UNAUTHENTICATED", "sign in: send a ward access token or a control plane key as a bearer token")
+	ErrNoRole          = refusal("NO_ROLE", "your ward account has none of the roles that quay takes in the console's app")
+	ErrRoleRequired    = refusal("ROLE_REQUIRED", "this needs another role")
 
-	ErrEndpointNotFound = refusal(404, CodeNotFound, "ENDPOINT_NOT_FOUND", "the API has no such endpoint")
-	ErrUnknownKind      = refusal(404, CodeNotFound, "UNKNOWN_KIND", "kind must be provider, client_policy, cluster, route or site_set")
-	ErrResourceNotFound = refusal(404, CodeNotFound, "RESOURCE_NOT_FOUND", "not found")
-	ErrRevisionNotFound = refusal(404, CodeNotFound, "REVISION_NOT_FOUND", "not found")
-	ErrGatewayNotFound  = refusal(404, CodeNotFound, "GATEWAY_NOT_FOUND", "not found")
-	ErrNothingPublished = refusal(404, CodeNotFound, problem.NothingPublished, "no revision is published yet")
-	ErrMethodNotAllowed = refusal(405, CodeUnimplemented, "METHOD_NOT_ALLOWED", "the endpoint does not take this method")
+	ErrEndpointNotFound = refusal("ENDPOINT_NOT_FOUND", "the API has no such endpoint")
+	ErrUnknownKind      = refusal("UNKNOWN_KIND", "kind must be provider, client_policy, cluster, route or site_set")
+	ErrResourceNotFound = refusal("RESOURCE_NOT_FOUND", "not found")
+	ErrRevisionNotFound = refusal("REVISION_NOT_FOUND", "not found")
+	ErrGatewayNotFound  = refusal("GATEWAY_NOT_FOUND", "not found")
+	ErrNothingPublished = refusal("NOTHING_PUBLISHED", "no revision is published yet")
+	ErrMethodNotAllowed = refusal("METHOD_NOT_ALLOWED", "the endpoint does not take this method")
 
 	// ErrExists: a resource of that kind and name exists already.
-	ErrExists = refusal(409, CodeAlreadyExists, "RESOURCE_EXISTS", "exists already")
+	ErrExists = refusal("RESOURCE_EXISTS", "exists already")
 	// ErrStale: the resource changed since the caller read it.
-	ErrStale = refusal(409, CodeAborted, "RESOURCE_STALE", "changed since it was read; read it again")
+	ErrStale = refusal("RESOURCE_STALE", "changed since it was read; read it again")
 	// ErrNoChanges: the draft, or the revision to go back to, is the
 	// published one.
-	ErrNoChanges = refusal(409, CodeFailedPrecondition, "NO_CHANGES", "the draft has no changes to publish")
+	ErrNoChanges = refusal("NO_CHANGES", "the draft has no changes to publish")
 	// ErrDraftChanged: the draft is not the one the caller reviewed.
-	ErrDraftChanged = refusal(409, CodeAborted, "DRAFT_CHANGED", "the draft changed since it was reviewed; review it again")
+	ErrDraftChanged = refusal("DRAFT_CHANGED", "the draft changed since it was reviewed; review it again")
 	// ErrDirty: rolling back would discard changes to the draft.
-	ErrDirty = refusal(409, CodeFailedPrecondition, "UNPUBLISHED_CHANGES", "the draft has unpublished changes; publish or discard them first")
+	ErrDirty = refusal("UNPUBLISHED_CHANGES", "the draft has unpublished changes; publish or discard them first")
 
-	ErrBodyTooLarge = refusal(413, CodeResourceExhausted, "BODY_TOO_LARGE", "the body is too large")
+	ErrBodyTooLarge = refusal("BODY_TOO_LARGE", "the body is too large")
 	// ErrRejected: a gateway would refuse the configuration. The answer
 	// lists the Problems.
-	ErrRejected = refusal(422, CodeInvalidArgument, "CONFIGURATION_REJECTED", "the configuration is rejected")
+	ErrRejected = refusal("CONFIGURATION_REJECTED", "the configuration is rejected")
 
-	ErrKeysUnavailable = refusal(503, CodeUnavailable, "KEYS_UNAVAILABLE", "ward's keys cannot be fetched; try again")
+	ErrKeysUnavailable = refusal("KEYS_UNAVAILABLE", "ward's keys cannot be fetched; try again")
 )
 
-// refusals lists every refusal, for documentation and localization catalog tests.
+// refusals lists every registered reason, including the failure to fetch keys.
 var refusals []*Error
 
-func refusal(status int, code Code, reason, message string) *Error {
-	e := &Error{Status: status, Code: code, Reason: reason, Message: message}
+func refusal(reason, message string) *Error {
+	e := &Error{Reason: reason, Message: message}
 	refusals = append(refusals, e)
 	return e
 }
@@ -109,9 +86,6 @@ func (e *Error) Is(target error) bool {
 	}
 	return false
 }
-
-// HTTPStatus lets writ.Log tell a refusal (4xx) from a failure (5xx).
-func (e *Error) HTTPStatus() int { return e.Status }
 
 // With returns e with another message and the metadata kv, pairs of a name
 // and a value. Both may hold what a path or a body did, which need not be
@@ -203,17 +177,17 @@ func AsProblems(err error, at Problem) []Problem {
 	return out
 }
 
-// IsRefused reports whether err is a caller-side refusal (such as rejected
-// configuration or a 4xx domain error), which command logging records at info
-// level rather than error level.
+// IsRefused reports whether the caller caused a command to be refused.
+// A failure to fetch Ward's keys is a service failure.
 func IsRefused(err error) bool {
 	if _, ok := errors.AsType[Problems](err); ok {
 		return true
 	}
-	if e, ok := errors.AsType[*Error](err); ok {
-		return e.Status >= 400 && e.Status < 500
+	e, ok := errors.AsType[*Error](err)
+	if !ok || e == nil || e.Is(ErrKeysUnavailable) {
+		return false
 	}
-	return false
+	return slices.ContainsFunc(refusals, func(known *Error) bool { return known.Reason == e.Reason })
 }
 
 // UTF8Only replaces invalid UTF-8 byte sequences with the Unicode replacement character.

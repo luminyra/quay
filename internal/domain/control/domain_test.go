@@ -72,9 +72,9 @@ func TestErrorMatchingAndIsRefused(t *testing.T) {
 		t.Fatalf("errors.Is failed for %v", wrapped)
 	}
 	if !IsRefused(wrapped) || !IsRefused(Problems{{Message: "bad"}}) {
-		t.Error("4xx error and Problems must be classified as refused")
+		t.Error("a stale resource and Problems must be classified as refused")
 	}
-	if IsRefused(ErrKeysUnavailable) || IsRefused(errors.New("db down")) {
-		t.Error("5xx and unknown errors must not be classified as refused")
+	if IsRefused(ErrKeysUnavailable) || IsRefused(errors.New("db down")) || IsRefused(&Error{Reason: "UNKNOWN"}) {
+		t.Error("key retrieval failures and unknown errors must not be classified as refused")
 	}
 }

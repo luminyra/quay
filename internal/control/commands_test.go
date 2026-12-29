@@ -5,11 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"testing"
 
+	"github.com/luminyra/obs/telemetry"
 	appcontrol "github.com/luminyra/quay/internal/application/control"
 	domain "github.com/luminyra/quay/internal/domain/control"
 	"github.com/luminyra/writ"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 func TestRequires(t *testing.T) {
@@ -93,6 +98,50 @@ func TestRefusedAs(t *testing.T) {
 	err := error(domain.RefusedAs{Refusal: domain.AboutResource(domain.ErrStale, KindRoute, "a"), Cause: writ.Conflict("route", "a", 3)})
 	if !errors.Is(err, ErrStale) || errors.Is(err, ErrExists) || !errors.Is(err, writ.ErrConflict) || err.Error() != "route a: "+ErrStale.Error() {
 		t.Errorf("%v", err)
+	}
+}
+
+type failedTransaction struct{ err error }
+
+func (tx failedTransaction) Tx(context.Context, func(context.Context) error) error { return tx.err }
+
+// Exercise both command chains with an authorized caller so that a writ
+// authorization error cannot mask a missing domain refusal classifier.
+func TestCommandRefusalTelemetry(t *testing.T) {
+	spans := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans))
+	ins := telemetry.New(telemetry.WithTracerProvider(provider))
+	var levels []slog.Level
+	tx := failedTransaction{domain.ErrKeysUnavailable.With("keys unavailable")}
+	sink := func(context.Context, []writ.Event) error { return nil }
+	cmd := appcontrol.NewCommands(nil, tx, sink, nil, nil, slog.New(levelRecorder{&levels}), ins)
+	editor := appcontrol.Acting{By: Caller{Role: RoleEditor}}
+	_, err := cmd.PutResource.Handle(t.Context(), appcontrol.PutResource{Acting: editor})
+	if _, ok := errors.AsType[Problems](err); !ok {
+		t.Fatalf("PutResource: %v", err)
+	}
+	_, err = cmd.DeleteResource.Handle(t.Context(), appcontrol.DeleteResource{Acting: editor})
+	if !errors.Is(err, ErrVersionRequired) {
+		t.Fatalf("DeleteResource missing version: %v", err)
+	}
+	_, err = cmd.DeleteResource.Handle(t.Context(), appcontrol.DeleteResource{Acting: editor, Version: 1})
+	if !errors.Is(err, ErrKeysUnavailable) {
+		t.Fatalf("DeleteResource transaction: %v", err)
+	}
+	if want := []slog.Level{slog.LevelInfo, slog.LevelInfo, slog.LevelError}; !slices.Equal(levels, want) {
+		t.Errorf("levels %v, want %v", levels, want)
+	}
+	ended := spans.Ended()
+	if len(ended) != 3 {
+		t.Fatalf("got %d spans, want 3", len(ended))
+	}
+	for _, span := range ended[:2] {
+		if span.Status().Code != codes.Unset || len(span.Events()) != 0 {
+			t.Errorf("%s recorded a refusal as a failure: %v, %v", span.Name(), span.Status(), span.Events())
+		}
+	}
+	if span := ended[2]; span.Status().Code != codes.Error || len(span.Events()) == 0 {
+		t.Errorf("%s did not record failure: %v, %v", span.Name(), span.Status(), span.Events())
 	}
 }
 

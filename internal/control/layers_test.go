@@ -32,6 +32,7 @@ func TestLayers(t *testing.T) {
 		{"internal/domain", "internal/application"},
 		{"internal/domain", "internal/adapter"},
 		{"internal/domain", "internal/port"},
+		{"internal/domain", "internal/problem"},
 		{"internal/domain", "internal/control"},
 		{"internal/domain", "internal/app"},
 		{"internal/domain", "internal/config"},
