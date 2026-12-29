@@ -11,19 +11,19 @@ require (
 	github.com/luminyra/dove/nats v0.10.0
 	github.com/luminyra/lark/event v0.5.0
 	github.com/luminyra/mast/sdk v0.2.0
-	github.com/luminyra/moor v0.4.1
+	github.com/luminyra/moor v0.4.2
 	github.com/luminyra/murmur/api v0.2.0
 	github.com/luminyra/murmur/event v0.2.0
 	github.com/luminyra/murmur/sdk v0.2.0
-	github.com/luminyra/resil v0.8.0
-	github.com/luminyra/seal v0.10.0
+	github.com/luminyra/resil v0.8.1
+	github.com/luminyra/seal v0.11.0
 	github.com/luminyra/till/api v0.7.0
 	github.com/luminyra/till/event v0.3.0
 	github.com/luminyra/till/sdk v0.9.0
 	github.com/luminyra/toll v0.5.0
 	github.com/luminyra/vane v0.2.2
-	github.com/luminyra/ward/event v0.5.0
-	github.com/luminyra/ward/sdk v0.11.0
+	github.com/luminyra/ward/event v0.6.0
+	github.com/luminyra/ward/sdk v0.12.0
 	github.com/luminyra/weir/sdk v0.1.0
 	github.com/luminyra/weir/sdk/meter v0.1.0
 	github.com/nats-io/nats.go v1.56.0
@@ -39,7 +39,7 @@ require (
 	github.com/klauspost/compress v1.21.0 // indirect
 	github.com/luminyra/bell/api v0.3.0 // indirect
 	github.com/luminyra/bell/event v0.2.0 // indirect
-	github.com/luminyra/codec v0.6.0 // indirect
+	github.com/luminyra/codec v0.7.1 // indirect
 	github.com/luminyra/coll v0.1.2 // indirect
 	github.com/luminyra/conc v0.6.0 // indirect
 	github.com/luminyra/crate/event v0.2.0 // indirect
@@ -50,14 +50,14 @@ require (
 	github.com/luminyra/hail v0.10.0 // indirect
 	github.com/luminyra/mast/api v0.2.0 // indirect
 	github.com/luminyra/mast/event v0.2.0 // indirect
-	github.com/luminyra/rx v0.3.2 // indirect
-	github.com/luminyra/trans v0.8.0 // indirect
+	github.com/luminyra/rx v0.3.3 // indirect
+	github.com/luminyra/trans v0.8.1 // indirect
 	github.com/luminyra/trans/proto v0.3.4 // indirect
-	github.com/luminyra/trans/rest v0.7.0 // indirect
+	github.com/luminyra/trans/rest v0.7.1 // indirect
 	github.com/luminyra/trans/rpc v0.8.1 // indirect
-	github.com/luminyra/trans/ws v0.5.0 // indirect
-	github.com/luminyra/veto v0.4.0 // indirect
-	github.com/luminyra/ward/api v0.9.0 // indirect
+	github.com/luminyra/trans/ws v0.5.1 // indirect
+	github.com/luminyra/veto v0.4.1 // indirect
+	github.com/luminyra/ward/api v0.10.0 // indirect
 	github.com/nats-io/nkeys v0.5.1 // indirect
 	github.com/nats-io/nuid v1.0.1 // indirect
 	golang.org/x/crypto v0.61.0 // indirect
