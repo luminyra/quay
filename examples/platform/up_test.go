@@ -41,7 +41,7 @@ func TestUpAgain(t *testing.T) {
 		t.Helper()
 		log := filepath.Join(t.TempDir(), "docker.log")
 		cmd := exec.CommandContext(t.Context(), "sh", filepath.Join(dir, "up.sh"))
-		cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "DOCKER_LOG="+log, "STRIPE_SECRET_KEY=")
+		cmd.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "DOCKER_LOG=" + log}
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
@@ -120,7 +120,7 @@ func TestPorts(t *testing.T) {
 	}
 	cmd := exec.CommandContext(t.Context(), "sh", "-euc", `. ./ports.sh; echo "$PORT_WARD $PORT_BELL $PORT_TILL $COMPOSE_PROJECT_NAME"; env | grep -c '^PORT_'`)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "PORT_WARD=9")
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "PORT_WARD=9"}
 	if out, err := cmd.CombinedOutput(); err != nil || string(out) != "9 2 18082 other\n16\n" {
 		t.Errorf("%v: %q", err, out)
 	}
