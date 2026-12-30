@@ -60,7 +60,12 @@ func (s *suite) withoutNATS() (string, error) {
 		err = s.grant(s.ada, 5_000_000)
 		files, err2 = s.uploaded(s.pia, "without NATS")
 		if err2 == nil {
-			post, err3 = s.posted(s.pia, "without-nats", files...)
+			// The app may still wait to dial crate and murmur again after
+			// their restart. A post sent again is the same post.
+			err3 = eventually(s.ctx, 15*time.Second, func() (err error) {
+				post, err = s.posted(s.pia, "without-nats", files...)
+				return err
+			})
 		}
 		failed = errors.Join(err, err2, err3)
 	}
