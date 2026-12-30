@@ -395,9 +395,7 @@ func hasPrefixFold(name, prefix string) bool {
 }
 
 // stripIdentity removes the identity headers a client sent, and those of
-// quay 0.2, so that a backend that still reads them cannot be deceived. A
-// Connection header must not name them either, or the proxy would drop the
-// ones quay sets as hop-by-hop headers.
+// quay 0.2, so that a backend that still reads them cannot be deceived.
 func stripIdentity(r *http.Request) {
 	for _, h := range []http.Header{r.Header, r.Trailer} {
 		for name := range h {
@@ -406,14 +404,50 @@ func stripIdentity(r *http.Request) {
 			}
 		}
 	}
-	values := r.Header["Connection"]
-	for i, v := range values {
-		lower := strings.ToLower(strings.ReplaceAll(v, "_", "-"))
-		if !strings.Contains(lower, config.IdentityPrefix) && !strings.Contains(lower, config.LegacyPrefix) {
-			continue
-		}
-		parts := strings.Split(v, ",")
-		parts = slices.DeleteFunc(parts, func(p string) bool { return isIdentityHeader(strings.TrimSpace(p)) })
-		values[i] = strings.Join(parts, ",")
-	}
 }
+
+// endConnection acts on the client's Connection header: the headers it names
+// are for this connection only, so they are gone before any policy reads or
+// sets one. Left to the proxy, which acts on it last, a client could take
+// away what a policy added, or have the cache keep an answer under a header
+// that the backend never saw. Only what says how the connection goes on stays.
+func endConnection(r *http.Request) {
+	values := r.Header["Connection"]
+	if len(values) == 0 {
+		return
+	}
+	var keep []string
+	for _, v := range values {
+		for name := range strings.SplitSeq(v, ",") {
+			name = strings.TrimSpace(name)
+			switch lower := strings.ToLower(name); {
+			case lower == "close" || lower == "keep-alive" || lower == "upgrade":
+				keep = append(keep, name)
+			case lower == "te" || forwarding(lower):
+				// The proxy sees to Te. What a trusted proxy says about the
+				// client is not the client's to take back.
+			default:
+				r.Header.Del(name)
+			}
+		}
+	}
+	if len(keep) == 0 {
+		delete(r.Header, "Connection")
+		return
+	}
+	r.Header["Connection"] = []string{strings.Join(keep, ", ")}
+}
+
+// forwarding reports whether the lower-case header name tells where a request
+// came from.
+func forwarding(name string) bool {
+	switch name {
+	case "forwarded", "x-real-ip", "true-client-ip", "cf-connecting-ip":
+		return true
+	}
+	return strings.HasPrefix(name, "x-forwarded-")
+}
+
+// dashed returns the canonical name that a header has for a backend that takes
+// '_' for '-', as those that read headers from environment variables do.
+func dashed(name string) string { return http.CanonicalHeaderKey(strings.ReplaceAll(name, "_", "-")) }

@@ -373,3 +373,34 @@ routes:
 		t.Fatalf("beyond the limit of the route: %d", code)
 	}
 }
+
+// The headers that a client names in Connection are gone before the policies,
+// so that the cache never keeps an answer under a header the backend did not
+// get. What a trusted proxy says of the client stays.
+func TestConnectionHeaders(t *testing.T) {
+	g := apply(t, gateway.Options{TrustedProxies: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}}, `
+clusters: [{name: web, endpoints: [{address: "`+echoTenant(t)+`"}]}]
+routes: [{name: web, cluster: web, plugins: {auth: {public: true}, cache: {ttl: 1m, vary: [x-tenant]}}}]
+`)
+	if got := serve(g, "GET", "/", "X-Tenant", "a", "Connection", "x-tenant").Body.String(); got != "tenant=" {
+		t.Errorf("named in Connection: %q", got)
+	}
+	if got := serve(g, "GET", "/", "X-Tenant", "a").Body.String(); got != "tenant=a" {
+		t.Errorf("after it: %q", got)
+	}
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header.Set("X-Forwarded-For", "198.51.100.7")
+	r.Header.Set("Connection", "X-Forwarded-For")
+	g.ServeHTTP(httptest.NewRecorder(), r)
+	if got := g.ClientIP(r); got != "198.51.100.7" {
+		t.Errorf("client address %s", got)
+	}
+}
+
+func echoTenant(t *testing.T) string {
+	address, _ := backend(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public")
+		_, _ = io.WriteString(w, "tenant="+r.Header.Get("X-Tenant"))
+	})
+	return address
+}

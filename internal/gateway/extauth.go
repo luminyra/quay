@@ -35,9 +35,10 @@ func externalAuthPolicy(g *Gateway, b *routeBuild) (trans.Middleware, error) {
 		}
 		send = append(send, http.CanonicalHeaderKey(h))
 	}
-	var grant []string
+	var grant, decided []string
 	for _, h := range cfg.UpstreamHeaders {
 		grant = append(grant, http.CanonicalHeaderKey(h))
+		decided = append(decided, dashed(h))
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -54,8 +55,12 @@ func externalAuthPolicy(g *Gateway, b *routeBuild) (trans.Middleware, error) {
 				}
 			}
 			// The client does not get to say what the service decides.
-			for _, h := range grant {
-				r.Header.Del(h)
+			for _, h := range []http.Header{r.Header, r.Trailer} {
+				for name := range h {
+					if slices.Contains(decided, dashed(name)) {
+						delete(h, name)
+					}
+				}
 			}
 			proto := "http"
 			if r.TLS != nil {

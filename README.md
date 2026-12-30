@@ -592,7 +592,7 @@ Signatures are withheld by default. Enable `external_auth.forward_signature` onl
 
 `external_auth` is how you extend quay with a rule of your own, such as permissions per resource. After quay's policies, it sends your service a `GET` to `url` with the identity headers, the request headers listed in `headers`, and `X-Forwarded-Method`, `-Uri`, `-Host` and `-Proto`; the body is not sent.
 
-A 2xx admits the request, and the answer's headers listed in `upstream_headers` are added to it, replacing whatever the client sent under those names. A 3xx or 4xx is passed to the client with its body, so the service can redirect to a sign-in page. Anything else, or no answer within `timeout` (2s), rejects the request with 503.
+A 2xx admits the request, and the answer's headers listed in `upstream_headers` are added to it, replacing whatever the client sent under those names, also with `_` for `-`. A 3xx or 4xx is passed to the client with its body, so the service can redirect to a sign-in page. Anything else, or no answer within `timeout` (2s), rejects the request with 503.
 
 ### Circuit breaker
 

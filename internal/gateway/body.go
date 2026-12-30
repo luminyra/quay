@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"sync"
@@ -36,10 +37,13 @@ const (
 // somebody does, each read has one of its own, idle.
 type clientBody struct {
 	io.ReadCloser
-	rc    *http.ResponseController
-	conn  Lingerer      // nil if the connection is none
-	idle  time.Duration // 0 for no limit
-	ended atomic.Bool   // there is no more to read
+	rc   *http.ResponseController
+	conn Lingerer      // nil if the connection is none
+	idle time.Duration // 0 for no limit
+	// trailer is the request's, into which net/http puts at the end of the
+	// body also what was not announced.
+	trailer http.Header
+	ended   atomic.Bool // there is no more to read
 
 	mu   sync.Mutex // guards the deadline, which reads and the end both set
 	quit bool       // nobody wants the body any longer
@@ -107,7 +111,7 @@ func boundBody(w http.ResponseWriter, r *http.Request, idle time.Duration) (_ *h
 	if r.ContentLength == 0 {
 		return r, func() {}
 	}
-	b := &clientBody{ReadCloser: r.Body, rc: http.NewResponseController(w), conn: conn, idle: idle}
+	b := &clientBody{ReadCloser: r.Body, rc: http.NewResponseController(w), conn: conn, idle: idle, trailer: r.Trailer}
 	r = r.WithContext(r.Context()) // the caller's keeps its body
 	r.Body = b
 	return r, func() {
@@ -121,9 +125,15 @@ func (b *clientBody) Read(p []byte) (int, error) {
 	if b.idle > 0 {
 		b.bound(time.Now().Add(b.idle))
 	}
+	announced := maps.Clone(b.trailer)
 	n, err := b.ReadCloser.Read(p)
 	if err != nil {
 		b.ended.Store(true)
+		// The policies have seen, and removed some of, the announced ones only.
+		maps.DeleteFunc(b.trailer, func(name string, _ []string) bool {
+			_, ok := announced[name]
+			return !ok
+		})
 	}
 	if err == io.ErrUnexpectedEOF && b.conn != nil {
 		b.conn.BrokenOff()

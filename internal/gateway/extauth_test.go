@@ -64,3 +64,39 @@ routes:
 		}
 	}
 }
+
+// What the service grants reaches the backend whatever the client names in
+// Connection, and only what it grants, in any spelling and also not in a
+// trailer.
+func TestExternalAuthGrantIsTheServices(t *testing.T) {
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Header().Set("X-User-Role", "restricted") }))
+	defer service.Close()
+	address, _ := backend(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		_ = r.Header.Write(w)
+		_ = r.Trailer.Write(w)
+	})
+	host := front(t, `
+clusters: [{name: web, endpoints: [{address: "`+address+`"}]}]
+routes: [{name: web, cluster: web, plugins: {auth: {public: true}, external_auth: {url: "`+service.URL+`", upstream_headers: [x-user-role]}}}]
+`)
+	for name, request := range map[string]string{
+		"connection":          "GET / HTTP/1.1\r\nHost: a\r\nConnection: keep-alive, X-User-Role\r\n\r\n",
+		"underscores":         "GET / HTTP/1.1\r\nHost: a\r\nX_User_Role: admin\r\nX-User_Role: admin\r\n\r\n",
+		"trailer":             "POST / HTTP/1.1\r\nHost: a\r\nTrailer: X-User-Role, X_user_role\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nX-User-Role: admin\r\nX_user_role: admin\r\n\r\n",
+		"unannounced trailer": "POST / HTTP/1.1\r\nHost: a\r\nTrailer: X-Sum\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nX-Sum: 1\r\nX-User-Role: admin\r\nIdentity-Subject: admin\r\n\r\n",
+	} {
+		c := dial(t, host)
+		c.send("%s", request)
+		body, err := io.ReadAll(c.answer().Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := string(body); !strings.Contains(got, "X-User-Role: restricted") || strings.Contains(got, "admin") {
+			t.Errorf("%s: the backend got\n%s", name, got)
+		}
+		if name == "unannounced trailer" && !strings.Contains(string(body), "X-Sum: 1") {
+			t.Errorf("an announced trailer is lost:\n%s", body)
+		}
+	}
+}

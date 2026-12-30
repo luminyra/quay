@@ -204,11 +204,12 @@ func (g *Gateway) ApplyNetwork(cfg *config.Config, sources map[string]disc.Disco
 	return nil
 }
 
-// ServeHTTP removes identity headers that the client sent and proxies the
+// ServeHTTP removes identity and hop-by-hop headers that the client sent and proxies the
 // request.
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r, settle := boundBody(w, r, g.opts.BodyIdle)
 	defer settle()
+	endConnection(r)
 	stripIdentity(r)
 	if trans.ContextTranslator(r.Context()) == nil {
 		// A server without Context as its base context.
