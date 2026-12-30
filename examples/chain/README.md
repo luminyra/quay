@@ -74,7 +74,7 @@ The app runs as one process on one machine, and says so where that shows: it cal
 
 ## How the app is allowed in
 
-- **weir.** The app's backend is a machine at ward with the role `weir.usage.read`: it reads what the app's own requests cost and nothing else. The application at weir has `durable_usage`, so that a call's usage is stored before its answer ends. Making its users' weir keys takes `weir.admin`, so that is a second identity, used for nothing else.
+- **weir.** The app's backend is a machine at ward with the role `weir.usage.read`: it reads what the app's own requests cost and nothing else. The application at weir has `durable_usage`, so that a call's usage is stored before its answer ends. Making its users' weir keys takes `weir.admin`, so that is a second identity, used for nothing else. Its users are members at weir too, and members can make themselves keys, whose calls the app would not see and nobody would pay for. So quay lets only `weir.admin` make them, `own-model-keys` in [`cmd/chain/config.go`](cmd/chain/config.go), and setup takes all models from weir's `default` application, which such keys belong to. Do both before you charge for model calls.
 - **mast.** It has a read-only key, `mr_`, for its environment, which syncs flags and reports events and cannot publish.
 - **till** and **bell** take the app's own keys.
 - **crate** and **murmur** take the app's own keys too, for the calls of a backend. Its users come through quay, which has only the routes that they may use.

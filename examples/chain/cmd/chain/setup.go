@@ -229,6 +229,9 @@ func (s *suite) setupWeir() (string, error) {
 		{"POST", "/routes", 201, obj{"name": "next", "strategy": "priority", "stickiness": "off", "targets": []obj{{"provider": "vendor-a", "model": "next-a"}}}},
 		{"POST", "/apps", 201, obj{"name": "scribe", "allowed": []string{"standard", "next"}, "ward_issuer": wardIssuer, "ward_app_id": s.app, "durable_usage": true}},
 		{"POST", "/projects", 201, obj{"name": "scribe-prod"}},
+		// Keys that members make themselves are of the default application, which
+		// is granted all models at first. Nobody pays for those here.
+		{"PATCH", "/apps/default", 200, obj{"allowed": []string{}}},
 	} {
 		if _, err := admin(c.method, c.path, c.want, c.in); err != nil {
 			return "", err

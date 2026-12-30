@@ -103,6 +103,16 @@ timeout = "60s"
 stream_timeout = "5m"
 plugins.auth.providers = ["ward"]
 
+# A user could make a key of their own here and call models without the app,
+# which charges for them. The app makes its users' keys, so only operators
+# get to do it themselves.
+[[routes]]
+name = "own-model-keys"
+match = { hosts = ["models.localhost"], path = "/weir/v1/me/keys", methods = ["POST"] }
+cluster = "weir"
+timeout = "15s"
+plugins.auth = { providers = ["ward"], roles = ["weir.admin"] }
+
 # weir checks its own keys and ward's tokens.
 [[routes]]
 name = "models"

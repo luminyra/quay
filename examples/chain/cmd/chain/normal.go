@@ -501,6 +501,28 @@ func (s *suite) models() {
 func tail(b []byte) string { s := strings.TrimSpace(string(b)); return s[max(0, len(s)-60):] }
 
 func (s *suite) credit() {
+	s.check("a user cannot call models past the app", func() (string, error) {
+		t, err := s.bob.token(s.ctx)
+		if err != nil {
+			return "", err
+		}
+		in := map[string]any{"name": "mine"}
+		if err := s.status("a key through quay", 403, "POST", modelsURL+"/weir/v1/me/keys", bearer(t), in); err != nil {
+			return "", err
+		}
+		// Whoever has such a key all the same, as from weir itself, gets no
+		// model for it.
+		a, err := must(s.ctx, 201, "POST", local(portWeir, "/weir/v1/me/keys"), bearer(t), in)
+		if err != nil {
+			return "", err
+		}
+		n := s.a.count()
+		for _, model := range []string{"standard", "next"} {
+			ask := map[string]any{"model": model, "messages": []any{map[string]string{"role": "user", "content": "hello"}}}
+			err = errors.Join(err, s.status(model, 403, "POST", modelsURL+"/v1/chat/completions", bearer(a.str("key")), ask))
+		}
+		return "a key of their own: 403 at quay; with one from weir, both models: 403, none reached the vendor", errors.Join(err, same("requests to A", s.a.count(), n))
+	})
 	s.check("without credit a request is refused", func() (string, error) {
 		n := s.a.count()
 		for range 3 {

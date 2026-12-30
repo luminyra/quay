@@ -218,6 +218,16 @@ cluster = "pier-ws"
 stream_timeout = "24h"
 plugins.auth.public = true
 
+# Every user of the app is a member of weir. One who made a key of their own
+# here could call models at the operator's expense, past any limit or charge of
+# the app's, so only operators get to.
+[[routes]]
+name = "own-model-keys"
+match = { hosts = ["models.localhost"], path = "/weir/v1/me/keys", methods = ["POST"] }
+cluster = "weir"
+timeout = "15s"
+plugins.auth = { providers = ["ward"], roles = ["weir.admin"] }
+
 # weir checks its own keys and ward tokens.
 [[routes]]
 name = "weir"

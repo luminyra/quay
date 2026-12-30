@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -72,8 +73,13 @@ func TestAuthzStaysInside(t *testing.T) {
 // mutual TLS.
 func TestLocal(t *testing.T) {
 	cfg := load(t, "config/quay.toml")
-	if len(cfg.Routes) != 13 || cfg.Discovery["consul"].Consul == nil || cfg.Auth.Providers[0].Ward.JWKSTLS == nil || cfg.Registration.Address != "quay:8080" {
+	if len(cfg.Routes) != 14 || cfg.Discovery["consul"].Consul == nil || cfg.Auth.Providers[0].Ward.JWKSTLS == nil || cfg.Registration.Address != "quay:8080" {
 		t.Errorf("unexpected configuration: %+v", cfg)
+	}
+	// Users of the app do not make themselves keys that call models.
+	i := slices.IndexFunc(cfg.Routes, func(r config.Route) bool { return r.Match.Path == "/weir/v1/me/keys" })
+	if i < 0 || !slices.Equal(cfg.Routes[i].Match.Methods, []string{"POST"}) || cfg.Routes[i].Plugins.Auth.Public || !slices.Equal(cfg.Routes[i].Plugins.Auth.Roles, []string{"weir.admin"}) {
+		t.Error("weir's self-service keys are open to every user")
 	}
 }
 
