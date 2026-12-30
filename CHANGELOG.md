@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-31
+
+Released as `v0.26.0`.
+
 ### Added
 
 - `control.variables` names the environment variables that published revisions may read on a gateway. Without it they still work, and the gateway warns which ones a revision reads; set it before publishers and operators are different people.
