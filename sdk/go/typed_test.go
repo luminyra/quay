@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/luminyra/quay/sdk"
+	"github.com/luminyra/quay/sdk/go"
 )
 
 func control(t *testing.T, handler http.HandlerFunc) *quay.Client {

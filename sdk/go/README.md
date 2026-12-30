@@ -1,8 +1,15 @@
 # Quay control plane for Go
 
-Import `github.com/luminyra/quay/sdk` as `quay`. This module uses the standard
-library. It calls [quay control](../README.md#control-plane). For normal app
-requests, configure the gateway URL on the SDK of the service being called.
+Import `github.com/luminyra/quay/sdk/go` as `quay`. This module uses the standard
+library. Stable releases use the directory-prefixed tag `sdk/go/vX.Y.Z`. Install
+a released version with:
+
+```sh
+go get github.com/luminyra/quay/sdk/go@v0.1.0
+```
+
+It calls [quay control](../README.md#control-plane). For normal app requests,
+configure the gateway URL on the SDK of the service being called.
 
 ## Inspect a draft
 
@@ -15,7 +22,7 @@ to discover the sign-in configuration.
 import (
     "context"
 
-    "github.com/luminyra/quay/sdk"
+    "github.com/luminyra/quay/sdk/go"
 )
 
 func inspect(ctx context.Context, base, token string) (quay.DraftView, error) {
