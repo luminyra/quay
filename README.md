@@ -293,7 +293,7 @@ Each connection is balanced over the cluster's endpoints, and another is tried w
 | `GET /livez`, `GET /readyz` | any | liveness; readiness, which fails while draining |
 | `GET /metrics` | any | Prometheus metrics |
 | `GET /status` | loopback | generation, `identity_signing`, clusters and endpoint health, transcode routes, last reload error, `changed` and `restart_required` field names when nonempty |
-| `GET /config` | loopback | the applied configuration, secrets masked |
+| `GET /config` | loopback | the applied configuration, secrets masked, and so are the user and password of every address |
 | `POST /reload` | loopback | reloads; 422 with the reason when the new configuration is rejected |
 | `POST /config/preview` | loopback, with `write_token` | checks a candidate TOML file (up to 1 MiB) and returns `changed` and `restart_required` without writing or applying it. Does not bind ports or test backend connectivity. |
 | `PUT /config` | loopback, with `write_token` | replaces the `-config` file with the body and applies it; 422 leaves the file as it was, 409 when there is no file |

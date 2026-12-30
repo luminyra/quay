@@ -1,87 +1,141 @@
 package config
 
 import (
-	"maps"
+	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/luminyra/codec/toml"
+	"github.com/luminyra/lane"
 )
 
 const masked = "***"
 
-// Redacted returns c as TOML with its secrets masked: the identity secret,
-// HMAC secrets, API key hashes, the Consul tokens of discovery and
-// registration, and header rules that look like credentials.
+// Redacted returns c as TOML with its secrets masked: every setting tagged
+// secret, API key hashes, credentials in addresses, and the values of header
+// rules and conditions whose name looks like a credential's.
 func (c *Config) Redacted() ([]byte, error) {
-	d := c.clone()
-	if d.Admin.WriteToken != "" {
-		d.Admin.WriteToken = masked
-	}
-	if d.Auth.Identity.Secret != "" {
-		d.Auth.Identity.Secret = masked
-	}
-	if d.Registration.Consul.Token != "" {
-		d.Registration.Consul.Token = masked
-	}
-	for i, p := range d.Auth.Providers {
-		if p.HMAC != nil {
-			h := *p.HMAC
-			h.Keys = slices.Clone(h.Keys)
-			for j := range h.Keys {
-				if h.Keys[j].Secret != "" {
-					h.Keys[j].Secret = masked
-				}
-			}
-			d.Auth.Providers[i].HMAC = &h
-		}
-		if p.APIKey != nil {
-			a := *p.APIKey
-			a.Keys = slices.Clone(a.Keys)
-			for j := range a.Keys {
-				a.Keys[j].SHA256 = masked
-			}
-			if a.Store != nil && a.Store.Token != "" {
-				st := *a.Store
-				st.Token = masked
-				a.Store = &st
-			}
-			d.Auth.Providers[i].APIKey = &a
-		}
-	}
-	d.Discovery = maps.Clone(d.Discovery)
-	for name, disco := range d.Discovery {
-		if disco.Consul != nil && disco.Consul.Token != "" {
-			cc := *disco.Consul
-			cc.Token = masked
-			disco.Consul = &cc
-			d.Discovery[name] = disco
-		}
-	}
-	for i := range d.Routes {
-		r := &d.Routes[i]
-		for _, rules := range []*map[string]string{
-			&r.RequestHeaders.Set, &r.RequestHeaders.Add, &r.ResponseHeaders.Set, &r.ResponseHeaders.Add,
-		} {
-			*rules = maps.Clone(*rules)
-			for k := range *rules {
-				if sensitive(k) {
-					(*rules)[k] = masked
-				}
-			}
-		}
-	}
-	data, err := toml.Marshal(d)
+	data, err := toml.Marshal(c)
 	if err != nil {
 		return nil, err
 	}
-	// Unset sections read as null, which Decode refuses, and some types refuse
-	// an empty string; leave both out, so that the result decodes again.
 	var doc any
 	if err := toml.Unmarshal(data, &doc); err != nil {
 		return nil, err
 	}
-	return toml.Marshal(prune(doc))
+	// Unset sections read as null, which Decode refuses, and some types refuse
+	// an empty string; leave both out, so that the result decodes again.
+	return toml.Marshal(redact(reflect.TypeFor[Config](), "", prune(doc), false))
+}
+
+var (
+	apiRecordType   = reflect.TypeFor[APIRecord]()
+	headerRulesType = reflect.TypeFor[lane.HeaderRules]()
+	headerMatchType = reflect.TypeFor[lane.HeaderMatch]()
+)
+
+// redact masks v, the value of a setting called key of type t, by the tags of
+// t. What it does not know the type of is as secret as what holds it.
+func redact(t reflect.Type, key string, v any, secret bool) any {
+	for t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch v := v.(type) {
+	case map[string]any:
+		for k, item := range v {
+			of, hide := reflect.Type(nil), secret
+			switch {
+			case t == nil:
+			case t.Kind() == reflect.Map:
+				of = t.Elem()
+			case t.Kind() == reflect.Struct:
+				if f, ok := fieldOf(t, k); ok {
+					of, hide = f.Type, secret || f.Tag.Get("secret") == "true"
+				}
+			}
+			switch t {
+			case apiRecordType:
+				hide = hide || k == "sha256"
+			case headerMatchType:
+				name, _ := v["name"].(string)
+				hide = hide || k != "name" && sensitive(name)
+			case headerRulesType:
+				if rules, ok := item.(map[string]any); ok {
+					for name := range rules {
+						if sensitive(name) {
+							rules[name] = masked
+						}
+					}
+				}
+			}
+			v[k] = redact(of, k, item, hide)
+		}
+		return v
+	case []any:
+		var of reflect.Type
+		if t != nil && t.Kind() == reflect.Slice {
+			of = t.Elem()
+		}
+		for i := range v {
+			v[i] = redact(of, key, v[i], secret)
+		}
+		return v
+	case string:
+		switch {
+		case secret && key == "url":
+			return maskServers(v)
+		case secret:
+			return masked
+		}
+		return maskAddress(v)
+	}
+	if secret && v != nil {
+		return masked
+	}
+	return v
+}
+
+// maskServers masks a secret address, or several with commas between them, but
+// for where they lead. Whatever is no plain address goes as a whole.
+func maskServers(s string) string {
+	servers := strings.Split(s, ",")
+	for i, server := range servers {
+		scheme, rest, ok := strings.Cut(strings.TrimSpace(server), "://")
+		if !ok {
+			return masked
+		}
+		user := ""
+		if at := strings.LastIndexByte(rest, '@'); at >= 0 {
+			user, rest = masked+"@", rest[at+1:]
+		}
+		u, err := url.Parse(scheme + "://" + rest)
+		if err != nil || u.Host == "" {
+			return masked
+		}
+		servers[i] = scheme + "://" + user + u.Host
+	}
+	return strings.Join(servers, ",")
+}
+
+// maskAddress masks the user and password of s if it is a URL that has them.
+func maskAddress(s string) string {
+	scheme, rest, ok := strings.Cut(s, "://")
+	if !ok || !strings.Contains(rest, "@") {
+		return s
+	}
+	u, err := url.Parse(s)
+	switch {
+	case err != nil:
+		return masked
+	case u.User == nil:
+		return s
+	}
+	authority := rest
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
+		authority = rest[:i]
+	}
+	return scheme + "://" + masked + rest[strings.LastIndexByte(authority, '@'):]
 }
 
 func prune(v any) any {

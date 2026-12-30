@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"cmp"
 	"errors"
-	"slices"
 	"strings"
 	"time"
 
@@ -672,12 +671,4 @@ func Decode(data []byte, v any) error {
 		return errors.New("the document is empty")
 	}
 	return toml.Unmarshal(data, v)
-}
-
-// Clone returns a deep enough copy of c to redact it.
-func (c *Config) clone() *Config {
-	d := *c
-	d.Auth.Providers = slices.Clone(c.Auth.Providers)
-	d.Routes = slices.Clone(c.Routes)
-	return &d
 }
