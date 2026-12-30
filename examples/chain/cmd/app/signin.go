@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/luminyra/seal"
-	ward "github.com/luminyra/ward/sdk"
+	ward "github.com/luminyra/ward/sdk/go"
 )
 
 // login is a sign-in between /auth/login and /auth/callback.

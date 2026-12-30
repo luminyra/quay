@@ -5,7 +5,7 @@ GO ?= go
 COVER_MIN ?= 92
 COUNT ?= 10
 # examples/chain is a module of its own, which ../go.work does not list.
-MODULES := . sdk examples/chain
+MODULES := . sdk/go examples/chain
 
 # Inside the Luminyra workspace, build against the local libraries in
 # ../go.work; a standalone checkout uses the versions in go.mod.
@@ -62,7 +62,7 @@ vuln: ## Scan for reachable vulnerabilities
 
 
 sdk-test: ## Exercise the separate control-plane SDK outside go.work
-	cd sdk && GOWORK=off $(GO) test -race -count=1 ./...
+	cd sdk/go && GOWORK=off $(GO) test -race -count=1 ./...
 
 check: fmt-check tidy vet fix sdk-test cover ## Run the repository checks
 

@@ -16,7 +16,7 @@ import (
 	"time"
 
 	tillevent "github.com/luminyra/till/event"
-	ward "github.com/luminyra/ward/sdk"
+	ward "github.com/luminyra/ward/sdk/go"
 )
 
 // status asks for a URL and fails unless it answers want.

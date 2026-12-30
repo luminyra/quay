@@ -12,11 +12,11 @@ import (
 
 	"github.com/luminyra/dove"
 	dovenats "github.com/luminyra/dove/nats"
-	murmur "github.com/luminyra/murmur/sdk"
+	murmur "github.com/luminyra/murmur/sdk/go"
 	tillevent "github.com/luminyra/till/event"
-	till "github.com/luminyra/till/sdk"
+	till "github.com/luminyra/till/sdk/go"
 	wardevent "github.com/luminyra/ward/event"
-	ward "github.com/luminyra/ward/sdk"
+	ward "github.com/luminyra/ward/sdk/go"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )

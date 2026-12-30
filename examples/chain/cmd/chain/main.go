@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	ward "github.com/luminyra/ward/sdk"
+	ward "github.com/luminyra/ward/sdk/go"
 )
 
 // result is one check, as results.json keeps it.

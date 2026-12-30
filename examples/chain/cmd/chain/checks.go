@@ -8,7 +8,7 @@ import (
 	"time"
 
 	tillevent "github.com/luminyra/till/event"
-	"github.com/luminyra/till/sdk/usage"
+	"github.com/luminyra/till/sdk/go/usage"
 	"github.com/nats-io/nats.go"
 )
 

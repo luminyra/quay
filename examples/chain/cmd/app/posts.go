@@ -13,11 +13,11 @@ import (
 	"time"
 
 	cratev1 "github.com/luminyra/crate/api/gen/go/crate/v1"
-	crate "github.com/luminyra/crate/sdk"
+	crate "github.com/luminyra/crate/sdk/go"
 	murmurv1 "github.com/luminyra/murmur/api/gen/go/murmur/v1"
 	"github.com/luminyra/murmur/event"
-	murmur "github.com/luminyra/murmur/sdk"
-	ward "github.com/luminyra/ward/sdk"
+	murmur "github.com/luminyra/murmur/sdk/go"
+	ward "github.com/luminyra/ward/sdk/go"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )

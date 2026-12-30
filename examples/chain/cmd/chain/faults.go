@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/luminyra/till/sdk/usage"
+	"github.com/luminyra/till/sdk/go/usage"
 	"github.com/luminyra/toll"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"

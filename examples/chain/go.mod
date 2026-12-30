@@ -3,29 +3,29 @@ module github.com/luminyra/quay/examples/chain
 go 1.27.0
 
 require (
-	github.com/luminyra/bell/sdk v0.6.0
+	github.com/luminyra/bell/sdk/go v0.1.0
 	github.com/luminyra/cask/postgres v0.1.0
 	github.com/luminyra/crate/api v0.2.0
-	github.com/luminyra/crate/sdk v0.3.0
+	github.com/luminyra/crate/sdk/go v0.1.0
 	github.com/luminyra/dove v0.7.0
 	github.com/luminyra/dove/nats v0.10.0
 	github.com/luminyra/lark/event v0.5.0
-	github.com/luminyra/mast/sdk v0.3.0
+	github.com/luminyra/mast/sdk/go v0.1.0
 	github.com/luminyra/moor v0.4.2
 	github.com/luminyra/murmur/api v0.2.0
 	github.com/luminyra/murmur/event v0.2.0
-	github.com/luminyra/murmur/sdk v0.3.0
+	github.com/luminyra/murmur/sdk/go v0.1.0
 	github.com/luminyra/resil v0.8.1
 	github.com/luminyra/seal v0.11.0
 	github.com/luminyra/till/api v0.7.0
 	github.com/luminyra/till/event v0.3.0
-	github.com/luminyra/till/sdk v0.10.0
+	github.com/luminyra/till/sdk/go v0.1.0
 	github.com/luminyra/toll v0.5.0
 	github.com/luminyra/vane v0.2.2
 	github.com/luminyra/ward/event v0.6.0
-	github.com/luminyra/ward/sdk v0.15.0
-	github.com/luminyra/weir/sdk v0.2.0
-	github.com/luminyra/weir/sdk/meter v0.1.0
+	github.com/luminyra/ward/sdk/go v0.1.0
+	github.com/luminyra/weir/sdk/go v0.1.0
+	github.com/luminyra/weir/sdk/go/meter v0.1.0
 	github.com/nats-io/nats.go v1.56.0
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12

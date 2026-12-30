@@ -18,7 +18,7 @@ import (
 	"time"
 
 	cratev1 "github.com/luminyra/crate/api/gen/go/crate/v1"
-	crate "github.com/luminyra/crate/sdk"
+	crate "github.com/luminyra/crate/sdk/go"
 	murmurv1 "github.com/luminyra/murmur/api/gen/go/murmur/v1"
 	"github.com/luminyra/murmur/event"
 	"google.golang.org/grpc"

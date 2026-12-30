@@ -8,7 +8,7 @@ import (
 
 	"github.com/luminyra/dove"
 	dovenats "github.com/luminyra/dove/nats"
-	murmur "github.com/luminyra/murmur/sdk"
+	murmur "github.com/luminyra/murmur/sdk/go"
 	"github.com/luminyra/resil"
 	"github.com/nats-io/nats.go"
 )

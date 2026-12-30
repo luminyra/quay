@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/luminyra/till/sdk/usage"
-	ward "github.com/luminyra/ward/sdk"
-	weir "github.com/luminyra/weir/sdk"
+	"github.com/luminyra/till/sdk/go/usage"
+	ward "github.com/luminyra/ward/sdk/go"
+	weir "github.com/luminyra/weir/sdk/go"
 )
 
 // testApp is an app whose weir answers with h.

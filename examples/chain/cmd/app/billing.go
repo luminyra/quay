@@ -7,11 +7,11 @@ import (
 	"strings"
 	"time"
 
-	bell "github.com/luminyra/bell/sdk"
+	bell "github.com/luminyra/bell/sdk/go"
 	paymentv1 "github.com/luminyra/till/api/gen/go/till/payment/v1"
-	"github.com/luminyra/till/sdk/usage"
+	"github.com/luminyra/till/sdk/go/usage"
 	"github.com/luminyra/toll"
-	weir "github.com/luminyra/weir/sdk"
+	weir "github.com/luminyra/weir/sdk/go"
 )
 
 // currency is the app's own, which its packs in till credit: MCU, millionths
@@ -19,7 +19,7 @@ import (
 const currency = "MCU"
 
 // charging is how the app charges. Its times are short for the checks to
-// see their ends; till/sdk/usage has defaults for an app that people use.
+// see their ends; till/sdk/go/usage has defaults for an app that people use.
 func (a *app) charging() usage.Config {
 	return usage.Config{CallTimeout: 20 * time.Second, Grace: 10 * time.Second, UnknownGrace: 10 * time.Second, Settled: a.settled}
 }

@@ -8,7 +8,7 @@
 //
 // weir knows what a request cost and till keeps the credit, but neither
 // knows of the other. The app connects them with their SDKs: weir/sdk gives
-// each request a trace and reads what it cost, till/sdk/usage holds and takes
+// each request a trace and reads what it cost, till/sdk/go/usage holds and takes
 // that much, and billing.go says what a request may cost. It stands between
 // crate and murmur in the same way, in posts.go.
 //
@@ -36,20 +36,20 @@ import (
 	"syscall"
 	"time"
 
-	bell "github.com/luminyra/bell/sdk"
+	bell "github.com/luminyra/bell/sdk/go"
 	"github.com/luminyra/cask/postgres"
-	crate "github.com/luminyra/crate/sdk"
-	mast "github.com/luminyra/mast/sdk"
-	murmur "github.com/luminyra/murmur/sdk"
+	crate "github.com/luminyra/crate/sdk/go"
+	mast "github.com/luminyra/mast/sdk/go"
+	murmur "github.com/luminyra/murmur/sdk/go"
 	"github.com/luminyra/seal"
 	"github.com/luminyra/till/event"
-	till "github.com/luminyra/till/sdk"
-	"github.com/luminyra/till/sdk/usage"
+	till "github.com/luminyra/till/sdk/go"
+	"github.com/luminyra/till/sdk/go/usage"
 	"github.com/luminyra/toll"
 	"github.com/luminyra/vane"
-	ward "github.com/luminyra/ward/sdk"
-	weir "github.com/luminyra/weir/sdk"
-	"github.com/luminyra/weir/sdk/meter"
+	ward "github.com/luminyra/ward/sdk/go"
+	weir "github.com/luminyra/weir/sdk/go"
+	"github.com/luminyra/weir/sdk/go/meter"
 )
 
 type app struct {
