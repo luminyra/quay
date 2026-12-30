@@ -5,7 +5,7 @@ GO ?= go
 COVER_MIN ?= 92
 COUNT ?= 10
 # examples/chain is a module of its own, which ../go.work does not list.
-MODULES := . examples/chain
+MODULES := . sdk examples/chain
 
 # Inside the Luminyra workspace, build against the local libraries in
 # ../go.work; a standalone checkout uses the versions in go.mod.
@@ -13,7 +13,7 @@ WORKSPACE := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))../go.work)
 export GOWORK ?= $(if $(wildcard $(WORKSPACE)),$(WORKSPACE),off)
 
 .DEFAULT_GOAL := help
-.PHONY: help fmt fmt-check tidy vet fix test integration cover check vuln bench build run image
+.PHONY: help fmt fmt-check tidy vet fix test sdk-test integration cover check vuln bench build run image
 
 help: ## List targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-z-]+:.*## / { printf "  %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -61,7 +61,10 @@ vuln: ## Scan for reachable vulnerabilities
 	$(call in_modules,govulncheck ./...)
 
 
-check: fmt-check tidy vet fix cover ## Run the repository checks
+sdk-test: ## Exercise the separate control-plane SDK outside go.work
+	cd sdk && GOWORK=off $(GO) test -race -count=1 ./...
+
+check: fmt-check tidy vet fix sdk-test cover ## Run the repository checks
 
 bench: ## Benchmark the hot paths
 	$(GO) test -run='^$$' -bench=. -benchmem -count=$(COUNT) ./internal/...

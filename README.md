@@ -62,6 +62,8 @@ curl localhost:9901/metrics
 
 `examples/quay.toml` contains a demo API key that is public knowledge. Make your own with `quay apikey`.
 
+The [Go control-plane SDK](sdk/README.md) supports administrative automation and gateway synchronization.
+
 ## Commands
 
 | Command | Does |
