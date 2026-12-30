@@ -299,8 +299,14 @@ func (c *controlClient) checkVariables(doc release.Document) error {
 		return nil
 	}
 	var secrets []string
-	if file, err := os.ReadFile(c.file); err == nil {
-		secrets = config.SecretReferences(file)
+	if c.file != "" {
+		file, err := os.ReadFile(c.file)
+		if err == nil {
+			secrets, err = config.SecretReferences(file)
+		}
+		if err != nil {
+			return fmt.Errorf("it refers to %s, and this gateway's own file: %w", strings.Join(names, ", "), err)
+		}
 	}
 	var own, others []string
 	for _, name := range names {

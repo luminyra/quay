@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - What `external_auth` grants with `upstream_headers` always reaches the backend, and a client's header or trailer that spells such a name with `_` for `-` does not.
 - `circuit_breaker` no longer counts what a client brings about: its own `Grpc-Timeout` or `Connect-Timeout-Ms`, or a slow request body. Neither does outlier ejection.
 - `GET /config` masks every setting that is a secret, `control.key` and the credentials in `shared_store.nats.url` among them, and the user and password of any address.
+- A gateway refuses published revisions that refer to variables when it cannot tell which variables the secrets in its own file refer to, and finds them also beside references without quotes.
 
 ## [0.26.0] - 2026-12-31
 

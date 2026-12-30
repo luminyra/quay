@@ -66,22 +66,33 @@ func TestControlVariablesValid(t *testing.T) {
 }
 
 func TestSecretReferences(t *testing.T) {
-	got := SecretReferences([]byte(`
+	got, err := SecretReferences([]byte(`
+trusted_proxies = ${PROXIES}
+shared_store = ${STORE}
+discovery.${NAME}.consul.token = "${CONSUL_TOKEN}"
 [admin]
 address = "${ADMIN_ADDRESS}"
-write_token = "${ADMIN_TOKEN}"
+write_token = "prefix-${ADMIN_TOKEN}"
+allow_remote = ${REMOTE} # not ${UNUSED}
+[limits]
+max_requests = ${MAX_REQUESTS}
 [control]
 url = "${CONTROL_URL}"
 key = "${NODE_KEY}"
 [[auth.providers]]
 name = "h"
-hmac.keys = [{id = "a", secret = "${SIGNING}"}]
+hmac.keys = [{id = "a", secret = "${SIGNING}"}, {id = "b", secret = ${QUOTED}}, {id = "$${LITERAL}", secret = "$${LITERAL}"}]
 `))
+	if err != nil {
+		t.Fatal(err)
+	}
 	slices.Sort(got)
-	if strings.Join(got, " ") != "ADMIN_TOKEN NODE_KEY SIGNING" {
+	if strings.Join(got, " ") != "ADMIN_TOKEN CONSUL_TOKEN NODE_KEY QUOTED SIGNING STORE" {
 		t.Errorf("SecretReferences = %v", got)
 	}
-	if got := SecretReferences([]byte("= broken")); got != nil {
-		t.Errorf("of a broken file: %v", got)
+	for _, unclear := range []string{"= broken", "${SECTION}\n[admin]\nwrite_token = \"${ADMIN_TOKEN}\"\n", "a = \"${OPEN\""} {
+		if got, err := SecretReferences([]byte(unclear)); err == nil {
+			t.Errorf("of %q: %v", unclear, got)
+		}
 	}
 }

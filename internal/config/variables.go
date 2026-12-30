@@ -1,9 +1,11 @@
 package config
 
 import (
+	"fmt"
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -63,17 +65,34 @@ func (c Control) MayRead(name string) bool {
 // SecretReferences returns the names that the settings tagged secret in a
 // configuration file refer to, such as the write token of write_token =
 // "${ADMIN_TOKEN}". They are as much quay's own as those of [OwnVariable]. A
-// file that is no TOML has none; loading it says what is wrong.
-func SecretReferences(file []byte) []string {
-	var doc map[string]any
-	if toml.Unmarshal(file, &doc) != nil {
-		return nil
-	}
+// reference without quotes that stands for a whole section counts if such a
+// setting can be in it. The error is for a file in which it cannot tell what
+// the references stand for, so that a caller must take all for secret.
+func SecretReferences(file []byte) ([]string, error) {
+	// With a number in the place of each reference a file can be read whether
+	// the reference has quotes around it or not.
+	const first = 730_000_000_000_000_000
 	var names []string
+	var doc map[string]any
+	err := conf.Expand(toml.Unmarshal, func(name string) (string, bool) {
+		i := slices.Index(names, name)
+		if i < 0 {
+			i, names = len(names), append(names, name)
+		}
+		return strconv.Itoa(first + i), true
+	})(file, &doc)
+	if err != nil {
+		return nil, fmt.Errorf("cannot tell which variables its secrets refer to; put quotes around references that stand for text: %w", err)
+	}
+	var secrets []string
 	collectSecrets(reflect.TypeFor[Config](), doc, false, func(value string) {
-		names = append(names, References([]byte(value))...)
+		for i, name := range names {
+			if strings.Contains(value, strconv.Itoa(first+i)) && !slices.Contains(secrets, name) {
+				secrets = append(secrets, name)
+			}
+		}
 	})
-	return names
+	return secrets, nil
 }
 
 func collectSecrets(t reflect.Type, v any, secret bool, found func(string)) {
@@ -81,15 +100,12 @@ func collectSecrets(t reflect.Type, v any, secret bool, found func(string)) {
 		t = t.Elem()
 	}
 	switch v := v.(type) {
-	case string:
-		if secret {
-			found(v)
-		}
 	case []any:
 		if t.Kind() == reflect.Slice {
-			for _, item := range v {
-				collectSecrets(t.Elem(), item, secret, found)
-			}
+			t = t.Elem()
+		}
+		for _, item := range v {
+			collectSecrets(t, item, secret, found)
 		}
 	case map[string]any:
 		for key, item := range v {
@@ -99,10 +115,31 @@ func collectSecrets(t reflect.Type, v any, secret bool, found func(string)) {
 			case reflect.Struct:
 				if f, ok := fieldOf(t, key); ok {
 					collectSecrets(f.Type, item, secret || f.Tag.Get("secret") == "true", found)
+				} else { // the name of the setting is a reference
+					collectSecrets(t, item, true, found)
 				}
+			default:
+				collectSecrets(t, item, true, found)
 			}
 		}
+	default:
+		if secret || holdsSecrets(t) {
+			found(fmt.Sprint(v))
+		}
 	}
+}
+
+// holdsSecrets reports whether a setting tagged secret is inside t.
+func holdsSecrets(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Pointer, reflect.Slice, reflect.Map:
+		return holdsSecrets(t.Elem())
+	case reflect.Struct:
+		return slices.ContainsFunc(reflect.VisibleFields(t), func(f reflect.StructField) bool {
+			return f.Tag.Get("toml") != "-" && f.IsExported() && (f.Tag.Get("secret") == "true" || holdsSecrets(f.Type))
+		})
+	}
+	return false
 }
 
 // fieldOf returns the field of t that the file calls key, also one of an
