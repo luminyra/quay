@@ -901,7 +901,7 @@ curl localhost:8080/v1/echo/hello
 go run ./cmd/quay ctl nodes                                       # gateway-1 runs revision 1
 ```
 
-The keys in `examples/control` are public knowledge. Make your own with `quay apikey -role`.
+The keys in `examples/control` are public knowledge, and a control plane that listens on more than loopback refuses to start with them. Make your own with `quay apikey -role`.
 
 ### What stays in the gateway's file
 
@@ -948,8 +948,8 @@ issuer = "https://auth.example.com"
 app = "0193a4c2-7d1e-7c3a-9b1f-2a3b4c5d6e7f"   # the console's ward app, in lower case as ward writes it
 
 [[keys]]                              # quay apikey -role node -name gateways
-id = "eEyiAtar2DBW"
-sha256 = "2d98b8696259ed72b9dbfe577d55f1a43ffb1901bbad00c3fcbcb5e8dcdd29c0"
+id = "<id>"                           # both as the command prints them
+sha256 = "<sha256>"
 name = "gateways"
 role = "node"
 

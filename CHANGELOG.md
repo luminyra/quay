@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A request body that arrives so slowly that the route's time runs out is answered with 408 instead of 504.
 - quay acts on a request's `Connection` header before the route's policies. The headers it names are neither read by a policy nor passed on, except those that say where a request came from.
 - Trailers of an HTTP/1 request that its `Trailer` header does not announce are dropped.
+- `quay control` refuses to start with a key of `examples/control` unless `http.address` is a loopback address.
 
 ### Security
 

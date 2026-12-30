@@ -5,6 +5,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -76,6 +79,20 @@ type Mirroring struct {
 	Interval time.Duration `toml:"interval"`
 }
 
+// demoKeys are the SHA-256 hashes of the keys in examples/control, which
+// everybody can read.
+var demoKeys = []string{
+	"7e0f6edc1fe6a3c46602557f15a0391807b63963c4facdc38ebb6acddb958745",
+	"2d98b8696259ed72b9dbfe577d55f1a43ffb1901bbad00c3fcbcb5e8dcdd29c0",
+}
+
+// loopback reports whether only this machine reaches a listener at address.
+func loopback(address string) bool {
+	host, _, err := net.SplitHostPort(address)
+	ip, ipErr := netip.ParseAddr(host)
+	return err == nil && (host == "localhost" || ipErr == nil && ip.Unmap().IsLoopback())
+}
+
 // Validate reports every problem at once.
 func (c Config) Validate() error {
 	var errs []error
@@ -117,6 +134,8 @@ func (c Config) Validate() error {
 		ids[k.ID] = true
 		if b, err := hex.DecodeString(k.SHA256); err != nil || len(b) != sha256.Size {
 			add(f+".sha256", "must be the hex of a SHA-256, as quay apikey prints it")
+		} else if slices.Contains(demoKeys, strings.ToLower(k.SHA256)) && !loopback(c.HTTP.Address) {
+			add(f+".sha256", "is that of a public key of examples/control, for a loopback http.address only; make your own with quay apikey")
 		}
 		if k.Name == "" {
 			add(f+".name", "is required")
