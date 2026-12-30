@@ -25,6 +25,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Published revisions cannot refer to quay's own settings and secrets, such as `${QUAY_CONTROL_KEY}`, or to the variables behind secrets in the gateway's file. A gateway that runs such a revision keeps its cached one only if that does not refer to them either, so publish a revision without them before upgrading.
 
+## [sdk 0.1.0] - 2026-12-31
+
+Released as `sdk/v0.1.0`.
+
+### Added
+
+- sdk: The first release of `github.com/luminyra/quay/sdk`, a client of the control plane with typed resources, revisions and nodes.
+
 ## [0.25.0] - 2026-12-30
 
 Released as `v0.25.0`.
