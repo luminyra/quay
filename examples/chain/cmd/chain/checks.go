@@ -7,7 +7,9 @@ import (
 	"net/url"
 	"time"
 
+	tillevent "github.com/luminyra/till/event"
 	"github.com/luminyra/till/sdk/usage"
+	"github.com/nats-io/nats.go"
 )
 
 // same fails unless got is want.
@@ -95,40 +97,51 @@ func (s *suite) usage(query string) ([]map[string]any, error) {
 	return page.Requests, nil
 }
 
-// buy buys a pack as the user, pays it at the fake Stripe and waits for the
-// credit. It returns till's payment.
-func (s *suite) buy(u *user, pack string, credit int64) (answer, error) {
+// grant has the app's backend give a user credit, which a payment would: till
+// takes none without a provider.
+func (s *suite) grant(u *user, amount int64) error {
 	before, err := s.balance(u)
 	if err != nil {
-		return answer{}, err
+		return err
 	}
-	p, err := s.order(u, pack)
+	a, err := s.till("POST", "/v1/customers/"+u.id+"/balances/MCU:grant", map[string]any{"amount": amount, "idempotencyKey": s.id("grant-" + u.id), "reason": "Trial"})
+	if err := errors.Join(err, same("the grant", a.status, 200)); err != nil {
+		return fmt.Errorf("%w: %s", err, a)
+	}
+	b, err := s.balance(u)
+	return errors.Join(err, same("balance", b.balance, before.balance+amount))
+}
+
+// tell publishes an event as till does. It is of what till cannot do here, or
+// not yet, and has bell, mast and the app take it by till's contract.
+func (s *suite) tell(id string, typ tillevent.Type, data any) error {
+	js, done, err := s.streams()
 	if err != nil {
-		return p, err
+		return err
 	}
-	if err := s.confirm(p, "pm_card_visa"); err != nil {
-		return p, err
+	defer done()
+	body, err := json.Marshal(tillevent.Message[any]{Type: typ, Timestamp: s.now().UTC(), Data: data})
+	if err != nil {
+		return err
 	}
-	return p, eventually(s.ctx, 20*time.Second, func() error {
-		b, err := s.balance(u)
-		return errors.Join(err, same("balance", b.balance, before.balance+credit))
-	})
+	m := nats.NewMsg(tillevent.Subject("", s.app, typ))
+	m.Data = body
+	m.Header.Set("Dove-Id", id)
+	m.Header.Set(tillevent.HeaderType, string(typ))
+	m.Header.Set(tillevent.HeaderApp, s.app)
+	return eventually(s.ctx, 20*time.Second, func() error { _, err := js.PublishMsg(s.ctx, m); return err })
 }
 
-func (s *suite) order(u *user, pack string) (answer, error) {
-	p, err := u.as(s.ctx, "POST", payURL+"/v1/payments", map[string]any{"customerId": u.id, "pack": pack, "idempotencyKey": s.id("order-" + u.id)})
-	if err == nil && (p.status != 200 || p.str("clientSecret") == "") {
-		err = fmt.Errorf("till made no payment: %s", p)
-	}
-	return p, err
+// payment is a pack of 5 USD that a user paid for, as till's events have it.
+func (s *suite) payment(u *user, id string) tillevent.PaymentData {
+	return tillevent.PaymentData{AppID: s.app, UserID: u.id, Payment: tillevent.Payment{ID: id, CustomerID: u.id, Purpose: "top_up", Amount: 500, Currency: "usd",
+		Status: "succeeded", Description: "5 USD of credit", Pack: "usd-5", Credit: 5_000_000, CreditCurrency: "mcu", CreateTime: s.now().UTC(), SucceedTime: s.now().UTC()}}
 }
 
-func (s *suite) confirm(p answer, card string) error {
-	a, err := call(s.ctx, "POST", local(portStripe, "/fake/payment_intents/"+p.str("clientSecret")+"/confirm"), nil, url.Values{"payment_method": {card}})
-	if err == nil && a.status/100 != 2 && card == "pm_card_visa" {
-		err = fmt.Errorf("the fake Stripe: %s", a)
-	}
-	return err
+// tellPaid tells that a user paid, and returns the ID of the payment.
+func (s *suite) tellPaid(u *user) (string, error) {
+	id := s.id("pay")
+	return id, s.tell("evt-"+id, tillevent.PaymentSucceeded, s.payment(u, id))
 }
 
 // priced is what a request costs in MCU at a price per million tokens.

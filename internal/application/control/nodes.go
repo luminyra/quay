@@ -6,6 +6,7 @@ import (
 	"time"
 
 	domain "github.com/luminyra/quay/internal/domain/control"
+	"github.com/luminyra/quay/internal/release"
 )
 
 // NodeSync coordinates gateway long-poll configuration delivery and gateway
@@ -27,15 +28,17 @@ func NewNodeSync(store Store, hub *Hub, longPoll time.Duration) *NodeSync {
 
 // PollResult is the outcome of a gateway's config poll.
 type PollResult struct {
-	Revision    int64
+	release.Position
 	NotModified bool
 	Document    domain.Revision
 }
 
 // PollConfig records that gateway name polled from remoteHost, waits up to
-// min(wait, longPoll) for an active revision differing from have, and returns
-// either NotModified, the new revision, or domain.ErrNothingPublished.
-func (s *NodeSync) PollConfig(ctx context.Context, name, remoteHost string, have int64, wait time.Duration) (PollResult, error) {
+// min(wait, longPoll) for an active revision newer than have, and returns
+// either NotModified, the new revision, or domain.ErrNothingPublished. A
+// gateway from before epochs gives none, a nil epoch, and is taken to have a
+// revision of the current one.
+func (s *NodeSync) PollConfig(ctx context.Context, name, remoteHost string, revision int64, epoch *int64, wait time.Duration) (PollResult, error) {
 	if !domain.ValidNodeName(name) {
 		return PollResult{}, domain.InvalidParameter("node", "must name the gateway: letters, digits, '.', '_', ':' and '-'")
 	}
@@ -51,29 +54,37 @@ func (s *NodeSync) PollConfig(ctx context.Context, name, remoteHost string, have
 		return PollResult{}, err
 	}
 	// Learn the active revision before the wait can end.
-	if _, _, err := s.hub.Current(ctx); err != nil {
+	current, _, err := s.hub.Current(ctx)
+	if err != nil {
+		return PollResult{}, err
+	}
+	have := release.Position{Epoch: current.Epoch, Revision: revision}
+	if epoch != nil {
+		have.Epoch = *epoch
+	}
+	if err := s.hub.CatchUp(ctx, name, have); err != nil {
 		return PollResult{}, err
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	n, err := s.hub.Wait(waitCtx, have)
+	p, err := s.hub.Wait(waitCtx, have)
 	if err != nil {
 		return PollResult{}, err
 	}
 	if ctx.Err() != nil {
 		return PollResult{}, nil
 	}
-	if n == 0 {
+	if p.Revision == 0 {
 		return PollResult{}, domain.ErrNothingPublished
 	}
-	if n == have {
-		return PollResult{Revision: n, NotModified: true}, nil
+	if !p.After(have) {
+		return PollResult{Position: p, NotModified: true}, nil
 	}
-	rev, err := s.store.Revision(ctx, n)
+	rev, err := s.store.Revision(ctx, p.Revision)
 	if err != nil {
 		return PollResult{}, err
 	}
-	return PollResult{Revision: n, Document: rev}, nil
+	return PollResult{Position: p, Document: rev}, nil
 }
 
 // LongPoll returns the configured maximum long-poll duration.

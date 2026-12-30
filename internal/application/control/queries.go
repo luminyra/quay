@@ -8,6 +8,7 @@ import (
 	"time"
 
 	domain "github.com/luminyra/quay/internal/domain/control"
+	"github.com/luminyra/quay/internal/release"
 )
 
 // QueryOptions configures read-side projections.
@@ -121,9 +122,9 @@ func (q *Queries) Overview(ctx context.Context) (Overview, error) {
 	if err != nil {
 		return Overview{}, err
 	}
-	var active int64
-	if rev != nil {
-		active = rev.Number
+	active, err := q.store.Position(ctx)
+	if err != nil {
+		return Overview{}, err
 	}
 	nodes, err := q.nodeViews(ctx, active)
 	if err != nil {
@@ -313,7 +314,7 @@ func (q *Queries) RevisionDiff(ctx context.Context, n, against int64) (RevisionD
 
 // ListNodes returns every known gateway with its state against the active revision.
 func (q *Queries) ListNodes(ctx context.Context) (NodeList, error) {
-	active, err := q.store.Active(ctx)
+	active, err := q.store.Position(ctx)
 	if err != nil {
 		return NodeList{}, err
 	}
@@ -321,10 +322,10 @@ func (q *Queries) ListNodes(ctx context.Context) (NodeList, error) {
 	if err != nil {
 		return NodeList{}, err
 	}
-	return NodeList{Items: nodes, Active: active}, nil
+	return NodeList{Items: nodes, Active: active.Revision}, nil
 }
 
-func (q *Queries) nodeViews(ctx context.Context, active int64) ([]domain.NodeView, error) {
+func (q *Queries) nodeViews(ctx context.Context, active release.Position) ([]domain.NodeView, error) {
 	nodes, err := q.store.Nodes(ctx)
 	if err != nil {
 		return nil, err

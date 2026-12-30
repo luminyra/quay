@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/luminyra/quay/internal/release"
 )
 
 func TestDraftResourceAggregate(t *testing.T) {
@@ -40,6 +42,7 @@ func TestClassifyNodeAndClipText(t *testing.T) {
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	cutoff := now.Add(-time.Minute)
 
+	const epoch = 7
 	cases := []struct {
 		name   string
 		node   Node
@@ -47,13 +50,15 @@ func TestClassifyNodeAndClipText(t *testing.T) {
 		want   NodeState
 	}{
 		{"offline", Node{SeenAt: cutoff.Add(-time.Second), Revision: 3}, 3, NodeOffline},
+		{"current in this epoch", Node{SeenAt: now, Revision: 3, Epoch: epoch}, 3, NodeCurrent},
+		{"behind an epoch", Node{SeenAt: now, Revision: 3, Epoch: epoch - 1}, 3, NodeBehind},
 		{"current", Node{SeenAt: now, Revision: 3}, 3, NodeCurrent},
 		{"failing", Node{SeenAt: now, Revision: 2, RejectedRevision: 3}, 3, NodeFailing},
 		{"behind", Node{SeenAt: now, Revision: 2}, 3, NodeBehind},
 		{"zero active not failing", Node{SeenAt: now, Revision: 1, RejectedRevision: 0}, 0, NodeBehind},
 	}
 	for _, tc := range cases {
-		if got := ClassifyNode(tc.node, tc.active, cutoff); got != tc.want {
+		if got := ClassifyNode(tc.node, release.Position{Epoch: epoch, Revision: tc.active}, cutoff); got != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
 		}
 	}

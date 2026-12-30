@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,15 +23,13 @@ import (
 	"github.com/luminyra/mint"
 	"github.com/luminyra/quay/internal/config"
 	"github.com/luminyra/quay/internal/problem"
+	"github.com/luminyra/quay/internal/release"
 	"github.com/luminyra/resil"
 )
 
 // controlWait is how long a gateway asks the control plane to hold its
 // request for a new revision.
 const controlWait = 30 * time.Second
-
-// cacheHeader starts the cache file, followed by the revision's number.
-const cacheHeader = "# quay control revision "
 
 // controlClient takes auth.providers, client_policies, clusters, routes and site_sets from
 // a control plane: it fetches the active revision, follows new ones by long polling,
@@ -44,23 +43,29 @@ type controlClient struct {
 	lookup  func(string) (string, bool)
 	client  *http.Client
 	runs    []func(context.Context) error
+	// file is the configuration file, whose secrets a published document
+	// may not refer to.
+	file string
 	// offline reads the cache alone, as quay check does.
 	offline bool
 
-	mu       sync.Mutex
-	logger   *slog.Logger
-	early    []func(*slog.Logger) // what happened before setLogger
-	document []byte               // of revision
-	revision int64
-	applied  int64
-	rejected int64
-	failure  string
-	report   chan struct{}
+	// follower has the revisions: fetched, applied and refused.
+	follower release.Follower
+	begin    sync.Mutex // guards begun
+	begun    bool
+
+	mu      sync.Mutex
+	logger  *slog.Logger
+	logging bool                 // setLogger was called
+	early   []func(*slog.Logger) // what happened before that
+	warned  []string             // the variables that a warning named
+	report  chan struct{}
+	settled chan struct{} // a revision was refused: go back to the last good one
 }
 
 func newControlClient(cfg config.Control, version string, lookup func(string) (string, bool)) (*controlClient, error) {
 	c := &controlClient{cfg: cfg, node: cfg.Node, version: version, started: time.Now(), lookup: lookup,
-		logger: slog.Default(), report: make(chan struct{}, 1)}
+		logger: slog.Default(), report: make(chan struct{}, 1), settled: make(chan struct{}, 1)}
 	if c.node == "" {
 		host, err := os.Hostname()
 		if err != nil {
@@ -103,11 +108,24 @@ func newControlClient(cfg config.Control, version string, lookup func(string) (s
 
 func (c *controlClient) setLogger(l *slog.Logger) {
 	c.mu.Lock()
-	c.logger = l
+	c.logger, c.logging = l, true
 	early := c.early
 	c.early = nil
 	c.mu.Unlock()
 	for _, fn := range early {
+		fn(l)
+	}
+}
+
+// tell logs with fn, now or once setLogger is called.
+func (c *controlClient) tell(fn func(*slog.Logger)) {
+	c.mu.Lock()
+	l, now := c.logger, c.logging
+	if !now {
+		c.early = append(c.early, fn)
+	}
+	c.mu.Unlock()
+	if now {
 		fn(l)
 	}
 }
@@ -149,35 +167,41 @@ func (c *controlClient) do(ctx context.Context, method, path string, body io.Rea
 // errNothingPublished reports a control plane without a revision.
 var errNothingPublished = errors.New("the control plane has no published revision")
 
-// fetch asks for a revision other than have, waiting up to wait for one. It
-// returns 0 when there is none newer.
-func (c *controlClient) fetch(ctx context.Context, have int64, wait time.Duration) (int64, []byte, error) {
-	q := url.Values{"node": {c.node}, "revision": {strconv.FormatInt(have, 10)}, "wait": {wait.String()}}
+// fetch asks for a revision newer than have, waiting up to wait for one. It
+// returns false when there is none. What it returns may be older all the same:
+// a control plane from before epochs answers with any other revision.
+func (c *controlClient) fetch(ctx context.Context, have release.Position, wait time.Duration) (release.Document, bool, error) {
+	q := url.Values{"node": {c.node}, "revision": {strconv.FormatInt(have.Revision, 10)},
+		"epoch": {strconv.FormatInt(have.Epoch, 10)}, "wait": {wait.String()}}
+	var none release.Document
 	resp, err := c.do(ctx, http.MethodGet, "/v1/node/config?"+q.Encode(), nil)
 	if err != nil {
-		return 0, nil, err
+		return none, false, err
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxConfigBytes+1))
 	switch {
 	case err != nil:
-		return 0, nil, err
+		return none, false, err
 	case resp.StatusCode == http.StatusNotModified:
-		return 0, nil, nil
+		return none, false, nil
 	case resp.StatusCode != http.StatusOK:
 		// Any other 404 is not the control plane's API.
 		if p, _ := problem.Read(data); p.Reason() == problem.NothingPublished {
-			return 0, nil, errNothingPublished
+			return none, false, errNothingPublished
 		}
-		return 0, nil, fmt.Errorf("the control plane answered %s: %s", resp.Status, message(data))
+		return none, false, fmt.Errorf("the control plane answered %s: %s", resp.Status, message(data))
 	case len(data) > maxConfigBytes:
-		return 0, nil, errors.New("the control plane sent a document larger than 1 MiB")
+		return none, false, errors.New("the control plane sent a document larger than 1 MiB")
 	}
-	n, err := strconv.ParseInt(resp.Header.Get("Quay-Revision"), 10, 64)
-	if err != nil || n <= 0 {
-		return 0, nil, errors.New("the control plane sent no Quay-Revision")
+	p, err := release.Parse(resp.Header.Get(release.RevisionHeader), resp.Header.Get(release.EpochHeader))
+	if err != nil {
+		return none, false, fmt.Errorf("the control plane sent %w", err)
 	}
-	return n, data, nil
+	if p.Epoch == 0 {
+		p.Epoch = have.Epoch // it knows of none, so its numbers alone tell
+	}
+	return release.Document{Position: p, Data: data}, true, nil
 }
 
 func message(data []byte) string {
@@ -187,148 +211,244 @@ func message(data []byte) string {
 	return strings.TrimSpace(string(data))
 }
 
-// current returns the latest revision, fetching it, or reading the cache,
-// the first time.
-func (c *controlClient) current() (int64, []byte, error) {
-	c.mu.Lock()
-	n, doc := c.revision, c.document
-	c.mu.Unlock()
-	if doc != nil {
-		return n, doc, nil
+// start fetches the active revision and reads the cache, the first time.
+func (c *controlClient) start() error {
+	c.begin.Lock()
+	defer c.begin.Unlock()
+	if c.begun {
+		return nil
 	}
-	var err error
+	cached, cacheErr := c.readCache()
 	if c.offline {
-		err = errors.New("not asked: quay check reads the cache alone")
-	} else {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		n, doc, err = c.fetch(ctx, 0, 0)
-	}
-	if err != nil {
-		if c.offline {
-			n, doc, err = c.readCache()
-			if err != nil {
-				return 0, nil, nil
-			}
-			return n, doc, nil
+		if cacheErr == nil {
+			c.follower.Keep(cached)
 		}
-		cached, cachedDoc, cacheErr := c.readCache()
-		if cacheErr != nil {
-			// The cache's error only explains; wrapping two errors would make
-			// conf report them as separate problems.
-			return 0, nil, fmt.Errorf("control plane at %s: %w; and no cache: %v", c.cfg.URL, err, cacheErr)
-		}
-		warn := func(l *slog.Logger) {
-			l.Warn("control plane unreachable; starting on the cached revision", slog.Int64("revision", cached), slog.Any("error", err))
-		}
-		c.mu.Lock()
-		c.early = append(c.early, warn)
-		c.mu.Unlock()
-		n, doc = cached, cachedDoc
+		c.begun = true
+		return nil
 	}
-	c.mu.Lock()
-	if c.document == nil {
-		c.revision, c.document = n, doc
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	got, _, err := c.fetch(ctx, release.Position{}, 0)
+	switch {
+	case err != nil && cacheErr != nil:
+		// The cache's error only explains; wrapping two errors would make
+		// conf report them as separate problems.
+		return fmt.Errorf("control plane at %s: %w; and no cache: %v", c.cfg.URL, err, cacheErr)
+	case err != nil:
+		c.follower.Keep(cached)
+		c.tell(func(l *slog.Logger) {
+			l.Warn("control plane unreachable; starting on the cached revision", slog.Int64("revision", cached.Revision), slog.Any("error", err))
+		})
+	case cacheErr != nil:
+		c.follower.Offer(got)
+	default:
+		if got.Epoch == 0 {
+			got.Epoch = cached.Epoch
+		}
+		if got.Position == cached.Position {
+			cached = got
+		}
+		c.follower.Keep(cached)
+		if !c.follower.Offer(got) && got.Position != cached.Position {
+			c.tell(func(l *slog.Logger) { c.refuseOlder(l, got.Position) })
+		}
 	}
-	n, doc = c.revision, c.document
-	c.mu.Unlock()
-	return n, doc, nil
+	c.begun = true
+	return nil
+}
+
+func (c *controlClient) refuseOlder(l *slog.Logger, got release.Position) {
+	l.Warn("the control plane has an older revision than this gateway, which stays; if its database was restored, start a new history with quay ctl new-history",
+		slog.Int64("revision", got.Revision), slog.Int64("newest_seen", c.follower.Seen().Revision))
 }
 
 // source fills auth.providers, client_policies, clusters, routes and site_sets from the
-// latest revision, with ${NAME} references filled from the environment.
-func (c *controlClient) source(cfg any) error {
-	n, doc, err := c.current()
-	if err != nil || doc == nil {
+// revision to load, with ${NAME} references filled from the environment.
+func (c *controlClient) source(cfg any) error { return c.fill(cfg, c.follower.Take) }
+
+// preview is source for a load that is not going to be applied.
+func (c *controlClient) preview(cfg any) error { return c.fill(cfg, c.follower.Peek) }
+
+func (c *controlClient) fill(cfg any, pick func() (release.Document, bool)) error {
+	if err := c.start(); err != nil {
 		return err
 	}
-	if err := conf.Expand(config.Decode, c.lookup)(doc, cfg); err != nil {
-		return fmt.Errorf("control plane revision %d: %w", n, err)
+	doc, ok := pick()
+	if !ok {
+		return nil
+	}
+	err := c.checkVariables(doc)
+	if err == nil {
+		err = conf.Expand(config.Decode, c.lookup)(doc.Data, cfg)
+	}
+	if err != nil {
+		return fmt.Errorf("control plane revision %d: %w", doc.Revision, err)
 	}
 	if target, ok := cfg.(*config.Config); ok {
-		target.ControlRevision = n
+		target.ControlRevision, target.ControlEpoch = doc.Revision, doc.Epoch
 	}
 	return nil
 }
 
-// follow waits for new revisions until ctx ends, and calls notify on each.
+// checkVariables refuses a document that refers to variables which are not
+// for whoever publishes: quay's own, which are never, and those that
+// control.variables leaves out.
+func (c *controlClient) checkVariables(doc release.Document) error {
+	names := config.References(doc.Data)
+	if len(names) == 0 {
+		return nil
+	}
+	var secrets []string
+	if file, err := os.ReadFile(c.file); err == nil {
+		secrets = config.SecretReferences(file)
+	}
+	var own, others []string
+	for _, name := range names {
+		switch {
+		case config.OwnVariable(name) || slices.Contains(secrets, name):
+			own = append(own, name)
+		case !c.cfg.MayRead(name):
+			others = append(others, name)
+		}
+	}
+	switch {
+	case len(own) > 0:
+		return fmt.Errorf("it refers to %s: quay's own settings and secrets are not for a published revision", strings.Join(own, ", "))
+	case len(others) > 0:
+		return fmt.Errorf("it refers to %s, which this gateway's control.variables does not allow", strings.Join(others, ", "))
+	case c.cfg.Variables == nil && !c.offline:
+		slices.Sort(names)
+		c.mu.Lock()
+		known := slices.Equal(names, c.warned)
+		c.warned = names
+		c.mu.Unlock()
+		if !known {
+			c.tell(func(l *slog.Logger) {
+				l.Warn("the published revision reads this gateway's environment, of which it may read all but quay's own settings; name what it may read in control.variables",
+					slog.Any("variables", names))
+			})
+		}
+	}
+	return nil
+}
+
+// fallBack has the next load take the last good revision after err kept the
+// fetched one from being applied, and reports whether there is one.
+func (c *controlClient) fallBack(err error) bool {
+	c.refused(release.Position{}, err)
+	if !c.follower.CanFallBack() {
+		return false
+	}
+	doc, _ := c.follower.Peek()
+	r := c.follower.Report()
+	c.tell(func(l *slog.Logger) {
+		l.Error("the control plane's revision cannot be applied; going on with the last good one",
+			slog.Int64("rejected", r.Rejected.Revision), slog.Int64("revision", doc.Revision), slog.String("error", r.Failure))
+	})
+	return true
+}
+
+// follow waits for new revisions until ctx ends, and calls notify on each,
+// and after one was refused, so that the last good one is loaded again.
 func (c *controlClient) follow(ctx context.Context, notify func()) error {
+	var settling sync.WaitGroup
+	defer settling.Wait()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	settling.Go(func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-c.settled:
+				notify()
+			}
+		}
+	})
 	retry := resil.Retry{Delay: time.Second, MaxDelay: 30 * time.Second}
 	failures := 0
+	var older release.Position // the last that a warning named
 	for ctx.Err() == nil {
-		c.mu.Lock()
-		have := c.revision
-		c.mu.Unlock()
-		n, doc, err := c.fetch(ctx, have, controlWait)
-		if err != nil {
+		doc, ok, err := c.fetch(ctx, c.follower.Seen(), controlWait)
+		switch {
+		case err != nil:
 			if ctx.Err() != nil {
 				// Canceled: the gateway is stopping, which is not a failure.
-				break
+				return nil
 			}
 			if !errors.Is(err, errNothingPublished) {
 				c.log().Warn("cannot reach the control plane; the current revision stays", slog.Any("error", err),
 					slog.Duration("retry_in", retry.Backoff(failures+1)))
 			}
-			failures++
-			retry.Wait(ctx, failures)
+		case !ok:
+			failures = 0
 			continue
-		}
-		failures = 0
-		if n == 0 || n == have {
+		case c.follower.Offer(doc):
+			failures = 0
+			c.log().Info("control plane published a revision", slog.Int64("revision", doc.Revision))
+			notify()
 			continue
+		case doc.Position != older:
+			older = doc.Position
+			c.refuseOlder(c.log(), older)
 		}
-		c.mu.Lock()
-		c.revision, c.document = n, doc
-		c.mu.Unlock()
-		c.log().Info("control plane published a revision", slog.Int64("revision", n))
-		notify()
+		failures++
+		retry.Wait(ctx, failures)
 	}
 	return nil
 }
 
-// appliedRevision records that the gateway runs revision n.
-func (c *controlClient) appliedRevision(n int64) {
-	c.mu.Lock()
-	changed := c.applied != n || c.failure != ""
-	c.applied = n
-	if c.rejected <= n {
-		c.rejected, c.failure = 0, ""
-	}
-	doc := c.document
-	same := c.revision == n
-	c.mu.Unlock()
-	if same && c.cfg.Cache != "" {
-		if err := c.writeCache(n, doc); err != nil {
+// fileChanged has the refused revision tried again with each change of the
+// configuration file, which may bring what it lacked.
+func (c *controlClient) fileChanged(ctx context.Context, notify func()) error {
+	first := true // Poll notifies once as it starts
+	return conf.Poll(c.file, 0)(ctx, func() {
+		if !first {
+			c.follower.Retry()
+			notify()
+		}
+		first = false
+	})
+}
+
+// applied records that the gateway runs the revision at p.
+func (c *controlClient) applied(p release.Position) {
+	doc, changed := c.follower.Applied(p)
+	if doc.Data != nil && c.cfg.Cache != "" {
+		if err := writeFile(c.cfg.Cache, release.Encode(doc), 0o600); err != nil {
 			c.log().Warn("control plane revision not cached", slog.Any("error", err))
 		}
 	}
 	if changed {
-		c.signal()
+		nudge(c.report)
 	}
 }
 
-// rejectedRevision records that the gateway could not apply revision n. Zero
-// stands for the latest revision fetched, for an error that came before the
-// configuration, and with it the revision, was known.
-func (c *controlClient) rejectedRevision(n int64, err error) {
-	c.mu.Lock()
-	if n == 0 {
-		n = c.revision
+// refused records that the gateway could not apply the revision at p. The
+// zero position stands for the last one loaded, for an error that came before
+// the configuration, and with it the revision, was known.
+func (c *controlClient) refused(p release.Position, err error) {
+	if c.follower.Refused(p, err) {
+		nudge(c.report)
+		nudge(c.settled)
 	}
-	if n == 0 || n == c.applied {
-		c.mu.Unlock()
-		return
-	}
-	c.rejected, c.failure = n, err.Error()
-	c.mu.Unlock()
-	c.signal()
 }
 
-func (c *controlClient) signal() {
+// nudge wakes the receiver of c, unless it was told already.
+func nudge(c chan struct{}) {
 	select {
-	case c.report <- struct{}{}:
+	case c <- struct{}{}:
 	default:
 	}
+}
+
+// rejection says which revision the gateway refused and why, or "".
+func (c *controlClient) rejection() string {
+	r := c.follower.Report()
+	if r.Failure == "" {
+		return ""
+	}
+	return fmt.Sprintf("control plane revision %d is rejected: %s", r.Rejected.Revision, r.Failure)
 }
 
 // reporter sends what the gateway runs whenever it changes, and every
@@ -349,15 +469,16 @@ func (c *controlClient) reporter(ctx context.Context) error {
 }
 
 func (c *controlClient) send(ctx context.Context) error {
-	c.mu.Lock()
+	r := c.follower.Report()
 	body, _ := json.Marshal(map[string]any{
-		"node": c.node, "quay_version": c.version, "revision": c.applied,
-		"rejected_revision": c.rejected, "error": c.failure, "started_at": c.started.UTC(),
+		"node": c.node, "quay_version": c.version, "revision": r.Applied.Revision,
+		"rejected_revision": r.Rejected.Revision, "error": r.Failure, "started_at": c.started.UTC(),
 	})
-	c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	resp, err := c.do(ctx, http.MethodPost, "/v1/node/report", bytes.NewReader(body))
+	// The epoch goes beside the body, in which a control plane from before
+	// epochs takes no field that it does not know.
+	resp, err := c.do(ctx, http.MethodPost, "/v1/node/report?epoch="+strconv.FormatInt(r.Applied.Epoch, 10), bytes.NewReader(body))
 	if err == nil {
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		resp.Body.Close()
@@ -371,25 +492,19 @@ func (c *controlClient) send(ctx context.Context) error {
 	return err
 }
 
-func (c *controlClient) writeCache(n int64, doc []byte) error {
-	data := append([]byte(cacheHeader+strconv.FormatInt(n, 10)+"\n"), doc...)
-	return writeFile(c.cfg.Cache, data, 0o600)
-}
-
-func (c *controlClient) readCache() (int64, []byte, error) {
+func (c *controlClient) readCache() (release.Document, error) {
 	if c.cfg.Cache == "" {
-		return 0, nil, errors.New("control.cache is not set")
+		return release.Document{}, errors.New("control.cache is not set")
 	}
 	data, err := os.ReadFile(c.cfg.Cache)
 	if err != nil {
-		return 0, nil, err
+		return release.Document{}, err
 	}
-	first, rest, _ := bytes.Cut(data, []byte("\n"))
-	n, err := strconv.ParseInt(strings.TrimPrefix(string(first), cacheHeader), 10, 64)
-	if err != nil || !bytes.HasPrefix(first, []byte(cacheHeader)) {
-		return 0, nil, fmt.Errorf("%s is not a revision that quay cached", c.cfg.Cache)
+	doc, err := release.Decode(data)
+	if err != nil {
+		return doc, fmt.Errorf("%s is %w", c.cfg.Cache, err)
 	}
-	return n, rest, nil
+	return doc, nil
 }
 
 // managedKeys are the keys that a control plane provides, which the file

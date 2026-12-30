@@ -1,6 +1,6 @@
 # The platform from an app's side
 
-An example app, Scribe, on the whole platform, and a program that checks the chain from end to end: sign in at ward, call a model through quay and weir, pay with prepaid credit at till, hear of it from bell, roll out a feature with mast, post files that are at crate to a feed at murmur, and chat at lark, connected through pier. Then it stops, kills and repeats things, and compares the books.
+An example app, Scribe, on the whole platform, and a program that checks the chain from end to end: sign in at ward, call a model through quay and weir, spend prepaid credit at till, hear of it from bell, roll out a feature with mast, post files that are at crate to a feed at murmur, and chat at lark, connected through pier. Then it stops, kills and repeats things, and compares the books.
 
 ```sh
 ./run.sh                  # build, start, check, stop, delete: a few minutes
@@ -11,7 +11,17 @@ An example app, Scribe, on the whole platform, and a program that checks the cha
 
 It needs Go, a running Docker and a C compiler, and about 1 GB of memory. It builds ward, weir, till, bell, mast, crate, murmur, pier, lark, atoll and quay from the repositories beside quay's, with the libraries that the `go.work` there lists; `LUMINYRA_WORKSPACE` names a workspace whose repositories stand in for those that are not beside it. Run it before releasing any of them. CI runs it on the main branches of all of them, every night and for changes here ([`chain.yml`](../../.github/workflows/chain.yml)).
 
-One run at a time: a second one, from any directory, ends before it touches anything. It runs beside [`../platform`](../platform) and anything else: its ports are 27025 to 27222, and its secrets, databases and containers (Compose project `luminyra-chain`) are its own and new each time. Models, Stripe, mail and the chat robot are fakes on this machine; nothing reaches a vendor.
+One run at a time: a second one, from any directory, ends before it touches anything. It runs beside [`../platform`](../platform) and anything else: its ports are 27025 to 27222, and its secrets, databases and containers (Compose project `luminyra-chain`) are its own and new each time. Models, mail and the chat robot are fakes on this machine; nothing reaches a vendor.
+
+## What it does not cover
+
+till has no fake payment provider, and its official test modes take an account, so this till is set up without one. The users' credit is granted by the app's backend. Not covered here, and left to till's own tests and to Stripe's test mode, as with `STRIPE_SECRET_KEY` in [`../platform`](../platform):
+
+- a payment, a declined card, an order sent twice, and a refund;
+- Stripe's webhook, once, repeated or lost, and that till asks for itself then;
+- the events and webhooks that till sends of these. What bell, mast and the app do with them is checked with events that `cmd/chain` publishes by [till's contract](https://github.com/luminyra/till/tree/main/event).
+
+What it checks of payments is that an order is refused as `TILL_UNSUPPORTED` and credits nothing, that a forged event of Stripe's is refused, and that a grant sent several times counts once.
 
 | | |
 | --- | --- |

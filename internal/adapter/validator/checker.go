@@ -75,6 +75,24 @@ func CheckSpec(k domain.Kind, name string, spec domain.Spec) error {
 	return nil
 }
 
+// ownVariables reports references to quay's own settings and secrets, which
+// no gateway fills in for a published document. Which others a gateway fills
+// in is its own setting, control.variables.
+func ownVariables(r domain.Resource) []domain.Problem {
+	data, err := domain.Render([]domain.Resource{r})
+	if err != nil {
+		return nil // rendering the whole document reports it
+	}
+	var out []domain.Problem
+	for _, name := range config.References(data) {
+		if config.OwnVariable(name) {
+			out = append(out, domain.Problem{Kind: r.Kind, Name: r.Name,
+				Message: "refers to ${" + name + "}, which is quay's own and not for published resources"})
+		}
+	}
+	return out
+}
+
 // Validate checks a whole document as a gateway would, apart from the files
 // it names, which only the gateways can read. Secrets must be ${NAME}
 // references, which each gateway fills from its environment.
@@ -82,6 +100,7 @@ func Validate(rs []domain.Resource, v domain.Validation) domain.Problems {
 	var problems domain.Problems
 	for _, r := range rs {
 		problems = append(problems, domain.Secrets(r)...)
+		problems = append(problems, ownVariables(r)...)
 	}
 	rs = slices.Clone(rs)
 	domain.Sort(rs)

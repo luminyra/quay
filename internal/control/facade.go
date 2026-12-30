@@ -15,6 +15,7 @@ import (
 	appcontrol "github.com/luminyra/quay/internal/application/control"
 	domain "github.com/luminyra/quay/internal/domain/control"
 	portcontrol "github.com/luminyra/quay/internal/port/control"
+	"github.com/luminyra/quay/internal/release"
 )
 
 // Domain type aliases re-exported for callers and tests.
@@ -25,6 +26,7 @@ type (
 	Resource     = domain.Resource
 	Item         = domain.Item
 	Revision     = domain.Revision
+	Credential   = domain.Credential
 	Node         = domain.Node
 	NodeState    = domain.NodeState
 	NodeView     = domain.NodeView
@@ -106,6 +108,7 @@ type (
 	Publish        = appcontrol.Publish
 	Rollback       = appcontrol.Rollback
 	ForgetNode     = appcontrol.ForgetNode
+	NewHistory     = appcontrol.NewHistory
 
 	Store      = persistence.Store
 	CLI        = portcontrol.CLI
@@ -128,7 +131,7 @@ var (
 	FromJSON  = domain.FromJSON
 )
 
-// NewCommands builds the 7 write commands on store.
+// NewCommands builds the 8 write commands on store.
 func NewCommands(store *Store, check func([]Resource) Problems, announce func(context.Context, Revision),
 	logger *slog.Logger, ins *telemetry.Instruments) Commands {
 	checker := validator.NewFuncChecker(check)
@@ -176,7 +179,7 @@ func NewServer(cfg Config, store *Store, logger *slog.Logger, ins *telemetry.Ins
 // announce tells waiting gateways, and the Consul mirror, about a revision
 // that was just published.
 func (s *Server) announce(ctx context.Context, rev Revision) {
-	s.hub.Set(rev.Number)
+	s.hub.Set(release.Position{Epoch: rev.Epoch, Revision: rev.Number})
 	if rev.RestoredFrom != 0 {
 		s.logger.InfoContext(ctx, "rolled back", slog.Int64("revision", rev.Number), slog.Int64("restored_from", rev.RestoredFrom), slog.String("author", rev.Author))
 		return

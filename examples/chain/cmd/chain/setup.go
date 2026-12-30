@@ -9,6 +9,10 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	dovenats "github.com/luminyra/dove/nats"
+	till "github.com/luminyra/till/event"
+	"github.com/nats-io/nats.go/jetstream"
 )
 
 func local(port int, path string) string { return fmt.Sprintf("http://127.0.0.1:%d%s", port, path) }
@@ -50,7 +54,7 @@ func (s *suite) build1() (string, error) {
 		return "", fmt.Errorf("mast key -operator: %w", err)
 	}
 	s.secrets["MAST_OPERATOR"] = strings.TrimSpace(string(out))
-	return "13 programs", nil
+	return "12 programs", nil
 }
 
 func (s *suite) admin() map[string]string { return bearer(s.secrets["ADMIN_TOKEN"]) }
@@ -110,26 +114,29 @@ func (s *suite) setupServices() (string, error) {
 		return "", err
 	}
 	config := func(n string) []string { return []string{"-config", s.path("config", n+".toml")} }
-	if err := s.start("stripe-fake", []string{"-addr", fmt.Sprintf("127.0.0.1:%d", portStripe), "-public-url", local(portStripe, ""),
-		"-webhook-url", payURL + "/stripe/webhook"}, "STRIPE_FAKE_WEBHOOK_SECRET="+s.secrets["STRIPE_HOOK"]); err != nil {
-		return "", err
-	}
 	s.a, s.b, s.robot = &vendor{name: "a"}, &vendor{name: "b"}, &robot{}
 	for port, h := range map[int]http.Handler{portVendorA: s.a, portVendorB: s.b, portRobot: s.robot} {
 		if err := serve(port, h); err != nil {
 			return "", err
 		}
 	}
-	// The app is in the databases of till, crate, murmur and lark, and Stripe
-	// in till's. The fake answers meanwhile: till asks it whose account the key is
-	// of.
-	if err := s.ready(s.ctx, "stripe-fake"); err != nil {
-		return "", err
-	}
+	// The app is in the databases of till, crate, murmur and lark.
 	for _, n := range []string{"till", "crate", "murmur", "lark"} {
 		if out, err := exec.Command(s.path("bin", n), append([]string{"import", s.path("config", n+"-setup.toml"), "-yes"}, config(n)...)...).CombinedOutput(); err != nil {
 			return "", fmt.Errorf("%s import: %w: %s", n, err, out)
 		}
+	}
+	// till makes its stream with its first event, a payment's: bell and mast
+	// would look for it again within half a minute only.
+	js, done, err := s.streams()
+	if err != nil {
+		return "", err
+	}
+	defer done()
+	if err := eventually(s.ctx, 20*time.Second, func() error {
+		return dovenats.EnsureStream(s.ctx, js, jetstream.StreamConfig{Name: "TILL_EVENTS", Subjects: []string{till.Subjects("", "")}, MaxAge: 7 * 24 * time.Hour})
+	}); err != nil {
+		return "", err
 	}
 	// Each configuration passes its own service's check first.
 	for _, n := range []string{"weir", "till", "bell", "mast", "crate", "murmur", "pier", "lark", "atoll", "quay"} {
@@ -142,12 +149,12 @@ func (s *suite) setupServices() (string, error) {
 			return "", err
 		}
 	}
-	for _, n := range []string{"stripe-fake", "weir", "till", "bell", "mast", "crate", "murmur", "pier", "lark", "atoll", "quay"} {
+	for _, n := range []string{"weir", "till", "bell", "mast", "crate", "murmur", "pier", "lark", "atoll", "quay"} {
 		if err := s.ready(s.ctx, n); err != nil {
 			return "", err
 		}
 	}
-	return "weir, till, bell, mast, crate, murmur, pier, lark, atoll, quay, a fake Stripe, two fake model vendors", nil
+	return "weir, till, bell, mast, crate, murmur, pier, lark, atoll, quay, two fake model vendors", nil
 }
 
 // signUp registers a user as a client does, with the token of ward's mail.

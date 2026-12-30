@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/luminyra/codec/toml"
 )
 
 // TestUpAgain runs up.sh with a docker and a curl that do nothing. A service
@@ -16,8 +18,8 @@ import (
 func TestUpAgain(t *testing.T) {
 	dir, bin := t.TempDir(), t.TempDir()
 	for name, body := range map[string]string{
-		"docker": `echo "$*" >> "$DOCKER_LOG"; case "$*" in *psql*) echo 1 ;; esac`,
-		"curl":   `echo '{"appId":"app_1","secret":"sk_1","userId":"user_1","accessToken":"t"}'`,
+		"docker": `echo "$*" >> "$DOCKER_LOG"; case "$*" in *psql*) echo 1 ;; *--print-secret*) echo whsec_listen ;; esac`,
+		"curl":   `echo '{"id":"price_1","appId":"app_1","secret":"sk_1","userId":"user_1","accessToken":"t"}'`,
 	} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
 			t.Fatal(err)
@@ -35,13 +37,26 @@ func TestUpAgain(t *testing.T) {
 	if err := os.CopyFS(filepath.Join(dir, "config"), os.DirFS("config")); err != nil {
 		t.Fatal(err)
 	}
+	setup := func() string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(dir, "local", "till-import.toml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v map[string]any
+		if err := toml.Unmarshal(data, &v); err != nil {
+			t.Errorf("what till imports: %v\n%s", err, data)
+		}
+		return string(data)
+	}
 	removed := regexp.MustCompile(`(?m)^compose rm -sf (.+)$`)
 	// up returns the services whose containers it removed.
-	up := func() (services []string) {
+	up := func(env ...string) (services []string) {
 		t.Helper()
 		log := filepath.Join(t.TempDir(), "docker.log")
 		cmd := exec.CommandContext(t.Context(), "sh", filepath.Join(dir, "up.sh"))
 		cmd.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "DOCKER_LOG=" + log}
+		cmd.Env = append(cmd.Env, env...)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
@@ -49,7 +64,7 @@ func TestUpAgain(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		before, _, ok := strings.Cut(string(calls), "compose up -d --build\n")
+		before, _, ok := strings.Cut(string(calls), " up -d --build\n")
 		if !ok {
 			t.Fatalf("nothing started:\n%s", calls)
 		}
@@ -86,6 +101,21 @@ func TestUpAgain(t *testing.T) {
 	if got := up(); !slices.Equal(got, []string{"crate"}) {
 		t.Errorf("another port: new containers for %q", got)
 	}
+	if got := setup(); strings.Contains(got, "[stripe]") {
+		t.Errorf("till gets a payment provider without a key:\n%s", got)
+	}
+	// With a key, on a till without data, Stripe's test mode; again, no change.
+	if err := os.Remove(filepath.Join(dir, "local", "till.env")); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if got := up("STRIPE_SECRET_KEY=sk_test_1"); got != nil {
+			t.Errorf("with Stripe's test mode: new containers for %q", got)
+		}
+		if got := setup(); !strings.Contains(got, `secret_key = "sk_test_1"`) || !strings.Contains(got, `webhook_secrets = ["whsec_listen"]`) || !strings.Contains(got, `stripe_price = "price_1"`) {
+			t.Errorf("till gets\n%s", got)
+		}
+	}
 }
 
 // TestPorts checks that ports.sh and compose.yaml have the same ports with the
@@ -107,7 +137,7 @@ func TestPorts(t *testing.T) {
 		slices.Sort(found)
 		return slices.Compact(found)
 	}
-	if a, b := ports(compose), ports(script); len(a) != 16 || !slices.Equal(a, b) {
+	if a, b := ports(compose), ports(script); len(a) != 15 || !slices.Equal(a, b) {
 		t.Errorf("compose.yaml has %q\nports.sh has %q", a, b)
 	}
 
@@ -121,7 +151,7 @@ func TestPorts(t *testing.T) {
 	cmd := exec.CommandContext(t.Context(), "sh", "-euc", `. ./ports.sh; echo "$PORT_WARD $PORT_BELL $PORT_TILL $COMPOSE_PROJECT_NAME"; env | grep -c '^PORT_'`)
 	cmd.Dir = dir
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "PORT_WARD=9"}
-	if out, err := cmd.CombinedOutput(); err != nil || string(out) != "9 2 18082 other\n16\n" {
+	if out, err := cmd.CombinedOutput(); err != nil || string(out) != "9 2 18082 other\n15\n" {
 		t.Errorf("%v: %q", err, out)
 	}
 }

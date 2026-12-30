@@ -54,6 +54,8 @@ type Config struct {
 	// client_policies, clusters, routes and site_sets came from, 0 when they came from
 	// elsewhere.
 	ControlRevision int64 `toml:"-"`
+	// ControlEpoch is the history that ControlRevision counts in.
+	ControlEpoch int64 `toml:"-"`
 }
 
 // Control is a control plane that a gateway takes its providers, client
@@ -73,6 +75,10 @@ type Control struct {
 	KeyFile string `toml:"key_file"`
 	// Cache is the file that keeps the last revision applied.
 	Cache string `toml:"cache" env:"CACHE"`
+	// Variables are the environment variables that a published revision may
+	// refer to with ${NAME}; a trailing * stands for any rest. Without it
+	// a revision may read all but quay's own, and quay warns when one does.
+	Variables []string `toml:"variables" env:"VARIABLES"`
 	// TLS reaches the control plane with private authorities or a client
 	// certificate; the files reload.
 	TLS *UpstreamTLS `toml:"tls"`

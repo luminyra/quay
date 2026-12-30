@@ -60,7 +60,6 @@ const (
 	portAtoll      = 27221
 	portAtollInt   = 27222
 	portApp        = 27151
-	portStripe     = 27161
 	portVendorA    = 27171
 	portVendorB    = 27172
 	portRobot      = 27173
@@ -80,7 +79,7 @@ const (
 
 var ports = []int{portQuay, portQuayAdmin, portWardHTTP, portWardGRPC, portWardInt, portWeir, portWeirInt,
 	portTillHTTP, portTillGRPC, portTillInt, portBellHTTP, portBellGRPC, portBellInt, portMastHTTP, portMastGRPC,
-	portMastInt, portPierTCP, portPierWS, portPierInt, portLarkHTTP, portLarkGRPC, portLarkInt, portAtoll, portAtollInt, portApp, portStripe, portVendorA, portVendorB, portRobot, portPostgres, portNATS, portStorage,
+	portMastInt, portPierTCP, portPierWS, portPierInt, portLarkHTTP, portLarkGRPC, portLarkInt, portAtoll, portAtollInt, portApp, portVendorA, portVendorB, portRobot, portPostgres, portNATS, portStorage,
 	portCrateHTTP, portCrateGRPC, portCrateInt, portMurmurHTTP, portMurmurGRPC, portMurmurInt, portMailSMTP, portMailHTTP}
 
 // platform is the running chain: containers, processes and their secrets.
@@ -136,7 +135,6 @@ func (p *platform) makeSecrets() error {
 		"TILL_KEY":       "till_sk_" + hex.EncodeToString(random(24)),
 		"TILL_HOOK":      "whsec_" + b64(32),
 		"TILL_SEAL":      b64(32),
-		"STRIPE_HOOK":    "whsec_" + hex.EncodeToString(random(24)),
 		"CRATE_KEY":      "crate_sk_" + hex.EncodeToString(random(24)),
 		"CRATE_SEAL":     b64(32),
 		"MURMUR_KEY":     "murmur_sk_" + hex.EncodeToString(random(24)),
@@ -192,7 +190,7 @@ func (p *platform) build() error {
 	limit := make(chan struct{}, 3) // this machine is shared
 	programs := [][2]string{
 		{"ward", "github.com/luminyra/ward/cmd/ward"}, {"weir", "github.com/luminyra/weir/cmd/weir"},
-		{"till", "github.com/luminyra/till/cmd/till"}, {"stripe-fake", "github.com/luminyra/till/cmd/stripe-fake"},
+		{"till", "github.com/luminyra/till/cmd/till"},
 		{"bell", "github.com/luminyra/bell/cmd/bell"}, {"mast", "github.com/luminyra/mast/cmd/mast"},
 		{"crate", "github.com/luminyra/crate/cmd/crate"}, {"murmur", "github.com/luminyra/murmur/cmd/murmur"},
 		{"pier", "github.com/luminyra/pier/cmd/pier"}, {"lark", "github.com/luminyra/lark/cmd/lark"}, {"atoll", "github.com/luminyra/atoll/cmd/atoll"},
@@ -329,19 +327,18 @@ func (p *platform) restart(ctx context.Context, name string, env ...string) erro
 }
 
 var readyURLs = map[string]string{
-	"ward":        fmt.Sprintf("http://127.0.0.1:%d/readyz", portWardInt),
-	"weir":        fmt.Sprintf("http://127.0.0.1:%d/readyz", portWeirInt),
-	"till":        fmt.Sprintf("http://127.0.0.1:%d/readyz", portTillInt),
-	"bell":        fmt.Sprintf("http://127.0.0.1:%d/readyz", portBellInt),
-	"mast":        fmt.Sprintf("http://127.0.0.1:%d/readyz", portMastInt),
-	"crate":       fmt.Sprintf("http://127.0.0.1:%d/readyz", portCrateInt),
-	"murmur":      fmt.Sprintf("http://127.0.0.1:%d/readyz", portMurmurInt),
-	"pier":        fmt.Sprintf("http://127.0.0.1:%d/readyz", portPierInt),
-	"lark":        fmt.Sprintf("http://127.0.0.1:%d/readyz", portLarkInt),
-	"atoll":       fmt.Sprintf("http://127.0.0.1:%d/readyz", portAtollInt),
-	"quay":        fmt.Sprintf("http://127.0.0.1:%d/readyz", portQuayAdmin),
-	"app":         fmt.Sprintf("http://127.0.0.1:%d/healthz", portApp),
-	"stripe-fake": fmt.Sprintf("http://127.0.0.1:%d/", portStripe),
+	"ward":   fmt.Sprintf("http://127.0.0.1:%d/readyz", portWardInt),
+	"weir":   fmt.Sprintf("http://127.0.0.1:%d/readyz", portWeirInt),
+	"till":   fmt.Sprintf("http://127.0.0.1:%d/readyz", portTillInt),
+	"bell":   fmt.Sprintf("http://127.0.0.1:%d/readyz", portBellInt),
+	"mast":   fmt.Sprintf("http://127.0.0.1:%d/readyz", portMastInt),
+	"crate":  fmt.Sprintf("http://127.0.0.1:%d/readyz", portCrateInt),
+	"murmur": fmt.Sprintf("http://127.0.0.1:%d/readyz", portMurmurInt),
+	"pier":   fmt.Sprintf("http://127.0.0.1:%d/readyz", portPierInt),
+	"lark":   fmt.Sprintf("http://127.0.0.1:%d/readyz", portLarkInt),
+	"atoll":  fmt.Sprintf("http://127.0.0.1:%d/readyz", portAtollInt),
+	"quay":   fmt.Sprintf("http://127.0.0.1:%d/readyz", portQuayAdmin),
+	"app":    fmt.Sprintf("http://127.0.0.1:%d/healthz", portApp),
 }
 
 func (p *platform) ready(ctx context.Context, name string) error {

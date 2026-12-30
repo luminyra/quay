@@ -1,5 +1,5 @@
 // Package control implements quay control plane's CQS application layer:
-// 7 writ.Command write handlers, pure read-only Queries, node synchronization,
+// 8 writ.Command write handlers, pure read-only Queries, node synchronization,
 // and outbound port interfaces.
 package control
 
@@ -7,6 +7,7 @@ import (
 	"context"
 
 	domain "github.com/luminyra/quay/internal/domain/control"
+	"github.com/luminyra/quay/internal/release"
 	"github.com/luminyra/writ"
 )
 
@@ -25,8 +26,10 @@ type Store interface {
 
 	// Revision reads
 	Active(ctx context.Context) (int64, error)
+	Position(ctx context.Context) (release.Position, error)
 	Revision(ctx context.Context, n int64) (domain.Revision, error)
 	Revisions(ctx context.Context, before int64, limit int) ([]domain.Revision, error)
+	CredentialHistory(ctx context.Context, from, to int64) ([]domain.Revision, error)
 
 	// Node, audit, and mirror reads
 	Nodes(ctx context.Context) ([]domain.Node, error)
@@ -40,6 +43,7 @@ type Store interface {
 	LockState(ctx context.Context) (int64, error)
 	InsertRevision(ctx context.Context, actor, message string, rs []domain.Resource, document []byte, restored int64) (domain.Revision, error)
 	ForgetNode(ctx context.Context, name string) error
+	NewEpoch(ctx context.Context) (release.Position, error)
 
 	// Gateway telemetry and mirror state writes
 	Seen(ctx context.Context, name, address string) error

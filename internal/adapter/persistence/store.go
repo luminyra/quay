@@ -16,6 +16,7 @@ import (
 	"github.com/luminyra/cask"
 	appcontrol "github.com/luminyra/quay/internal/application/control"
 	domain "github.com/luminyra/quay/internal/domain/control"
+	"github.com/luminyra/quay/internal/release"
 	"github.com/luminyra/writ"
 )
 
@@ -254,16 +255,36 @@ const revisionColumns = "number, document, resources, sha256, message, author, r
 
 type stateRow struct {
 	Active *int64 `db:"active"`
+	Epoch  int64  `db:"epoch"`
+}
+
+func (r stateRow) position() release.Position {
+	p := release.Position{Epoch: r.Epoch}
+	if r.Active != nil {
+		p.Revision = *r.Active
+	}
+	return p
 }
 
 // Active returns the number of the revision that gateways run, 0 before the
 // first is published.
 func (s *Store) Active(ctx context.Context) (int64, error) {
-	r, err := s.db.Get[stateRow](ctx, "SELECT active FROM quay_state")
-	if err != nil || r.Active == nil {
-		return 0, err
-	}
-	return *r.Active, nil
+	p, err := s.Position(ctx)
+	return p.Revision, err
+}
+
+// Position returns the revision that gateways run, as Active does, with the
+// epoch that it counts in.
+func (s *Store) Position(ctx context.Context) (release.Position, error) {
+	r, err := s.db.Get[stateRow](ctx, "SELECT active, epoch FROM quay_state")
+	return r.position(), err
+}
+
+// NewEpoch begins an epoch later than the one before, at the active revision.
+func (s *Store) NewEpoch(ctx context.Context) (release.Position, error) {
+	r, err := s.db.Get[stateRow](ctx, "UPDATE quay_state SET epoch = GREATEST(epoch + 1, @now) RETURNING active, epoch",
+		cask.Args{"now": s.stamp().UnixMilli()})
+	return r.position(), err
 }
 
 // Revision returns a published revision.
@@ -292,14 +313,27 @@ func (s *Store) Revisions(ctx context.Context, before int64, limit int) ([]domai
 	return out, nil
 }
 
+// CredentialHistory returns the revisions from from to to, oldest first, with
+// their providers alone, which are what holds credentials.
+func (s *Store) CredentialHistory(ctx context.Context, from, to int64) ([]domain.Revision, error) {
+	rows, err := s.db.List[revisionRow](ctx, `SELECT number, '' AS document, jsonb_path_query_array(resources, '$[*] ? (@.kind == "provider")') AS resources,
+			sha256, message, author, restored_from, created_at
+		FROM quay_revisions WHERE number BETWEEN @from AND @to ORDER BY number`, cask.Args{"from": from, "to": to})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.Revision, len(rows))
+	for i, r := range rows {
+		out[i] = r.revision()
+	}
+	return out, nil
+}
+
 // LockState locks the state row for the transaction and returns the active
 // revision.
 func (s *Store) LockState(ctx context.Context) (int64, error) {
-	r, err := s.db.Get[stateRow](ctx, "SELECT active FROM quay_state FOR UPDATE")
-	if err != nil || r.Active == nil {
-		return 0, err
-	}
-	return *r.Active, nil
+	r, err := s.db.Get[stateRow](ctx, "SELECT active, epoch FROM quay_state FOR UPDATE")
+	return r.position().Revision, err
 }
 
 // InsertRevision adds the next revision, of rs and document, and makes it
@@ -328,10 +362,13 @@ func (s *Store) InsertRevision(ctx context.Context, actor, message string, rs []
 	if err != nil {
 		return domain.Revision{}, err
 	}
-	if _, err := s.db.Exec(ctx, "UPDATE quay_state SET active = @n", cask.Args{"n": next}); err != nil {
+	state, err := s.db.Get[stateRow](ctx, "UPDATE quay_state SET active = @n RETURNING active, epoch", cask.Args{"n": next})
+	if err != nil {
 		return domain.Revision{}, err
 	}
-	return row.revision(), nil
+	rev := row.revision()
+	rev.Epoch = state.Epoch
+	return rev, nil
 }
 
 type nodeRow struct {
@@ -343,17 +380,18 @@ type nodeRow struct {
 	Error            string     `db:"error"`
 	StartedAt        *time.Time `db:"started_at"`
 	SeenAt           time.Time  `db:"seen_at"`
+	Epoch            int64      `db:"epoch"`
 }
 
 // Report records what a gateway says about itself.
 func (s *Store) Report(ctx context.Context, n domain.Node) error {
-	_, err := s.db.Exec(ctx, `INSERT INTO quay_nodes (name, address, quay_version, revision, rejected_revision, error, started_at, seen_at)
-		VALUES (@name, @address, @version, @revision, @rejected, @error, @started, @now)
+	_, err := s.db.Exec(ctx, `INSERT INTO quay_nodes (name, address, quay_version, revision, rejected_revision, error, started_at, seen_at, epoch)
+		VALUES (@name, @address, @version, @revision, @rejected, @error, @started, @now, @epoch)
 		ON CONFLICT (name) DO UPDATE SET address = EXCLUDED.address, quay_version = EXCLUDED.quay_version,
 			revision = EXCLUDED.revision, rejected_revision = EXCLUDED.rejected_revision, error = EXCLUDED.error,
-			started_at = EXCLUDED.started_at, seen_at = EXCLUDED.seen_at`,
+			started_at = EXCLUDED.started_at, seen_at = EXCLUDED.seen_at, epoch = EXCLUDED.epoch`,
 		cask.Args{"name": n.Name, "address": n.Address, "version": n.Version, "revision": n.Revision,
-			"rejected": n.RejectedRevision, "error": n.Error, "started": n.StartedAt, "now": s.stamp()})
+			"rejected": n.RejectedRevision, "error": n.Error, "started": n.StartedAt, "now": s.stamp(), "epoch": n.Epoch})
 	return err
 }
 
@@ -367,7 +405,7 @@ func (s *Store) Seen(ctx context.Context, name, address string) error {
 
 // Nodes returns every gateway by name.
 func (s *Store) Nodes(ctx context.Context) ([]domain.Node, error) {
-	rows, err := s.db.List[nodeRow](ctx, "SELECT name, address, quay_version, revision, rejected_revision, error, started_at, seen_at FROM quay_nodes ORDER BY name")
+	rows, err := s.db.List[nodeRow](ctx, "SELECT name, address, quay_version, revision, rejected_revision, error, started_at, seen_at, epoch FROM quay_nodes ORDER BY name")
 	if err != nil {
 		return nil, err
 	}

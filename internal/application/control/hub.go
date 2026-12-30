@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/luminyra/quay/internal/release"
 )
 
 // Hub tells waiting gateways about a new active revision. Publishing here
@@ -16,7 +18,7 @@ type Hub struct {
 	logger   *slog.Logger
 
 	mu      sync.Mutex
-	active  int64
+	active  release.Position
 	changed chan struct{} // closed when active changes
 	loaded  bool
 }
@@ -29,47 +31,73 @@ func NewHub(store Store, logger *slog.Logger) *Hub {
 // SetInterval overrides the store polling interval (used by tests).
 func (h *Hub) SetInterval(d time.Duration) { h.interval = d }
 
-// Set records the active revision n. Revision numbers only grow, rollbacks
-// included, so a smaller n is a stale read that lost a race with a
-// publication, and Set ignores it.
-func (h *Hub) Set(n int64) {
+// Set records the active revision, at p. Positions only grow, rollbacks and
+// restored databases included, so an older p is a stale read that lost a race
+// with a publication, and Set ignores it.
+func (h *Hub) Set(p release.Position) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.loaded = true
-	if n <= h.active {
+	if !p.After(h.active) {
 		return
 	}
-	h.active = n
+	h.active = p
 	close(h.changed)
 	h.changed = make(chan struct{})
 }
 
 // Current returns the known active revision and a channel closed when it changes.
-func (h *Hub) Current(ctx context.Context) (int64, <-chan struct{}, error) {
+func (h *Hub) Current(ctx context.Context) (release.Position, <-chan struct{}, error) {
 	h.mu.Lock()
-	n, ch, loaded := h.active, h.changed, h.loaded
+	p, ch, loaded := h.active, h.changed, h.loaded
 	h.mu.Unlock()
 	if loaded {
-		return n, ch, nil
+		return p, ch, nil
 	}
-	n, err := h.store.Active(ctx)
-	if err != nil {
-		return 0, nil, err
+	if err := h.refresh(ctx); err != nil {
+		return release.Position{}, nil, err
 	}
-	h.Set(n)
 	return h.Current(ctx)
 }
 
-// Wait returns the active revision once it is not have, or when ctx ends.
-func (h *Hub) Wait(ctx context.Context, have int64) (int64, error) {
+// refresh reads the active revision from the store.
+func (h *Hub) refresh(ctx context.Context) error {
+	p, err := h.store.Position(ctx)
+	if err == nil {
+		h.Set(p)
+	}
+	return err
+}
+
+// CatchUp reads the store when a gateway has a newer revision than the hub,
+// which another replica published. When the store has none either, its database
+// was restored to an earlier state, which an operator has to say.
+func (h *Hub) CatchUp(ctx context.Context, node string, have release.Position) error {
+	p, _, err := h.Current(ctx)
+	if err != nil || !have.After(p) {
+		return err
+	}
+	if err := h.refresh(ctx); err != nil {
+		return err
+	}
+	if p, _, err = h.Current(ctx); err == nil && have.After(p) {
+		h.logger.Warn("a gateway has a newer revision than the database, and keeps it; if the database was restored, start a new history with quay ctl new-history",
+			slog.String("node", node), slog.Int64("revision", have.Revision), slog.Int64("active", p.Revision))
+	}
+	return err
+}
+
+// Wait returns the active revision once there is one newer than have, or when
+// ctx ends.
+func (h *Hub) Wait(ctx context.Context, have release.Position) (release.Position, error) {
 	for {
-		n, changed, err := h.Current(ctx)
-		if err != nil || n != have {
-			return n, err
+		p, changed, err := h.Current(ctx)
+		if err != nil || p.Revision != 0 && p.After(have) {
+			return p, err
 		}
 		select {
 		case <-ctx.Done():
-			return n, nil
+			return p, nil
 		case <-changed:
 		}
 	}
@@ -85,13 +113,8 @@ func (h *Hub) Run(ctx context.Context) error {
 			return nil
 		case <-t.C:
 		}
-		n, err := h.store.Active(ctx)
-		if err != nil {
-			if ctx.Err() == nil {
-				h.logger.Warn("cannot read the active revision", slog.Any("error", err))
-			}
-			continue
+		if err := h.refresh(ctx); err != nil && ctx.Err() == nil {
+			h.logger.Warn("cannot read the active revision", slog.Any("error", err))
 		}
-		h.Set(n)
 	}
 }

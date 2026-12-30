@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `control.variables` names the environment variables that published revisions may read on a gateway. Without it they still work, and the gateway warns which ones a revision reads; set it before publishers and operators are different people.
+- `quay ctl new-history` and `POST /v1/history` have the gateways take the active revision after the control plane's database was restored to an earlier state. Migration `0003_epoch.sql` adds an epoch, which `Quay-Epoch` carries beside `Quay-Revision`.
+
+### Changed
+
+- A rollback no longer brings back static API and HMAC keys that were revoked since, or an expiry that was shortened since. The answer, `quay ctl rollback` and the audit log list them as `kept_out`.
+- `examples/platform` and `examples/chain` run without the fake Stripe, which till no longer has. The platform takes payments through Stripe's test mode with `STRIPE_SECRET_KEY`, or none; the chain grants credit instead, and its README says what it no longer covers.
+- Gateways take a newer revision only, never an older one from a control plane that lags behind. After restoring the database, run `quay ctl new-history`.
+
+### Fixed
+
+- A gateway starts on its cached revision when it cannot apply the active one, instead of exiting, and reports why. A rejected revision no longer keeps the gateway's own file from reloading; it is tried again on a reload.
+
+### Security
+
+- Published revisions cannot refer to quay's own settings and secrets, such as `${QUAY_CONTROL_KEY}`, or to the variables behind secrets in the gateway's file. A gateway that runs such a revision keeps its cached one only if that does not refer to them either, so publish a revision without them before upgrading.
+
 ## [0.25.0] - 2026-12-30
 
 Released as `v0.25.0`.

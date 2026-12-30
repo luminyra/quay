@@ -6,6 +6,7 @@ import (
 
 	"github.com/luminyra/obs/telemetry"
 	domain "github.com/luminyra/quay/internal/domain/control"
+	"github.com/luminyra/quay/internal/release"
 	"github.com/luminyra/writ"
 	"github.com/luminyra/writ/otelwrit"
 )
@@ -31,9 +32,10 @@ type Commands struct {
 	Publish        writ.Command[Publish, domain.Revision]
 	Rollback       writ.Command[Rollback, domain.Revision]
 	ForgetNode     writ.Command[ForgetNode, struct{}]
+	NewHistory     writ.Command[NewHistory, release.Position]
 }
 
-// NewCommands builds the 7 write commands on store, tx, and auditSink.
+// NewCommands builds the 8 write commands on store, tx, and auditSink.
 // checker validates specs and drafts before publication, announce runs once a
 // publication or rollback has committed, and ins, when set, traces and
 // measures every command.
@@ -67,8 +69,9 @@ func NewCommands(store Store, tx Transactor, auditSink AuditSink, checker Checke
 		ImportDraft:    writ.NewCommand("control.ImportDraft", importDraft{store}, layers(domain.RoleEditor)...),
 		Publish: writ.NewCommand("control.Publish", publish{store, checker},
 			layers(domain.RolePublisher, writ.OnSuccess(func(ctx context.Context, _ Publish, rev domain.Revision) { onAnnounce(ctx, rev) }))...),
-		Rollback: writ.NewCommand("control.Rollback", rollback{store},
+		Rollback: writ.NewCommand("control.Rollback", rollback{store, checker},
 			layers(domain.RolePublisher, writ.OnSuccess(func(ctx context.Context, _ Rollback, rev domain.Revision) { onAnnounce(ctx, rev) }))...),
+		NewHistory: writ.NewCommand("control.NewHistory", newHistory{store}, layers(domain.RolePublisher)...),
 		ForgetNode: writ.NewCommand("control.ForgetNode", forgetNode{store}, layers(domain.RolePublisher)...),
 	}
 }

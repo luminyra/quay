@@ -17,6 +17,7 @@ import (
 	"github.com/luminyra/mint"
 	"github.com/luminyra/quay/internal/config"
 	"github.com/luminyra/quay/internal/problem"
+	"github.com/luminyra/quay/internal/release"
 )
 
 func writeFiles(t *testing.T, files map[string][]byte) string {
@@ -74,9 +75,9 @@ func TestControlClientTLS(t *testing.T) {
 	if len(c.runs) != 2 {
 		t.Errorf("%d certificate watchers", len(c.runs))
 	}
-	n, doc, err := c.fetch(t.Context(), 0, 0)
-	if err != nil || n != 4 || string(doc) != "# revision 4\n" {
-		t.Fatalf("fetch = %d %q %v", n, doc, err)
+	doc, _, err := c.fetch(t.Context(), release.Position{}, 0)
+	if err != nil || doc.Revision != 4 || string(doc.Data) != "# revision 4\n" {
+		t.Fatalf("fetch = %+v %v", doc, err)
 	}
 
 	for _, tc := range []config.UpstreamTLS{
@@ -124,7 +125,7 @@ func TestControlClientFetchErrors(t *testing.T) {
 		{http.StatusNotFound, "", `{"status":404,"detail":"no revision is published yet","details":[` + string(problem.ErrorInfo("NOTHING_PUBLISHED", nil)) + `]}`, "no published revision"},
 	} {
 		status, header, body = tc.status, tc.header, tc.body
-		_, _, err := c.fetch(t.Context(), 0, 0)
+		_, _, err := c.fetch(t.Context(), release.Position{}, 0)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("fetch with %d %q = %v, want %q", tc.status, tc.body, err, tc.want)
 		}
@@ -138,42 +139,48 @@ func TestControlClientFetchErrors(t *testing.T) {
 
 func TestControlClientCache(t *testing.T) {
 	dir := t.TempDir()
-	c := &controlClient{cfg: config.Control{Cache: filepath.Join(dir, "cache.toml")}, logger: slog.New(slog.DiscardHandler), report: make(chan struct{}, 1)}
-	if _, _, err := c.readCache(); err == nil {
+	c := &controlClient{cfg: config.Control{Cache: filepath.Join(dir, "cache.toml")}, logger: slog.New(slog.DiscardHandler), report: make(chan struct{}, 1), settled: make(chan struct{}, 1)}
+	if _, err := c.readCache(); err == nil {
 		t.Error("a missing cache was read")
 	}
 	if err := os.WriteFile(c.cfg.Cache, []byte("[[routes]]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := c.readCache(); err == nil || !strings.Contains(err.Error(), "not a revision") {
+	if _, err := c.readCache(); err == nil || !strings.Contains(err.Error(), "not a revision") {
 		t.Errorf("readCache = %v", err)
 	}
 	c.cfg.Cache = ""
-	if _, _, err := c.readCache(); err == nil {
+	if _, err := c.readCache(); err == nil {
 		t.Error("read a cache without a path")
 	}
 	// Offline without a cache, the routes are left to the file.
 	c.offline = true
-	if n, doc, err := c.current(); n != 0 || doc != nil || err != nil {
-		t.Errorf("current = %d %q %v", n, doc, err)
+	var cfg config.Config
+	if err := c.source(&cfg); err != nil || cfg.ControlRevision != 0 || len(cfg.Routes) != 0 {
+		t.Errorf("source = %+v %v", cfg, err)
 	}
+	take := func(n int64) release.Position {
+		p := release.Position{Revision: n}
+		c.follower.Offer(release.Document{Position: p, Data: []byte("doc")})
+		c.follower.Take()
+		return p
+	}
+	c.applied(take(3))
 	// A rejection of the revision that runs is no rejection.
-	c.revision, c.applied = 3, 3
-	c.rejectedRevision(0, errors.New("x"))
-	if c.rejected != 0 {
+	c.refused(release.Position{}, errors.New("x"))
+	if r := c.follower.Report(); r.Rejected.Revision != 0 {
 		t.Error("the running revision counted as rejected")
 	}
 	// A failed apply names the revision it tried, not one fetched since.
-	c.revision = 5
-	c.rejectedRevision(4, errors.New("bad"))
-	if c.rejected != 4 || c.failure != "bad" {
-		t.Errorf("rejected %d %q, want 4", c.rejected, c.failure)
+	tried := take(4)
+	c.follower.Offer(release.Document{Revision: 5})
+	c.refused(tried, errors.New("bad"))
+	if r := c.follower.Report(); r.Rejected.Revision != 4 || r.Failure != "bad" {
+		t.Errorf("report = %+v, want 4 rejected", r)
 	}
-	c.rejected, c.failure = 0, ""
 	// An unwritable cache is logged, not fatal.
 	c.cfg.Cache = filepath.Join(dir, "missing", "cache.toml")
-	c.document = []byte("doc")
-	c.appliedRevision(3)
+	c.applied(take(6))
 }
 
 func TestPick(t *testing.T) {

@@ -5,10 +5,9 @@
 #   2. quay routes to ward, lark and till, and follows Consul for the gRPC
 #      ones;
 #   3. bell reaches ward through disc:///ward, in one trace across both;
-#   4. till takes a top-up, on a payment page and on a Checkout page of the
-#      fake Stripe, credits it, and bills a subscription; with Stripe's test
-#      mode, it takes a top-up paid with a test card; bell turns till's
-#      events into receipts in the customer's inbox;
+#   4. till credits a customer once for a grant sent twice; with Stripe's
+#      test mode, it takes a top-up paid with a test card, of which bell puts
+#      a receipt in the customer's inbox; without, it refuses a top-up;
 #   5. a stopping service leaves Consul before it goes, and comes back;
 #   6. while ward is down, bell's breaker for it opens, and closes after;
 #   7. the services call each other with mutual TLS and service tokens:
@@ -16,7 +15,7 @@
 #      tokens, lets only coffer and atoll look principals up, and
 #      coffer reaches ward through disc:///ward-http;
 #   8. mast releases a flag, serves it to the app's key, which can change
-#      nothing, and has till's payments as events;
+#      nothing, and with Stripe's test mode has till's payment as an event;
 #   9. a file uploaded for a user goes to the storage and into a post of
 #      theirs, and once ward deletes the user, both are gone.
 set -eu
@@ -109,7 +108,7 @@ traced() {
 eventually traced || fail "no trace of bell's has a span of ward's"
 echo "   a trace of bell's continues in ward, found over disc:///ward"
 
-echo "4. till -> Stripe ($STRIPE_MODE)"
+echo "4. till (payments: $STRIPE_MODE)"
 # till calls till's backend API with the Demo app's till key; $2 is a JSON
 # body to post.
 till() {
@@ -127,61 +126,42 @@ email="check-$(date +%s)-$$@example.test"
 customer=$(mtls -sf -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
     -d '{"email":"'"$email"'","emailVerified":true}' "https://127.0.0.1:$PORT_WARD/v1/apps/$APP_ID/users" | field userId)
 [ -n "$customer" ] || fail "ward did not create the customer"
-topup() {
-    till /v1/payments '{"customerId":"'"$customer"'","purpose":"PURPOSE_TOP_UP","amount":'"$1"',"currency":"USD","idempotencyKey":"'"$customer-$2"'"'"$3"'}'
-}
-paid() { till "/v1/payments/$1" | grep -q '"status":"PAYMENT_STATUS_SUCCEEDED"'; }
 credited() { till "/v1/customers/$customer/balances/USD" | grep -q '"balance":"'"$1"'"'; }
 
-payment=$(topup 2000 1 '') || fail "till did not take a top-up"
-id=$(echo "$payment" | sed -n 's/^{"id":"\([^"]*\)".*/\1/p')
-intent=$(echo "$payment" | field stripePaymentIntentId)
-[ -n "$id" ] && [ -n "$intent" ] || fail "till's top-up has no PaymentIntent: $payment"
-if [ "$STRIPE_MODE" = fake ]; then
-    # What Stripe.js does with the client secret, on the fake's payment page.
-    curl -sf -o /dev/null -X POST "http://127.0.0.1:$PORT_STRIPE/pay/$(echo "$payment" | field clientSecret)" -d payment_method=pm_card_visa ||
-        fail "the fake Stripe did not take the payment"
-else
+# The app's backend grants credit, which needs no payment provider.
+for _ in 1 2; do
+    till "/v1/customers/$customer/balances/USD:grant" '{"amount":500,"idempotencyKey":"'"$customer-grant"'","reason":"Trial"}' > /dev/null ||
+        fail "till did not grant credit"
+done
+credited 500 || fail "a grant of 500 cents, sent twice, did not credit 500"
+echo "   a grant of 5.00 USD, sent twice, credited the customer once"
+
+topup='{"customerId":"'"$customer"'","purpose":"PURPOSE_TOP_UP","amount":2000,"currency":"USD","idempotencyKey":"'"$customer-1"'"}'
+if [ "$STRIPE_MODE" = test ]; then
+    payment=$(till /v1/payments "$topup") || fail "till did not take a top-up"
+    id=$(echo "$payment" | sed -n 's/^{"id":"\([^"]*\)".*/\1/p')
+    intent=$(echo "$payment" | field stripePaymentIntentId)
+    [ -n "$id" ] && [ -n "$intent" ] || fail "till's top-up has no PaymentIntent: $payment"
     . ./local/stripe-cli.env
     curl -sf -o /dev/null -u "$STRIPE_API_KEY:" "https://api.stripe.com/v1/payment_intents/$intent/confirm" \
         -d payment_method=pm_card_visa -d return_url=http://localhost/ || fail "Stripe did not confirm $intent"
-fi
-eventually paid "$id" || fail "till's top-up $id did not succeed"
-# bell turns till's payment.succeeded into a receipt in the customer's inbox.
-# bell turns till's payment.succeeded into a receipt: in the customer's
-# inbox, and mailed to their address in Mailpit.
-receipt() {
-    mtls -sf https://127.0.0.1:$PORT_BELL/v1/inbox -H "Authorization: Bearer $BELL_KEY" -H "Bell-User-Id: $customer" | grep -q '20\.00'
-}
-mailed() { curl -sf "http://127.0.0.1:$PORT_MAILPIT/api/v1/search?query=to:$email" | grep -q '"messages_count":[1-9]'; }
-eventually receipt || fail "bell did not put till's receipt for $id in the customer's inbox"
-eventually mailed || fail "bell did not mail till's receipt for $id to $email"
-eventually credited 2000 || fail "the top-up did not credit 2000 cents"
-echo "   a top-up of 20.00 USD, paid with a test Visa, succeeded and credited the customer; bell put its receipt in the inbox and mailed it"
-
-if [ "$STRIPE_MODE" = fake ]; then
-    payment=$(topup 1000 2 ',"flow":"FLOW_CHECKOUT","successUrl":"http://localhost/paid"') || fail "till did not take a Checkout top-up"
-    id=$(echo "$payment" | sed -n 's/^{"id":"\([^"]*\)".*/\1/p')
-    url=$(echo "$payment" | field checkoutUrl)
-    curl -sf "$url" | grep -q '10.00 USD' || fail "the Checkout page $url does not answer"
-    location=$(curl -s -o /dev/null -w '%{redirect_url}' -X POST "$url" -d payment_method=pm_card_visa)
-    [ "$location" = http://localhost/paid ] || fail "the Checkout page sent the customer to '$location'"
-    eventually paid "$id" || fail "till's Checkout top-up $id did not succeed"
-    eventually credited 3000 || fail "the Checkout top-up did not credit 1000 cents"
-    echo "   a top-up on the Checkout page at $url succeeded too: 30.00 USD credited"
-
-    sub=$(till /v1/subscriptions '{"customerId":"'"$customer"'","planId":"pro-monthly","trialDays":-1,"idempotencyKey":"'"$customer-sub"'"}') ||
-        fail "till did not take a subscription"
-    sid=$(echo "$sub" | sed -n 's/^{"id":"\([^"]*\)".*/\1/p')
-    curl -sf -o /dev/null -X POST "http://127.0.0.1:$PORT_STRIPE/fake/payment_intents/$(echo "$sub" | field clientSecret)/confirm" ||
-        fail "the fake Stripe did not take the first invoice"
-    active() { till "/v1/subscriptions/$sid" | grep -q '"status":"SUBSCRIPTION_STATUS_ACTIVE"'; }
-    eventually active || fail "the subscription $sid did not become active"
-    stripe_sub=$(till "/v1/subscriptions/$sid" | field stripeSubscriptionId)
-    curl -sf -o /dev/null -X POST "http://127.0.0.1:$PORT_STRIPE/fake/subscriptions/$stripe_sub/renew" || fail "the fake Stripe did not renew $stripe_sub"
-    invoices() { [ "$(till "/v1/subscriptions/$sid/invoices" | grep -o '"status":"INVOICE_STATUS_PAID"' | wc -l | tr -d ' ')" -ge 2 ]; }
-    eventually invoices || fail "the renewal of $sid was not paid"
-    echo "   a Pro subscription is active, and its second period was billed and paid"
+    paid() { till "/v1/payments/$1" | grep -q '"status":"PAYMENT_STATUS_SUCCEEDED"'; }
+    eventually paid "$id" || fail "till's top-up $id did not succeed"
+    # bell turns till's payment.succeeded into a receipt: in the customer's
+    # inbox, and mailed to their address in Mailpit.
+    receipt() {
+        mtls -sf https://127.0.0.1:$PORT_BELL/v1/inbox -H "Authorization: Bearer $BELL_KEY" -H "Bell-User-Id: $customer" | grep -q '20\.00'
+    }
+    mailed() { curl -sf "http://127.0.0.1:$PORT_MAILPIT/api/v1/search?query=to:$email" | grep -q '"messages_count":[1-9]'; }
+    eventually receipt || fail "bell did not put till's receipt for $id in the customer's inbox"
+    eventually mailed || fail "bell did not mail till's receipt for $id to $email"
+    eventually credited 2500 || fail "the top-up did not credit 2000 cents"
+    echo "   a top-up of 20.00 USD, paid with a test Visa, succeeded and credited the customer; bell put its receipt in the inbox and mailed it"
+else
+    refused=$(mtls -s "https://127.0.0.1:$PORT_TILL/v1/payments" -H "Authorization: Bearer $TILL_KEY" -H 'Content-Type: application/json' -d "$topup")
+    echo "$refused" | grep -q TILL_UNSUPPORTED || fail "till without a payment provider answered a top-up with $refused"
+    credited 500 || fail "a refused top-up changed the credit"
+    echo "   a top-up is refused (TILL_UNSUPPORTED): no payment provider is set up; STRIPE_SECRET_KEY has up.sh set up Stripe's test mode"
 fi
 tilltraced() { curl -sf http://127.0.0.1:$PORT_JAEGER/api/v3/services | grep -q '"till"'; }
 eventually tilltraced || fail "Jaeger has no traces of till's"
@@ -288,8 +268,10 @@ mast "$MAST_KEY" /envs/prod:evaluate '{"flagKey":"new-page","caller":{"subject":
     fail "the flag is not on for the app"
 echo "   a release turned a flag on for the app; its read-only key may read it and not publish"
 arrived() { mast "$MAST_OPERATOR" "/events?env=prod&name=till.payment.succeeded&subject_id=$customer" | grep -q '"till.payment.succeeded"'; }
-eventually arrived || fail "mast has no event of the customer's payment"
-echo "   mast has till's event of the customer's payment"
+if [ "$STRIPE_MODE" = test ]; then
+    eventually arrived || fail "mast has no event of the customer's payment"
+    echo "   mast has till's event of the customer's payment"
+fi
 
 echo "9. crate and murmur"
 # crate and murmur call the services' backend APIs with the Demo app's keys;

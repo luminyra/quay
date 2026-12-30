@@ -17,6 +17,7 @@ import (
 
 	appcontrol "github.com/luminyra/quay/internal/application/control"
 	domain "github.com/luminyra/quay/internal/domain/control"
+	"github.com/luminyra/quay/internal/release"
 	"github.com/luminyra/seal"
 	"github.com/luminyra/trans"
 )
@@ -84,6 +85,7 @@ func (s *Server) Handler() http.Handler {
 	handle("GET /v1/revisions/{n}", domain.RoleViewer, s.revision)
 	handle("GET /v1/revisions/{n}/diff", domain.RoleViewer, s.revisionDiff)
 	handle("POST /v1/revisions/{n}/rollback", domain.RolePublisher, s.rollback)
+	handle("POST /v1/history", domain.RolePublisher, s.newHistory)
 	handle("GET /v1/nodes", domain.RoleViewer, s.nodesList)
 	handle("DELETE /v1/nodes/{name}", domain.RolePublisher, s.forgetNode)
 	handle("GET /v1/audit", domain.RoleViewer, s.auditLog)
@@ -513,6 +515,22 @@ func (s *Server) rollback(w http.ResponseWriter, r *http.Request) error {
 	return reply(w, http.StatusCreated, rev.Summary())
 }
 
+// newHistory begins a new epoch, after which the gateways take the active
+// revision whatever its number.
+func (s *Server) newHistory(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Message string `json:"message"`
+	}
+	if err := Decode(r, &in); err != nil {
+		return err
+	}
+	p, err := s.cmd.NewHistory.Handle(r.Context(), appcontrol.NewHistory{Acting: acting(r), Message: strings.TrimSpace(in.Message)})
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusCreated, map[string]int64{"epoch": p.Epoch, "revision": p.Revision})
+}
+
 func (s *Server) nodesList(w http.ResponseWriter, r *http.Request) error {
 	out, err := s.queries.ListNodes(r.Context())
 	if err != nil {
@@ -584,12 +602,20 @@ func (s *Server) auditLog(w http.ResponseWriter, r *http.Request) error {
 	return reply(w, http.StatusOK, out)
 }
 
-// nodeConfig answers a gateway with the active revision once it differs from
-// the revision the gateway has, or 304 Not Modified after the long poll.
+// nodeConfig answers a gateway with the active revision once it is newer than
+// the one that the gateway has, or 304 Not Modified after the long poll.
 func (s *Server) nodeConfig(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	name := q.Get("node")
 	have, _ := strconv.ParseInt(q.Get("revision"), 10, 64)
+	var epoch *int64 // a gateway from before epochs sends none
+	if q.Has("epoch") {
+		n, err := strconv.ParseInt(q.Get("epoch"), 10, 64)
+		if err != nil || n < 0 {
+			return domain.InvalidParameter("epoch", "must be the Quay-Epoch of the revision, or 0")
+		}
+		epoch = &n
+	}
 	wait := s.nodes.LongPoll()
 	if v := q.Get("wait"); v != "" {
 		d, err := time.ParseDuration(v)
@@ -599,14 +625,15 @@ func (s *Server) nodeConfig(w http.ResponseWriter, r *http.Request) error {
 		wait = d
 	}
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
-	res, err := s.nodes.PollConfig(r.Context(), name, host, have, wait)
+	res, err := s.nodes.PollConfig(r.Context(), name, host, have, epoch, wait)
 	if err != nil {
 		return err
 	}
 	if r.Context().Err() != nil {
 		return nil
 	}
-	w.Header().Set("Quay-Revision", strconv.FormatInt(res.Revision, 10))
+	w.Header().Set(release.RevisionHeader, strconv.FormatInt(res.Revision, 10))
+	w.Header().Set(release.EpochHeader, strconv.FormatInt(res.Epoch, 10))
 	if res.NotModified {
 		w.WriteHeader(http.StatusNotModified)
 		return nil
@@ -633,6 +660,9 @@ func (s *Server) nodeReport(w http.ResponseWriter, r *http.Request) error {
 	if err := Decode(r, &in); err != nil {
 		return err
 	}
+	// Beside the body, as the gateways send it for the sake of a control
+	// plane from before epochs.
+	epoch, _ := strconv.ParseInt(r.URL.Query().Get("epoch"), 10, 64)
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
 	err := s.nodes.ReportNode(r.Context(), domain.Node{
 		Name:             in.Node,
@@ -642,6 +672,7 @@ func (s *Server) nodeReport(w http.ResponseWriter, r *http.Request) error {
 		RejectedRevision: in.RejectedRevision,
 		Error:            in.Error,
 		StartedAt:        in.StartedAt,
+		Epoch:            max(epoch, 0),
 	})
 	if err != nil {
 		return err

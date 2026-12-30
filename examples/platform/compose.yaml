@@ -3,8 +3,8 @@
 # each registered in Consul while it is ready, with traces in Jaeger. crate
 # keeps its files in SeaweedFS, in a volume. All but pier call each
 # other with mutual TLS, with certificates that up.sh issues from an authority
-# of its own. till pays through a fake Stripe, or Stripe's test mode with
-# STRIPE_SECRET_KEY. up.sh writes the configurations under local/ and starts
+# of its own. till takes payments through Stripe's test mode, with
+# STRIPE_SECRET_KEY, or none. up.sh writes the configurations under local/ and starts
 # it; see README.md. The ports of this machine are in ports.sh, and can be
 # others. The images build from the Luminyra workspace root, so
 # that they use the libraries that go.work lists.
@@ -170,9 +170,7 @@ services:
       - ./local/certs/till.key:/run/certs/key.pem:ro
     ports:
       - "127.0.0.1:${PORT_TILL:-18082}:8080" # the backend API, for check.sh
-    depends_on:
-      <<: *infra
-      stripe: { condition: service_started }
+    depends_on: *infra
 
   # Feature flags and product events; it reads till's events too.
   mast:
@@ -235,16 +233,6 @@ services:
       - ./local/certs/atoll.pem:/run/certs/cert.pem:ro
       - ./local/certs/atoll.key:/run/certs/key.pem:ro
     depends_on: *infra
-
-  # A fake of Stripe for till, never for production: its pages, such as the
-  # Checkout URLs till hands out, are at http://127.0.0.1:12111. It posts
-  # Stripe's events to till's /stripe/webhook through quay. up.sh points till at Stripe's
-  # test mode instead when STRIPE_SECRET_KEY is set; this one then idles.
-  stripe:
-    build: { <<: *build, dockerfile: till/Dockerfile, target: stripe-fake }
-    env_file: ./local/stripe-fake.env
-    ports:
-      - "127.0.0.1:${PORT_STRIPE:-12111}:12111"
 
   # Stripe's test mode only, with STRIPE_SECRET_KEY: forwards the account's
   # events to till through quay inside the network, so that till needs no

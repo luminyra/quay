@@ -913,16 +913,21 @@ url = "https://quay-control.internal:9902"
 key_file = "/run/secrets/quay-control-key"   # or key, or QUAY_CONTROL_KEY
 cache = "/var/lib/quay/revision.toml"
 # node = "gateway-1"                         # the default is the host name
+# variables = ["ORDERS_*", "HMAC_PARTNER"]   # what published revisions may read of the environment
 # tls = {ca_file, cert_file, key_file}       # private authorities and a client certificate; the files reload
 ```
 
-`QUAY_CONTROL_URL`, `QUAY_CONTROL_NODE`, `QUAY_CONTROL_KEY` (or `QUAY_CONTROL_KEY_FILE`) and `QUAY_CONTROL_CACHE` set the same without a file section. `control` and `QUAY_CONSUL_KEY` cannot both supply the routes.
+`QUAY_CONTROL_URL`, `QUAY_CONTROL_NODE`, `QUAY_CONTROL_KEY` (or `QUAY_CONTROL_KEY_FILE`), `QUAY_CONTROL_CACHE` and `QUAY_CONTROL_VARIABLES` set the same without a file section. `control` and `QUAY_CONSUL_KEY` cannot both supply the routes.
 
 Only `quay control` needs PostgreSQL credentials. It stores drafts in `quay_resources`, published snapshots in `quay_revisions` and the active revision number in `quay_state`. Nodes serve requests from memory.
 
-A gateway asks for the active revision when it starts and then waits for the next one with a long poll, so a publication reaches it at once. It applies a revision like a [reload](#operating): requests in flight finish on the old one, and a revision it cannot apply, such as one that names a file it lacks, is reported and the previous one stays. It writes each revision it applies to `cache`. If the control plane cannot be reached when the gateway starts, it starts on that file, and it keeps serving the last revision for as long as the control plane is away. `quay check` reads the cache instead of asking.
+A gateway asks for the active revision when it starts and then waits for the next one with a long poll, so a publication reaches it at once. It applies a revision like a [reload](#operating): requests in flight finish on the old one, and a revision it cannot apply, such as one that names a file it lacks, is reported and the previous one stays. A gateway that restarts meanwhile starts on the cached revision. It tries the rejected one again after a reload or a change of its own file, and takes the next one published. It writes each revision it applies to `cache`. If the control plane cannot be reached when the gateway starts, it starts on that file, and it keeps serving the last revision for as long as the control plane is away. `quay check` reads the cache instead of asking.
+
+A gateway only takes a revision that is newer than the last one it saw, so a control plane that lags behind cannot take it back. Numbers count within an **epoch**, which each answer names in `Quay-Epoch`. When PostgreSQL is restored from a backup, the numbers go on from a lower one, and the gateways keep what they run and warn. Look at the restored draft and revision, then run `quay ctl new-history` once: it begins a later epoch, and the gateways take the active revision whatever its number. Gateways from before epochs do so if they are connected at that moment; restart the others.
 
 Secrets are not stored in the control plane. HMAC key secrets and `api_key.store.token` must be `${NAME}` references, which each gateway fills from its own environment, or the `_file` settings; the control plane rejects a secret written out. `${NAME}` works in any other value too, such as an address that differs by region.
+
+Whoever publishes chooses which variables are read and where they go, such as into the address of a cluster. A gateway therefore rejects a revision that refers to a setting of quay's own, such as `QUAY_CONTROL_KEY`, or to a variable that a secret in its own file refers to; the control plane, which does not see that file, reports the first kind as a problem of the draft. List the other variables that revisions may read in `control.variables`: exact names, a prefix with `*`, or `[]` for none. Without the list, a revision may read all other variables of the gateway's process, and the gateway warns and names those that it does read. A revision may also name any file that the gateway can read in a `_file` setting; run gateways as a user that can read no more than they need.
 
 ### Running the control plane
 
@@ -985,7 +990,9 @@ publisher_roles = ["quay.publisher"]
 
 **Validation.** The control plane checks every revision as a gateway checks its file, with the discovery entries and shared store that `validation` declares. It cannot read the files that a revision names, such as certificates and descriptor sets; a gateway that lacks one rejects the revision and reports it.
 
-**Changes.** Each change to the draft, publication, rollback and removal of a gateway is a command of [writ](https://github.com/luminyra/writ) (`control.PutResource`, `control.DeleteResource`, `control.ImportDraft`, `control.DiscardDraft`, `control.Publish`, `control.Rollback`, `control.ForgetNode`). It runs in one transaction with its audit entries, so a change that cannot be audited is not made. Editors change one resource at a time with the version they read, and a resource that changed meanwhile is refused as `RESOURCE_STALE`; publications, rollbacks and discards lock the published state and take turns. Waiting gateways and the Consul copy learn of a revision once it has committed. Each command is traced and measured as `writ.call.duration` by operation, and logged: refusals at info level, failures at error level. What gateways report and the Consul copy's progress are written directly.
+**Changes.** Each change to the draft, publication, rollback and removal of a gateway is a command of [writ](https://github.com/luminyra/writ) (`control.PutResource`, `control.DeleteResource`, `control.ImportDraft`, `control.DiscardDraft`, `control.Publish`, `control.Rollback`, `control.ForgetNode`, `control.NewHistory`). It runs in one transaction with its audit entries, so a change that cannot be audited is not made. Editors change one resource at a time with the version they read, and a resource that changed meanwhile is refused as `RESOURCE_STALE`; publications, rollbacks and discards lock the published state and take turns. Waiting gateways and the Consul copy learn of a revision once it has committed. Each command is traced and measured as `writ.call.duration` by operation, and logged: refusals at info level, failures at error level. What gateways report and the Consul copy's progress are written directly.
+
+**Rolling back.** A rollback publishes an earlier revision's document again, but does not bring back the static `api_key.keys` and `hmac.keys` that a publication removed since, alone or with their provider, and a key that was given an earlier expiry since keeps it. The answer, `quay ctl` and the audit log list them as `kept_out`. If a provider of API keys would have none left, its revoked keys stay with an expiry in 1970; one of HMAC keys has no such way, and the rollback is rejected. To give a key back on purpose, add it to the draft, or import the old revision's export, and publish that.
 
 **Consul.** With `consul`, the control plane also keeps a Consul KV entry equal to the active revision's document, checking it every `interval` (`30s`) and after each publication, and rewriting it when it differs. Gateways that read their routes from Consul with `QUAY_CONSUL_KEY` then follow the control plane too, though they do not report what they run.
 
@@ -1002,8 +1009,9 @@ publisher_roles = ["quay.publisher"]
 | `diff` | what the draft changes from the active revision, and the problems that block publishing |
 | `publish -m MESSAGE` | shows the diff and publishes exactly that draft |
 | `revisions` | the revisions, newest first, the active one marked |
-| `rollback N [-m MESSAGE] [-force]` | publishes revision `N`'s content as a new revision and makes it the draft; `-force` discards unpublished changes to the draft |
+| `rollback N [-m MESSAGE] [-force]` | publishes revision `N`'s content, without the keys revoked since, as a new revision and makes it the draft; `-force` discards unpublished changes to the draft |
 | `nodes` | each gateway, its state, revision, version and error |
+| `new-history [-m MESSAGE]` | after the database was restored: has the gateways take the active revision, whatever its number |
 
 To keep the routes in Git, run `quay ctl import routes.toml && quay ctl publish -m "$COMMIT_MESSAGE"` from CI with a publisher key.
 
@@ -1028,12 +1036,13 @@ JSON over HTTP under `/v1/`, with `Authorization: Bearer` and a ward access toke
 | `GET /v1/revisions?before=&limit=` | viewer | revisions, newest first, with `active` and `next` |
 | `GET /v1/revisions/{n}` | viewer | a revision with its document and resources |
 | `GET /v1/revisions/{n}/diff?against=` | viewer | its changes against `against`, the previous revision by default |
-| `POST /v1/revisions/{n}/rollback` | publisher | `{message, force}`: publishes revision `n`'s content again |
+| `POST /v1/revisions/{n}/rollback` | publisher | `{message, force}`: publishes revision `n`'s content again, without the keys revoked since, which `kept_out` lists as `{provider, type, id, subject, expires_at}`; `expires_at` is set on a key that stays with an expiry it was given since |
+| `POST /v1/history` | publisher | `{message}`: begins a new epoch and answers `{epoch, revision}`, for after the database was restored |
 | `GET /v1/nodes` | viewer | the gateways: `current`, `behind`, `failing` (rejected the active revision) or `offline` (not heard from for twice the long poll and 30 seconds) |
 | `DELETE /v1/nodes/{name}` | publisher | forgets a gateway, which reappears when it next asks |
 | `GET /v1/audit?actor=&action=&kind=&name=&from=&to=&before=&limit=` | viewer | who changed what, newest first, all of it or what the [filters](#the-audit-log) pick |
-| `GET /v1/node/config?node=&revision=&wait=` | node | the active revision as TOML with `Quay-Revision`, once it is not `revision`; 304 after the wait |
-| `POST /v1/node/report` | node | `{node, quay_version, revision, rejected_revision, error, started_at}` |
+| `GET /v1/node/config?node=&revision=&epoch=&wait=` | node | the active revision as TOML with `Quay-Revision` and `Quay-Epoch`, once it is newer than `revision` of `epoch`; 304 after the wait. Without `epoch`, `revision` is taken to be of the current one |
+| `POST /v1/node/report?epoch=` | node | `{node, quay_version, revision, rejected_revision, error, started_at}` |
 
 #### The audit log
 
@@ -1042,7 +1051,7 @@ JSON over HTTP under `/v1/`, with `Authorization: Bearer` and a ward access toke
 | Parameter | Picks |
 | --- | --- |
 | `actor` | the changes of one person or key, by the exact name that the log has, such as `key:ci` |
-| `action` | `create`, `update`, `delete`, `import`, `discard_draft`, `publish`, `rollback`, `reset_draft` or `forget_node` |
+| `action` | `create`, `update`, `delete`, `import`, `discard_draft`, `publish`, `rollback`, `reset_draft`, `forget_node` or `new_history` |
 | `kind` | changes to resources of a kind: `provider`, `client_policy`, `cluster`, `route` or `site_set` |
 | `name` | changes to what has exactly this name, a resource or a gateway |
 | `from`, `to` | changes from a time on, and before one: RFC 3339, or `YYYY-MM-DD` for the start of that day in UTC |

@@ -14,11 +14,11 @@
 
 ## The whole platform on one machine
 
-[`compose.yaml`](compose.yaml) runs quay in front of ward, lark, pier, bell, weir, till, mast, crate and murmur, with coffer and atoll beside ward, Consul, PostgreSQL, NATS, Mailpit, SeaweedFS as crate's object storage, an OpenTelemetry Collector and Jaeger, and a fake Stripe for till. Each service registers its address in Consul while it is ready, through the `[discovery]` section of its configuration and [disc/consul](https://github.com/luminyra/disc); bell and weir call ward at `disc:///ward`, coffer and atoll at `disc:///ward-http`, ward calls coffer at `disc:///coffer`, and quay's gRPC, WebSocket and weir clusters follow Consul. The services call each other with mutual TLS and [service identities](#service-identity). Every call carries its trace to Jaeger. The images build from the Luminyra workspace root, so they run the local code of every library.
+[`compose.yaml`](compose.yaml) runs quay in front of ward, lark, pier, bell, weir, till, mast, crate and murmur, with coffer and atoll beside ward, Consul, PostgreSQL, NATS, Mailpit, SeaweedFS as crate's object storage, an OpenTelemetry Collector and Jaeger. Each service registers its address in Consul while it is ready, through the `[discovery]` section of its configuration and [disc/consul](https://github.com/luminyra/disc); bell and weir call ward at `disc:///ward`, coffer and atoll at `disc:///ward-http`, ward calls coffer at `disc:///coffer`, and quay's gRPC, WebSocket and weir clusters follow Consul. The services call each other with mutual TLS and [service identities](#service-identity). Every call carries its trace to Jaeger. The images build from the Luminyra workspace root, so they run the local code of every library.
 
 ```sh
 ./up.sh      # secrets, certificates, a ward app named Demo, the configurations under local/, then everything
-./check.sh   # discovery, routing, one trace across bell and ward, payments and their receipts, withdrawal on stop, service identity, files and posts
+./check.sh   # discovery, routing, one trace across bell and ward, credit and payments, withdrawal on stop, service identity, files and posts
 ```
 
 | Address | What |
@@ -39,7 +39,6 @@
 | `http://localhost:8333` | SeaweedFS, crate's storage: the files themselves, at addresses that crate signed |
 | `https://127.0.0.1:18085` | crate's API for backends, with `Authorization: Bearer $CRATE_KEY` |
 | `https://127.0.0.1:18086` | murmur's API for backends, with `Authorization: Bearer $MURMUR_KEY` |
-| `http://127.0.0.1:12111` | the fake Stripe: its payment and Checkout pages and its control API |
 | `http://127.0.0.1:8500` | Consul: the services and their checks |
 | `http://127.0.0.1:16686` | Jaeger: the traces |
 | `http://127.0.0.1:8889/metrics` | the metrics of every service, through the OpenTelemetry Collector |
@@ -61,44 +60,37 @@ The `https` addresses serve mutual TLS: give curl `--cacert local/certs/ca.pem -
 
 [`examples/chain`](../chain) checks the same services from an app's side: signing in, calling models, being charged and told, and what happens when each of them stops.
 
-### Payments: a fake Stripe, or Stripe's test mode
+### Payments: Stripe's test mode, or none
 
-till takes the Demo app's top-ups (USD, 5.00 to 500.00) and subscriptions to two plans, Pro (15.00 a month, 14 days' trial, users may choose it) and Team (49.00 a month). By default it pays through `stripe`, till's [`stripe-fake`](https://github.com/luminyra/till#a-fake-stripe-for-local-platforms): a fake of Stripe's API, **never for production**, that keeps everything in memory and posts Stripe's signed events to till inside the network. Its pages make the flows clickable:
-
-- a PaymentIntent's client secret opens at `http://127.0.0.1:12111/pay/<client secret>`, where Stripe.js would be: pay with a test Visa, decline, or go through 3-D Secure;
-- the `checkout_url` of a Checkout payment or subscription is `http://127.0.0.1:12111/checkout/<session>`: pay or decline, then on to `success_url`;
-- `POST /fake/payment_intents/<id>/confirm`, `/fake/checkout/sessions/<id>/complete` or `/expire` and `/fake/subscriptions/<id>/renew` do the same from scripts, and renew a subscription for its next period.
+till has no fake payment provider. As `./up.sh` starts it, no provider is set up: till refuses payments and subscriptions as `TILL_UNSUPPORTED`, and everything else works. The app's backend can grant credit, which users then spend:
 
 ```sh
 set -a; . local/secrets.env; set +a
-curl -s http://127.0.0.1:18082/v1/payments -H "Authorization: Bearer $TILL_KEY" \
-  -d '{"customerId":"user-1","purpose":"PURPOSE_TOP_UP","amount":2000,"currency":"USD","idempotencyKey":"t-1","flow":"FLOW_CHECKOUT","successUrl":"http://localhost/paid"}'
-# open its checkoutUrl, pay, then:
-curl -s http://127.0.0.1:18082/v1/customers/user-1/balances/USD -H "Authorization: Bearer $TILL_KEY"
+curl -s --cacert local/certs/ca.pem --cert local/certs/check.pem --key local/certs/check.key \
+  https://127.0.0.1:18082/v1/customers/user-1/balances/USD:grant -H "Authorization: Bearer $TILL_KEY" \
+  -H 'Content-Type: application/json' -d '{"amount":2000,"idempotencyKey":"g-1","reason":"Trial"}'
 ```
 
-The fake forgets everything when its container restarts; till's poller then finds the old Stripe objects missing. Disputes, payouts and refunds that settle later are not simulated. till polls Stripe every 5 seconds here, for what no event settled after 15.
-
-The app, its plans and Stripe are in till's database, where `up.sh` puts them once with `till import` from [`config/till-setup.toml`](config/till-setup.toml). till stays with the Stripe account that it was set up with: to go from the fake to test mode or back, delete till's database first, as `up.sh` then says.
-
-**Stripe's test mode.** With a key of your account's test mode, till pays through Stripe itself:
+With a key of your Stripe account's test mode, till takes payments through Stripe itself, where test cards move no money: the Demo app's top-ups (USD, 5.00 to 500.00) and subscriptions to two plans, Pro (15.00 a month, 14 days' trial, users may choose it) and Team (49.00 a month).
 
 ```sh
 STRIPE_SECRET_KEY=sk_test_... ./up.sh
 ```
 
-`up.sh` refuses live keys. It finds the active prices with the lookup keys `luminyra_demo_pro` and `luminyra_demo_team`, or makes them, with their products; starts `stripe-cli` (Compose profile `stripe`), whose `stripe listen` forwards the account's events to till through quay inside the network, so that till needs no public address; and gives till the signing secret of `stripe listen --print-secret`. The key goes to `local/stripe-cli.env`, which `stripe-cli` reads. Pay with Stripe's test cards, from Stripe.js with the client secrets or on the Checkout pages, which are Stripe's own. `check.sh` then pays one top-up with `pm_card_visa` through Stripe's API. Run `up.sh` without the variable to go back to the fake. This mode has not been run against a real account yet.
+`up.sh` refuses live keys. It finds the active prices with the lookup keys `luminyra_demo_pro` and `luminyra_demo_team`, or makes them, with their products; starts `stripe-cli` (Compose profile `stripe`), whose `stripe listen` forwards the account's events to till through quay inside the network, so that till needs no public address; and gives till the signing secret of `stripe listen --print-secret`. The key goes to `local/stripe-cli.env`, which `stripe-cli` reads. Pay with Stripe's test cards, from Stripe.js with the client secrets or on the Checkout pages, which are Stripe's own. `check.sh` then pays one top-up with `pm_card_visa` through Stripe's API. till polls Stripe every 5 seconds here, for what no event settled after 15. This mode has not been run against a real account yet.
+
+The app, and Stripe with its plans, are in till's database, where `up.sh` puts them once with `till import` from [`config/till-setup.toml`](config/till-setup.toml) and [`config/till-stripe.toml`](config/till-stripe.toml). till stays with what it was set up with: to go to test mode or back, or on from the fake Stripe of an earlier version, delete till's database first, as `up.sh` then says. `docker compose up -d --remove-orphans` removes that fake's container.
 
 `check.sh` shows:
 
 1. quay, ward, bell, lark, pier, weir, till, mast, crate, murmur, coffer and atoll each pass their Consul check, and so does `ward-http`, ward's HTTP listener;
 2. quay routes `auth.localhost` to ward, `api.localhost` to lark, `pay.localhost` to till, `flags.localhost` to mast, `files.localhost` to crate and `feed.localhost` to murmur, where a client cannot make a post past the app, and its `ward-grpc` and `till-grpc` clusters hold the `ward:9090` and `till:9090` that Consul reports;
 3. a notification sent to bell is planned with a call to ward, and Jaeger has one trace with the spans of both;
-4. a top-up made with till's backend key for a ward user is paid on the fake's payment page, succeeds through Stripe's webhook and credits the customer, and bell, which reads till's events with its `[till]` section, puts the receipt in the customer's inbox and mails it to Mailpit; another is paid on its Checkout page, which sends the customer on to `success_url`; a Pro subscription becomes active once its first invoice is paid, and its renewal is billed and paid. With Stripe's test mode, one top-up is paid with a test card;
+4. a grant made twice with till's backend key credits a ward user once, and a top-up is refused as `TILL_UNSUPPORTED`. With Stripe's test mode, a top-up is paid with a test card, succeeds through Stripe's webhook and credits the customer, and bell, which reads till's events with its `[till]` section, puts the receipt in the customer's inbox and mails it to Mailpit;
 5. `docker compose stop bell` takes bell out of Consul before it stops, and `start` brings it back;
 6. while ward is stopped, bell's breaker for ward opens and its plans fail fast, and once ward is back in Consul bell plans notifications again; `resil_breaker_transitions_total` at `:8889` counts the changes;
 7. ward answers plain HTTP with 400 and refuses a TLS caller without a certificate; it issues coffer a service token for `spiffe://luminyra.internal/coffer` by the client credentials grant, and none for a wrong secret; its principal lookups refuse check's certificate (403), pass coffer's to the user check (401 for a token it does not know), and refuse atoll's certificate with coffer's token; and coffer, asked with a token ward does not know, asks ward over `disc:///ward-http` and refuses (403, not 503), in one trace across both;
-8. a release at mast turns a flag on for the app, whose read-only key reads it and is refused a release (403), and the payment of step 4 is among mast's events;
+8. a release at mast turns a flag on for the app, whose read-only key reads it and is refused a release (403), and with Stripe's test mode the payment of step 4 is among mast's events;
 9. a file uploaded for the customer of step 4 goes to the storage, is downloaded from there and is in a post of theirs, and once ward deletes the customer, the post and the file are gone.
 
 ### Service identity
@@ -151,6 +143,6 @@ Terminate TLS on the `public` listener (`tls:` with certificate files or `acme:`
 ## lark, pier and till behind quay
 
 - lark receives the bearer token (a `ward` provider forwards it) and the signed `Identity-*` headers: subject, app, session, device, platform, roles, organization and client address. A service that trusts quay checks them with [ward's SDK](https://github.com/luminyra/ward/tree/main/sdk) (`gateway_secrets`, the same base64 string) or with [`seal/pass`](https://github.com/luminyra/seal/tree/main/pass) and the decoded bytes, instead of verifying the token again.
-- till's routes take users' requests alone, with the token and the signed identity, as lark's do (till's `auth.gateway_secrets`). Backends call till inside the network with their `till_sk_` keys. Stripe's webhook, `/stripe/webhook`, reaches till directly (here from the fake or `stripe listen`); in production, either expose that path on a public route of its own, as till checks Stripe's signature, or give Stripe till's address another way.
+- till's routes take users' requests alone, with the token and the signed identity, as lark's do (till's `auth.gateway_secrets`). Backends call till inside the network with their `till_sk_` keys. Stripe's webhook, `/stripe/webhook`, reaches till directly (here from `stripe listen`); in production, either expose that path on a public route of its own, as till checks Stripe's signature, or give Stripe till's address another way.
 - pier's WebSocket route is public because pier verifies the token itself, from the `Authorization` header or, for browsers, the `access_token` query parameter, which quay's access log masks. `stream_timeout` bounds how long one connection lives; pier's clients reconnect.
 - pier's raw TCP connections go through a TCP listener, which forwards bytes without looking at them. pier's webhook listener and lark's `/hooks/ward` are for ward alone and stay off the public routes.

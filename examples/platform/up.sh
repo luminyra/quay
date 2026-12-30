@@ -6,10 +6,10 @@
 # them, add what a newer compose.yaml needs, and restart what has another
 # configuration. Needs Docker, curl and openssl.
 #
-# till pays through the fake Stripe of compose.yaml, unless STRIPE_SECRET_KEY
-# holds a key of Stripe's test mode: then through Stripe itself, with
-# stripe listen forwarding the account's events to till, and the demo
-# plans' prices found, or made, by their lookup keys.
+# till takes payments only when STRIPE_SECRET_KEY holds a key of Stripe's
+# test mode: through Stripe itself, with stripe listen forwarding the
+# account's events to till, and the demo plans' prices found, or made, by
+# their lookup keys. Without it, the app's backend can still grant credit.
 #
 #   ./up.sh                  build and start everything
 #   STRIPE_SECRET_KEY=sk_test_... ./up.sh      the same, with Stripe's test mode
@@ -55,9 +55,6 @@ if ! grep -q '^TILL_KEY=' local/secrets.env; then
 fi
 if ! grep -q '^TILL_SEAL=' local/secrets.env; then
     echo "TILL_SEAL=$(openssl rand -base64 32)" >> local/secrets.env
-fi
-if ! grep -q '^STRIPE_FAKE_WEBHOOK_SECRET=' local/secrets.env; then
-    echo "STRIPE_FAKE_WEBHOOK_SECRET=whsec_$(openssl rand -hex 24)" >> local/secrets.env
 fi
 if ! grep -q '^COFFER_SERVICE_SECRET=' local/secrets.env; then
     {
@@ -250,13 +247,11 @@ stripe_price() {
     echo "$id"
 }
 
-# Stripe: the fake, or Stripe's test mode with STRIPE_SECRET_KEY.
+# Stripe's test mode with STRIPE_SECRET_KEY, or no payments.
 profiles=""
 if [ -n "${STRIPE_SECRET_KEY:-}" ]; then
     (umask 077 && printf 'STRIPE_API_KEY=%s\n' "$STRIPE_SECRET_KEY" > local/stripe-cli.env)
     STRIPE_MODE="test"
-    STRIPE_BASE_URL=https://api.stripe.com
-    STRIPE_KEY=$STRIPE_SECRET_KEY
     # The signing secret of stripe listen, which stays the same for the key.
     STRIPE_WEBHOOK_SECRET=$(docker compose run --rm --no-deps stripe-cli listen --print-secret 2>/dev/null |
         grep -o 'whsec_[A-Za-z0-9]*' | head -n 1)
@@ -266,36 +261,36 @@ if [ -n "${STRIPE_SECRET_KEY:-}" ]; then
         echo "could not reach Stripe's test mode with STRIPE_SECRET_KEY: no webhook secret from stripe listen, or no demo prices" >&2
         exit 1
     fi
+    export STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET PRICE_PRO PRICE_TEAM
     profiles="--profile stripe"
     echo "till pays through Stripe's test mode (prices $PRICE_PRO, $PRICE_TEAM)"
 else
     rm -f local/stripe-cli.env
     docker compose rm -sf stripe-cli > /dev/null 2>&1 || true
-    STRIPE_MODE=fake
-    STRIPE_BASE_URL=http://stripe:12111
-    STRIPE_KEY=sk_test_fake
-    STRIPE_WEBHOOK_SECRET=$STRIPE_FAKE_WEBHOOK_SECRET
-    PRICE_PRO=price_demo_pro
-    PRICE_TEAM=price_demo_team
+    STRIPE_MODE=none
 fi
-export STRIPE_BASE_URL STRIPE_KEY STRIPE_WEBHOOK_SECRET PRICE_PRO PRICE_TEAM
-printf 'STRIPE_MODE=%s\nPRICE_PRO=%s\nPRICE_TEAM=%s\n' "$STRIPE_MODE" "$PRICE_PRO" "$PRICE_TEAM" > local/stripe.env
+printf 'STRIPE_MODE=%s\n' "$STRIPE_MODE" > local/stripe.env
 
 render s3.json storage
-render stripe-fake.env stripe
 for s in bell lark pier weir till mast crate murmur coffer atoll quay; do
     render "$s.toml" "$s"
 done
-# The Demo app and Stripe go into till's database once. till stays with the
-# Stripe account that its payments are at.
+# The Demo app, and Stripe if there is one, go into till's database once. till
+# stays with the Stripe account that its payments are at.
 render till-setup.toml till
+setup="local/till-setup.toml"
+if [ "$STRIPE_MODE" = test ]; then
+    render till-stripe.toml till
+    setup="$setup local/till-stripe.toml"
+fi
+# shellcheck disable=SC2086 # one file or two
+cat $setup > local/till-import.toml
 if [ ! -e local/till.env ]; then
-    docker compose up -d --build stripe
-    docker compose run --rm --build --no-deps -v "$PWD/local/till-setup.toml:/etc/till/setup.toml:ro" till \
+    docker compose run --rm --build --no-deps -v "$PWD/local/till-import.toml:/etc/till/setup.toml:ro" till \
         import /etc/till/setup.toml -yes -config /etc/till/till.toml
     printf 'TILL_STRIPE_MODE=%s\n' "$STRIPE_MODE" > local/till.env
 elif ! grep -qx "TILL_STRIPE_MODE=$STRIPE_MODE" local/till.env; then
-    echo "till is set up with the other Stripe account, and stays with it. To begin anew, delete its data:" >&2
+    echo "till was set up with other payments ($(cat local/till.env)), not $STRIPE_MODE, and stays with them. To begin anew, delete its data:" >&2
     echo "  docker compose rm -sf till && docker compose exec postgres psql -U luminyra -d postgres -c 'DROP DATABASE till' && rm local/till.env" >&2
     exit 1
 fi
@@ -369,6 +364,8 @@ if [ -z "${MAST_KEY:-}" ]; then
     echo "set the Demo app up at mast"
 fi
 
+stripe="none without STRIPE_SECRET_KEY"
+[ "$STRIPE_MODE" = none ] || stripe="Stripe's test mode"
 cat <<EOF
 
 The platform is up:
@@ -376,14 +373,13 @@ The platform is up:
   http://api.localhost:$PORT_PUBLIC  lark, for ward's users
   ws://ws.localhost:$PORT_PUBLIC  pier
   http://models.localhost:$PORT_PUBLIC  weir
-  http://pay.localhost:$PORT_PUBLIC  till, for ward's users (Stripe: $STRIPE_MODE)
+  http://pay.localhost:$PORT_PUBLIC  till, for ward's users (payments: $stripe)
   http://flags.localhost:$PORT_PUBLIC  mast's edge API, for ward's users
   http://files.localhost:$PORT_PUBLIC  crate, for ward's users; the files are at http://localhost:$PORT_STORAGE
   http://feed.localhost:$PORT_PUBLIC  murmur, for ward's users
   https://127.0.0.1:$PORT_MAST  mast, with local/certs/check.pem
   https://127.0.0.1:$PORT_CRATE  crate's backend API, with local/certs/check.pem
   https://127.0.0.1:$PORT_MURMUR  murmur's backend API, with local/certs/check.pem
-  http://127.0.0.1:$PORT_STRIPE  the fake Stripe's pages, such as till's Checkout URLs
   https://127.0.0.1:$PORT_COFFER  coffer, with local/certs/check.pem
   http://127.0.0.1:$PORT_CONSUL  Consul, where the services register
   http://127.0.0.1:$PORT_JAEGER  Jaeger, the traces

@@ -30,7 +30,8 @@ func TestControl(t *testing.T) {
 		{"GET /revisions?before=3&limit=1", "", `{"next":2}`},
 		{"GET /revisions/2", "", `{"number":2}`},
 		{"GET /revisions/2/diff?against=1", "", `{"against":1}`},
-		{"POST /revisions/1/rollback", `{"force":false,"message":"back"}`, `{"restored_from":1}`},
+		{"POST /revisions/1/rollback", `{"force":false,"message":"back"}`, `{"restored_from":1,"kept_out":[{"provider":"keys","type":"api_key","id":"leaked","subject":"s"}]}`},
+		{"POST /history", `{"message":"restored"}`, `{"epoch":7,"revision":2}`},
 		{"GET /audit?actor=a%2Bb&from=1970-01-01T00%3A00%3A00Z&kind=route", "", `{"items":[{"id":42}]}`},
 		{"GET /nodes", "", `{"active":3}`},
 		{"DELETE /nodes/edge", "", ""},
@@ -114,6 +115,9 @@ func TestControl(t *testing.T) {
 	check(err, diff.Against == 1)
 	rev, err = c.Rollback(ctx, 1, "back", false)
 	check(err, rev.RestoredFrom == 1)
+	check(nil, len(rev.KeptOut) == 1 && rev.KeptOut[0].ID == "leaked")
+	history, err := c.NewHistory(ctx, "restored")
+	check(err, history == History{Epoch: 7, Revision: 2})
 	audit, err := c.Audit(ctx, Page{}, AuditFilter{Actor: "a+b", Kind: KindRoute, From: time.Unix(0, 0).UTC()})
 	check(err, len(audit.Items) == 1 && audit.Items[0].ID == 42)
 	nodes, err := c.Nodes(ctx)

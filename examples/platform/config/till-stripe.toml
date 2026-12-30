@@ -1,0 +1,20 @@
+
+# Stripe's own test mode, with STRIPE_SECRET_KEY, the signing secret of
+# stripe listen, and the Demo app's plans at the prices that up.sh found or
+# made there. up.sh puts it after till-setup.toml.
+[[apps.plans]]
+id = "pro-monthly"
+name = "Pro"
+stripe_price = "@PRICE_PRO@"
+trial_days = 14
+user_selectable = true
+
+[[apps.plans]]
+id = "team-monthly"
+name = "Team"
+stripe_price = "@PRICE_TEAM@"
+
+[stripe]
+secret_key = "@STRIPE_SECRET_KEY@"
+webhook_secrets = ["@STRIPE_WEBHOOK_SECRET@"]
+api_version = "2026-11-17.clover"

@@ -7,11 +7,13 @@ import (
 	"time"
 
 	domain "github.com/luminyra/quay/internal/domain/control"
+	"github.com/luminyra/quay/internal/release"
 )
 
 type fakeStore struct {
 	Store
 	active    int64
+	epoch     int64
 	revisions map[int64]domain.Revision
 	draft     []domain.Item
 	nodes     []domain.Node
@@ -22,6 +24,9 @@ type fakeStore struct {
 }
 
 func (f *fakeStore) Active(context.Context) (int64, error) { return f.active, nil }
+func (f *fakeStore) Position(context.Context) (release.Position, error) {
+	return release.Position{Epoch: f.epoch, Revision: f.active}, nil
+}
 func (f *fakeStore) Draft(context.Context) ([]domain.Item, error) {
 	return f.draft, nil
 }
@@ -149,7 +154,7 @@ func TestQueriesReadPaths(t *testing.T) {
 
 	hub := NewHub(store, slog.New(slog.DiscardHandler))
 	ns := NewNodeSync(store, hub, 30*time.Second)
-	poll, err := ns.PollConfig(t.Context(), "gw-1", "10.0.0.1", 0, 0)
+	poll, err := ns.PollConfig(t.Context(), "gw-1", "10.0.0.1", 0, nil, 0)
 	if err != nil || poll.Revision != 1 || poll.NotModified || poll.Document.Document != string(doc) {
 		t.Fatalf("poll = %+v, %v", poll, err)
 	}

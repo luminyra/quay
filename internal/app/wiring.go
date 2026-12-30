@@ -138,7 +138,11 @@ func register(c *ioc.Container, w wiring) {
 			level: w.level, preview: w.preview, live: live, gw: c.Need[ownedGateway]().gateway, logger: c.Need[*slog.Logger](),
 			writeToken: c.Need[startup]().Admin.WriteToken, path: w.path, control: w.control,
 		}
-		if err := a.apply(); err != nil {
+		err := a.apply()
+		if err != nil && w.control != nil && w.control.fallBack(err) {
+			err = a.reloadOnce()
+		}
+		if err != nil {
 			return nil, srv.UsageError(err)
 		}
 		live.OnChange(func(_, _ *config.Config) { _ = a.apply() })

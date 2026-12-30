@@ -46,7 +46,6 @@ type suite struct {
 	job               *ward.MachineTokens // a machine of the app's
 	jobID             string
 	bellOps           string // the access token of an operator of bell
-	paid              answer // ada's first payment
 	old               string // an access token of ada's, and when it expires
 	oldUntil          time.Time
 	quietEnd          time.Time // when ada's quiet hours end, and the chat messages before

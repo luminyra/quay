@@ -39,6 +39,20 @@ type Revision struct {
 	Author       string     `json:"author"`
 	RestoredFrom int64      `json:"restored_from,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
+	// KeptOut are the credentials of RestoredFrom that were revoked since and
+	// are not in this revision. Only the answer to the rollback has them.
+	KeptOut []Credential `json:"kept_out,omitempty"`
+}
+
+// Credential names a static key of a provider, without its secret or hash.
+type Credential struct {
+	Provider string `json:"provider"`
+	Type     string `json:"type"` // api_key or hmac, as the provider's setting
+	ID       string `json:"id"`
+	Subject  string `json:"subject"`
+	// ExpiresAt is set on a key that was not kept out, but keeps an expiry
+	// that it was given since.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 }
 
 // Node is a gateway as it last reported.
@@ -51,6 +65,9 @@ type Node struct {
 	Error            string     `json:"error,omitempty"`
 	StartedAt        *time.Time `json:"started_at,omitempty"`
 	SeenAt           time.Time  `json:"seen_at"`
+	// Epoch is the history that Revision counts in, 0 from a gateway that
+	// does not say.
+	Epoch int64 `json:"epoch,omitempty"`
 }
 
 // NodeState is how a gateway stands with the active revision.

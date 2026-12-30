@@ -43,8 +43,12 @@ The control plane is QUAY_CTL_URL and the key QUAY_CTL_KEY, unless
   publish -m MESSAGE      publish the draft that diff shows
   revisions               the published revisions, newest first
   rollback N [-m MESSAGE] [-force]
-                          publish revision N's content again
+                          publish revision N's content again, without the
+                          keys that were revoked since
   nodes                   the gateways and the revision each runs
+  new-history [-m MESSAGE]
+                          after the database was restored: have the gateways
+                          take its active revision, whatever its number
 `
 
 // Run runs the command in args, the arguments after "quay ctl".
@@ -95,6 +99,8 @@ func (c CLI) Run(ctx context.Context, args []string) error {
 		return c.rollback(ctx, api, rest)
 	case "nodes":
 		return c.nodes(ctx, api)
+	case "new-history":
+		return c.newHistory(ctx, api, rest)
 	default:
 		fs.Usage()
 		return fmt.Errorf("unknown command %q", cmd)
@@ -348,6 +354,31 @@ func (c CLI) rollback(ctx context.Context, api client, args []string) error {
 		return err
 	}
 	fmt.Fprintf(c.Stdout, "published revision %d with the content of revision %d\n", rev.Number, n)
+	for _, k := range rev.KeptOut {
+		if k.ExpiresAt != nil {
+			fmt.Fprintf(c.Stdout, "  %s key %s of provider %s (%s) keeps the expiry it was given since, %s\n", k.Type, k.ID, k.Provider, k.Subject, k.ExpiresAt.Format(time.RFC3339))
+			continue
+		}
+		fmt.Fprintf(c.Stdout, "  kept out: %s key %s of provider %s (%s), revoked since\n", k.Type, k.ID, k.Provider, k.Subject)
+	}
+	return nil
+}
+
+func (c CLI) newHistory(ctx context.Context, api client, args []string) error {
+	fs := flag.NewFlagSet("new-history", flag.ContinueOnError)
+	fs.SetOutput(c.Stderr)
+	message := fs.String("m", "", "why")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	body, _ := json.Marshal(map[string]string{"message": *message})
+	var out struct {
+		Revision int64 `json:"revision"`
+	}
+	if err := api.call(ctx, http.MethodPost, "/v1/history", "application/json", body, &out); err != nil {
+		return err
+	}
+	fmt.Fprintf(c.Stdout, "began a new history; the gateways take revision %d within seconds\n", out.Revision)
 	return nil
 }
 

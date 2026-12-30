@@ -53,12 +53,11 @@ func (s *suite) withoutNATS() (string, error) {
 	for _, n := range names {
 		failed = errors.Join(failed, s.restart(s.ctx, n))
 	}
-	var paid answer
 	var post string
 	var files []file
 	if failed == nil {
 		var err, err2, err3 error
-		paid, err = s.buy(s.ada, "usd-5", 5_000_000)
+		err = s.grant(s.ada, 5_000_000)
 		files, err2 = s.uploaded(s.pia, "without NATS")
 		if err2 == nil {
 			post, err3 = s.posted(s.pia, "without-nats", files...)
@@ -74,8 +73,7 @@ func (s *suite) withoutNATS() (string, error) {
 		return "", err
 	}
 	defer done()
-	return "a payment, a file and a post meanwhile; the event of each came afterwards", errors.Join(
-		eventually(s.ctx, 45*time.Second, func() error { return s.recorded(paid.str("id")) }),
+	return "credit, a file and a post meanwhile; the events of the file and the post came afterwards", errors.Join(
 		s.published(js, "CRATE_EVENTS", "crate.events."+s.app+".file.completed", files[0].key),
 		s.published(js, "MURMUR_EVENTS", murmur.Subject("", s.app, murmur.PostCreated), post))
 }
@@ -215,29 +213,14 @@ func (s *suite) reported() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	js, done, err := s.streams()
-	if err != nil {
-		return "", err
-	}
-	defer done()
-	// The fake Stripe has no App Store, of which till tells the first, and a
-	// type of the future is not to be had from a till of today: both are
-	// published here, as till does.
+	// Till tells the first of the App Store, and a type of the future is not to
+	// be had from a till of today.
 	const future tillevent.Type = "payout.sent"
 	for typ, data := range map[tillevent.Type]any{
 		tillevent.SubscriptionCancellationNeeded: tillevent.SubscriptionData{AppID: s.app, UserID: s.ada.id, Subscription: tillevent.Subscription{ID: "sub_chain", CustomerID: s.ada.id, PlanID: "pro"}},
 		future:                                   map[string]string{"appId": s.app},
 	} {
-		body, err := json.Marshal(tillevent.Message[any]{Type: typ, Timestamp: time.Now().UTC(), Data: data})
-		if err != nil {
-			return "", err
-		}
-		m := nats.NewMsg(tillevent.Subject("", s.app, typ))
-		m.Data = body
-		m.Header.Set("Dove-Id", "chain-"+string(typ))
-		m.Header.Set(tillevent.HeaderType, string(typ))
-		m.Header.Set(tillevent.HeaderApp, s.app)
-		if _, err := js.PublishMsg(s.ctx, m); err != nil {
+		if err := s.tell("chain-"+string(typ), typ, data); err != nil {
 			return "", err
 		}
 	}

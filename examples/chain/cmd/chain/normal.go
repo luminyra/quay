@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	tillevent "github.com/luminyra/till/event"
 	ward "github.com/luminyra/ward/sdk"
 )
 
@@ -198,14 +199,20 @@ func (s *suite) machine(kind string, roles ...string) (tokens *ward.MachineToken
 	return tokens, enroll, err
 }
 
-// stripeEvent signs an event of Stripe's about an intent, as Stripe does.
-func (s *suite) stripeEvent(id, kind, intent, secret string) (map[string]string, []byte) {
-	body, _ := json.Marshal(map[string]any{"id": id, "object": "event", "type": kind, "created": s.now().Unix(),
-		"data": map[string]any{"object": map[string]any{"id": intent, "object": "payment_intent"}}})
-	at := s.now().Unix()
+// signed signs a body as Stripe does.
+func signed(body []byte, at time.Time, secret string) map[string]string {
 	mac := hmac.New(sha256.New, []byte(secret))
-	fmt.Fprintf(mac, "%d.%s", at, body)
-	return map[string]string{"Stripe-Signature": fmt.Sprintf("t=%d,v1=%s", at, hex.EncodeToString(mac.Sum(nil)))}, body
+	fmt.Fprintf(mac, "%d.%s", at.Unix(), body)
+	return map[string]string{"Stripe-Signature": fmt.Sprintf("t=%d,v1=%s", at.Unix(), hex.EncodeToString(mac.Sum(nil)))}
+}
+
+// hook signs a webhook to the app as till does, by standard-webhooks.
+func hook(id string, body []byte, at time.Time, secret string) map[string]string {
+	key, _ := base64.StdEncoding.DecodeString(strings.TrimPrefix(secret, "whsec_"))
+	mac := hmac.New(sha256.New, key)
+	fmt.Fprintf(mac, "%s.%d.%s", id, at.Unix(), body)
+	return map[string]string{"Content-Type": "application/json", "Webhook-Id": id, "Webhook-Timestamp": fmt.Sprint(at.Unix()),
+		"Webhook-Signature": "v1," + base64.StdEncoding.EncodeToString(mac.Sum(nil))}
 }
 
 func (s *suite) till(method, path string, in any) (answer, error) {
@@ -213,49 +220,40 @@ func (s *suite) till(method, path string, in any) (answer, error) {
 }
 
 func (s *suite) pay() {
-	s.check("a card is declined, then a top-up is paid once", func() (string, error) {
-		p, err := s.order(s.ada, "usd-5")
-		if err != nil {
+	s.check("without a provider an order is refused, and credits nothing", func() (string, error) {
+		packs, err := s.ada.as(s.ctx, "GET", payURL+"/v1/packs", nil)
+		if err := errors.Join(err, same("the packs", packs.status, 200)); err != nil {
 			return "", err
 		}
-		if err := s.confirm(p, "pm_card_chargeDeclined"); err != nil {
-			return "", err
+		p, err := s.ada.as(s.ctx, "POST", payURL+"/v1/payments", map[string]any{"customerId": s.ada.id, "pack": "usd-5", "idempotencyKey": s.id("order-" + s.ada.id)})
+		b, err2 := s.balance(s.ada)
+		if !strings.Contains(string(p.body), "TILL_UNSUPPORTED") {
+			err = errors.Join(err, fmt.Errorf("answered %s", p))
 		}
-		if err := eventually(s.ctx, 10*time.Second, func() error {
-			a, err := s.till("GET", "/v1/payments/"+p.str("id"), nil)
-			return errors.Join(err, same("failure", a.str("failureCode"), "generic_decline"))
-		}); err != nil {
-			return "", err
-		}
-		b, err := s.balance(s.ada)
-		if err := errors.Join(err, same("balance after the decline", b, balance{}), s.confirm(p, "pm_card_visa")); err != nil {
-			return "", err
-		}
-		s.paid = p
-		return p.str("id") + ": 500 cents, 5000000 MCU", eventually(s.ctx, 10*time.Second, func() error {
-			b, err := s.balance(s.ada)
-			return errors.Join(err, same("balance", b.balance, 5_000_000))
-		})
+		return fmt.Sprintf("%d: %s", p.status, p.str("detail")), errors.Join(err, err2, same("status", p.status, 400), same("balance", b, balance{}))
 	})
-	s.check("Stripe's event again, 8 at once: credited once", func() (string, error) {
-		h, body := s.stripeEvent("evt_repeated", "payment_intent.succeeded", s.paid.str("stripePaymentIntentId"), s.secrets["STRIPE_HOOK"])
+	s.check("a forged event of Stripe's is refused", func() (string, error) {
+		body, _ := json.Marshal(map[string]any{"id": "evt_forged", "object": "event", "type": "payment_intent.succeeded", "created": s.now().Unix(),
+			"data": map[string]any{"object": map[string]any{"id": "pi_forged", "object": "payment_intent"}}})
+		a, err := call(s.ctx, "POST", payURL+"/stripe/webhook", signed(body, s.now(), "whsec_guess"), body)
+		if err == nil && a.status/100 != 4 {
+			err = fmt.Errorf("answered %s", a)
+		}
+		return fmt.Sprint(a.status), err
+	})
+	s.check("the same grant, 8 at once: credited once", func() (string, error) {
 		var wg sync.WaitGroup
 		errs := make([]error, 8)
 		for i := range errs {
-			wg.Go(func() { errs[i] = s.status("a repeated event", 200, "POST", payURL+"/stripe/webhook", h, body) })
+			wg.Go(func() {
+				a, err := s.till("POST", "/v1/customers/"+s.ada.id+"/balances/MCU:grant", map[string]any{"amount": 5_000_000, "idempotencyKey": "ada", "reason": "Trial"})
+				errs[i] = errors.Join(err, same("the grant", a.status, 200))
+			})
 		}
 		wg.Wait()
 		b, err := s.balance(s.ada)
 		_, n, err2 := s.ledger(s.ada)
 		return fmt.Sprintf("balance %d, %d ledger entry", b.balance, n), errors.Join(append(errs, err, err2, same("balance", b.balance, 5_000_000), same("entries", n, 1))...)
-	})
-	s.check("a forged event is refused", func() (string, error) {
-		h, body := s.stripeEvent("evt_forged", "payment_intent.succeeded", s.paid.str("stripePaymentIntentId"), "whsec_guess")
-		a, err := call(s.ctx, "POST", payURL+"/stripe/webhook", h, body)
-		if err == nil && a.status/100 != 4 {
-			err = fmt.Errorf("answered %s", a)
-		}
-		return fmt.Sprint(a.status), err
 	})
 	s.check("a user pays, and reads, for themselves only", func() (string, error) {
 		t, err := s.li.token(s.ctx)
@@ -268,42 +266,21 @@ func (s *suite) pay() {
 		return "another's balance, a grant, another's spend: 403", errors.Join(err1, err2, err3, same("another's balance", steal.status, 403),
 			same("a grant to oneself", grant.status, 403), same("spending another's credit", spend.status, 403))
 	})
-	s.check("an order sent twice is one payment", func() (string, error) {
-		in := map[string]any{"customerId": s.bob.id, "pack": "usd-5", "idempotencyKey": "twice"}
-		a, err := s.bob.as(s.ctx, "POST", payURL+"/v1/payments", in)
-		b, err2 := s.bob.as(s.ctx, "POST", payURL+"/v1/payments", in)
-		in["pack"] = "taster"
-		c, err3 := s.bob.as(s.ctx, "POST", payURL+"/v1/payments", in)
-		return "with another pack: " + fmt.Sprint(c.status), errors.Join(err, err2, err3, same("status", a.status, 200), same("payment", b.str("id"), a.str("id")), same("another pack", c.status, 409))
-	})
-	s.check("the app hears of the payment by webhook", func() (string, error) {
-		return "", eventually(s.ctx, 10*time.Second, func() error {
-			a, err := call(s.ctx, "GET", local(portApp, "/debug/payments"), nil, nil)
-			if l, _ := a.get(s.paid.str("id")).([]any); len(l) != 1 {
-				return fmt.Errorf("%d events, not 1", len(l))
-			}
-			return err
-		})
-	})
-	s.check("a pack is refunded in part, then in full", func() (string, error) {
-		p, err := s.buy(s.li, "usd-5", 5_000_000)
+	s.check("the app takes till's webhook, and no forged one", func() (string, error) {
+		body, err := json.Marshal(tillevent.Message[any]{Type: tillevent.PaymentSucceeded, Timestamp: s.now().UTC(), Data: s.payment(s.ada, "pay-hook")})
 		if err != nil {
 			return "", err
 		}
-		refund := func(cents int, key string) error {
-			a, err := s.till("POST", "/v1/payments/"+p.str("id")+"/refunds", map[string]any{"amount": cents, "idempotencyKey": key, "reason": "requested_by_customer"})
-			if err == nil && a.status != 200 {
-				err = fmt.Errorf("refund: %s", a)
-			}
-			return err
+		send := func(what string, want int, secret string) error {
+			return s.status(what, want, "POST", local(portApp, "/hooks/till"), hook("evt-hook", body, s.now(), secret), body)
 		}
-		left := func(want int64) error {
-			return eventually(s.ctx, 10*time.Second, func() error {
-				b, err := s.balance(s.li)
-				return errors.Join(err, same("balance", b, balance{want, want, 0}))
-			})
-		}
-		return "200 of 500 cents, sent twice: 3000000 MCU left; the rest: 0", errors.Join(refund(200, "part"), refund(200, "part"), left(3_000_000), refund(300, "rest"), left(0))
+		forged := send("a forged webhook", 401, "whsec_"+base64.StdEncoding.EncodeToString([]byte("a guess")))
+		before, err := call(s.ctx, "GET", local(portApp, "/debug/payments"), nil, nil)
+		taken := send("till's webhook", 204, s.secrets["TILL_HOOK"])
+		after, err2 := call(s.ctx, "GET", local(portApp, "/debug/payments"), nil, nil)
+		had, _ := before.get("pay-hook").([]any)
+		has, _ := after.get("pay-hook").([]any)
+		return "", errors.Join(forged, err, taken, err2, same("events after the forged one", len(had), 0), same("events", len(has), 1))
 	})
 }
 
@@ -535,8 +512,7 @@ func (s *suite) credit() {
 		return "3 requests: 402, none reached the vendor", same("requests to A", s.a.count(), n)
 	})
 	s.check("10 requests at once on credit for a few", func() (string, error) {
-		p, err := s.buy(s.bob, "taster", 50_000)
-		if err != nil {
+		if err := s.grant(s.bob, 50_000); err != nil {
 			return "", err
 		}
 		var wg sync.WaitGroup
@@ -565,9 +541,8 @@ func (s *suite) credit() {
 		if served == 0 || b.balance < 0 {
 			err = errors.Join(err, fmt.Errorf("%d served, balance %d", served, b.balance))
 		}
-		r, err2 := s.till("POST", "/v1/payments/"+p.str("id")+"/refunds", map[string]any{"idempotencyKey": "spent"})
-		return fmt.Sprintf("%d served, %d refused with 402, 50000 − %d = %d MCU; a refund of the spent pack: %d %s", served, 10-served, cost, b.balance, r.status, r.str("detail")),
-			errors.Join(err, err2, same("balance", b, balance{50_000 - cost, 50_000 - cost, 0}), same("the refund", r.status, 400))
+		return fmt.Sprintf("%d served, %d refused with 402, 50000 − %d = %d MCU", served, 10-served, cost, b.balance),
+			errors.Join(err, same("balance", b, balance{50_000 - cost, 50_000 - cost, 0}))
 	})
 	s.check("a long prompt is held for, and one too long refused", func() (string, error) {
 		before, err := s.balance(s.bob)
@@ -610,7 +585,19 @@ func (s *suite) mailed(u *user, part string, want int) error {
 
 func (s *suite) notify() {
 	s.check("a payment, a refund and a charge are told once each", func() (string, error) {
-		// Three refusals and one tellings a day; li had one payment, refunded in two parts.
+		if _, err := s.tellPaid(s.ada); err != nil {
+			return "", err
+		}
+		for i, cents := range []int64{200, 300} {
+			p := s.payment(s.li, "pay-refunded").Payment
+			p.AmountRefunded = 200 + 300*int64(i)
+			id := fmt.Sprintf("refund-%d", i+1)
+			if err := s.tell("evt-"+id, tillevent.RefundSucceeded, tillevent.RefundData{AppID: s.app, UserID: s.li.id, Payment: p,
+				Refund: tillevent.Refund{ID: id, PaymentID: p.ID, Amount: cents, Currency: "usd", Status: "succeeded", CreateTime: s.now().UTC()}}); err != nil {
+				return "", err
+			}
+		}
+		// Three refusals and one tellings a day.
 		return "receipts, refunds, charges and the end of credit", errors.Join(
 			s.mailed(s.ada, "Payment received: 5.00 USD", 1), s.mailed(s.ada, "You used 0.0081 USD", 4),
 			s.mailed(s.li, "2.00 USD", 1), s.mailed(s.li, "3.00 USD", 1),
@@ -633,7 +620,8 @@ func (s *suite) notify() {
 		if err := s.prefer(s.li, map[string]any{"locale": "zh-CN", "timeZone": "Asia/Shanghai"}); err != nil {
 			return "", err
 		}
-		if _, err := s.buy(s.li, "usd-5", 5_000_000); err != nil {
+		_, err := s.tellPaid(s.li)
+		if err := errors.Join(err, s.grant(s.li, 5_000_000)); err != nil {
 			return "", err
 		}
 		if _, _, err := s.asked(s.li, "in=1200 out=300", false, 200, 8100); err != nil {
@@ -864,7 +852,7 @@ func (s *suite) flags() {
 		a, err := s.cohort(1)
 		return "evaluates: 200; publishes, kills, rolls back: 403", errors.Join(err, same("the app's version", a.num("version"), base))
 	})
-	s.check("mast lists the app and has till's payments", func() (string, error) {
+	s.check("mast lists the app and has till's events", func() (string, error) {
 		return "", eventually(s.ctx, 10*time.Second, func() error {
 			a, err := must(s.ctx, 200, "GET", s.mast("/instances"), bearer(s.secrets["MAST_OPERATOR"]), nil)
 			if err != nil {

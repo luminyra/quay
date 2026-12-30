@@ -40,6 +40,9 @@ func inspect(ctx context.Context, base, token string) (quay.DraftView, error) {
   `draft.SHA256` with that review. On explicit approval call
   `control.Publish(ctx, message, reviewedSHA256)`. If the draft changed,
   request review again. Reserve forced rollback for a deliberate override.
+  `Rollback` does not bring back keys that were revoked since: show
+  `revision.KeptOut`. Call `NewHistory` only after the control plane's database
+  was restored to an earlier state.
 - Use a **separate node client** for gateway synchronization. Call
   `PollConfig(ctx, name, revision, 30*time.Second)`. A 304 returns
   `NotModified` with no error. For new TOML, validate and apply `Document`

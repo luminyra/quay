@@ -1,11 +1,7 @@
 # till, the payment service. The Demo app and Stripe are in its database, from
-# till-setup.toml. up.sh fills the @...@ values.
+# till-setup.toml and till-stripe.toml. up.sh fills the @...@ values.
 [secrets]
 key = "@TILL_SEAL@"
-
-# The fake Stripe is on Docker's network.
-[channels]
-allow_networks = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]
 
 [auth]
 issuer = "http://auth.localhost:@PORT_PUBLIC@"

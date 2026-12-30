@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/luminyra/quay/internal/release"
 )
 
 // Kind is the kind of a resource.
@@ -71,6 +73,11 @@ type Revision struct {
 	Author       string     `json:"author"`
 	RestoredFrom int64      `json:"restored_from,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
+	// KeptOut are the credentials of RestoredFrom that were revoked since and
+	// are not in this revision. Only the answer to the rollback has them.
+	KeptOut []Credential `json:"kept_out,omitempty"`
+	// Epoch is the history that Number counts in, set on a new revision.
+	Epoch int64 `json:"-"`
 }
 
 // Summary returns a copy of r without its Document or Resources, or nil if r is nil.
@@ -101,6 +108,9 @@ type Node struct {
 	Error            string     `json:"error,omitempty"`
 	StartedAt        *time.Time `json:"started_at,omitempty"`
 	SeenAt           time.Time  `json:"seen_at"`
+	// Epoch is the history that Revision counts in, 0 from a gateway that
+	// does not say.
+	Epoch int64 `json:"epoch,omitempty"`
 }
 
 // NodeState is how a gateway stands with the active revision.
@@ -121,13 +131,13 @@ type NodeView struct {
 }
 
 // ClassifyNode computes a gateway's state against the active revision and offline cutoff.
-func ClassifyNode(n Node, active int64, offlineBefore time.Time) NodeState {
+func ClassifyNode(n Node, active release.Position, offlineBefore time.Time) NodeState {
 	switch {
 	case n.SeenAt.Before(offlineBefore):
 		return NodeOffline
-	case n.Revision == active:
+	case n.Revision == active.Revision && (n.Epoch == 0 || n.Epoch == active.Epoch):
 		return NodeCurrent
-	case n.RejectedRevision == active && active != 0:
+	case n.RejectedRevision == active.Revision && active.Revision != 0:
 		return NodeFailing
 	default:
 		return NodeBehind

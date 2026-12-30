@@ -148,6 +148,18 @@ func (c *Client) Rollback(ctx context.Context, n int64, message string, force bo
 	return call[Revision](ctx, c, "POST", "/revisions/"+number(n)+"/rollback", map[string]any{"message": message, "force": force})
 }
 
+// History is the active revision and the epoch that its number counts in.
+type History struct {
+	Epoch    int64 `json:"epoch"`
+	Revision int64 `json:"revision"`
+}
+
+// NewHistory has the gateways take the active revision whatever its number,
+// after the control plane's database was restored to an earlier state.
+func (c *Client) NewHistory(ctx context.Context, message string) (History, error) {
+	return call[History](ctx, c, "POST", "/history", map[string]string{"message": message})
+}
+
 func (c *Client) Audit(ctx context.Context, p Page, f AuditFilter) (AuditPage, error) {
 	q := p.query()
 	for k, v := range map[string]string{"actor": f.Actor, "action": f.Action, "kind": string(f.Kind), "name": f.Name} {

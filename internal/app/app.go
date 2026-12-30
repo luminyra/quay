@@ -29,6 +29,7 @@ import (
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/quay/internal/config"
 	"github.com/luminyra/quay/internal/gateway"
+	"github.com/luminyra/quay/internal/release"
 	"github.com/luminyra/sl"
 	"github.com/luminyra/srv"
 )
@@ -78,10 +79,14 @@ func Load(args []string, lookup func(string) (string, bool), version string, off
 		if err != nil {
 			return Sources{}, err
 		}
-		client.offline = offline
+		client.offline, client.file = offline, configPath(args, lookup)
 		program.Decode = withoutManaged(config.Decode)
 		program.Sources = []conf.Source{client.source}
-		return Sources{Program: program, Triggers: []conf.Trigger{client.follow}, control: client}, nil
+		triggers := []conf.Trigger{client.follow}
+		if client.file != "" {
+			triggers = append(triggers, client.fileChanged)
+		}
+		return Sources{Program: program, Triggers: triggers, control: client}, nil
 	}
 	program, triggers := consul.WithKVFromEnv(program)
 	return Sources{Program: program, Triggers: triggers}, nil
@@ -128,6 +133,13 @@ func Run(ctx context.Context, args []string, o Options) (err error) {
 	program := sources.Program
 	program.Output = out
 	live, err := program.Watch[config.Config](args, sources.Triggers...)
+	if ctl := sources.control; err != nil && ctl != nil && !errors.Is(err, flag.ErrHelp) && ctl.fallBack(err) {
+		first := err
+		if live, err = program.Watch[config.Config](args, sources.Triggers...); err != nil {
+			// Said, not wrapped, as conf would report it as another problem.
+			err = fmt.Errorf("%w; and the last good revision does not load either: %v", first, err)
+		}
+	}
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return err
@@ -148,6 +160,9 @@ func Run(ctx context.Context, args []string, o Options) (err error) {
 	register(c, wiring{
 		level: level, preview: func(body []byte) (config.Config, error) {
 			p := program
+			if sources.control != nil {
+				p.Sources = []conf.Source{sources.control.preview}
+			}
 			decode := conf.Expand(p.Decode, p.Lookup)
 			p.Sources = append(p.Sources[:len(p.Sources):len(p.Sources)], func(v any) error { return decode(body, v) })
 			return p.Load[config.Config](append(args[:len(args):len(args)], "-config="))
@@ -260,7 +275,7 @@ func (a *app) apply() error {
 		a.lastError = err.Error()
 		a.logger.Error("configuration rejected; the previous one stays", slog.Any("error", err))
 		if a.control != nil {
-			a.control.rejectedRevision(cfg.ControlRevision, err)
+			a.control.refused(controlPosition(cfg), err)
 		}
 		return err
 	}
@@ -273,16 +288,37 @@ func (a *app) apply() error {
 	a.changes = diff
 	a.applied, a.lastError = cfg, ""
 	if a.control != nil {
-		a.control.appliedRevision(cfg.ControlRevision)
+		a.control.applied(controlPosition(cfg))
 	}
 	a.logger.Info("configuration applied", slog.Int("routes", len(cfg.Routes)), slog.Int("clusters", len(cfg.Clusters)))
 	return nil
 }
 
-// reload reads the configuration and the files it names again. A changed
-// configuration is applied by the OnChange function of live; an unchanged one
-// is applied here, so that the files it names are read again.
+// controlPosition is the published revision that cfg has.
+func controlPosition(cfg *config.Config) release.Position {
+	return release.Position{Epoch: cfg.ControlEpoch, Revision: cfg.ControlRevision}
+}
+
+// reload reads the configuration and the files it names again. It tries a
+// published revision that was refused once more, which the files may have been
+// the reason for; one that still fails does not keep the rest from applying
+// to the last good one.
 func (a *app) reload() error {
+	if a.control == nil {
+		return a.reloadOnce()
+	}
+	a.control.follower.Retry()
+	err := a.reloadOnce()
+	if err != nil && a.control.follower.CanFallBack() {
+		return a.reloadOnce()
+	}
+	return err
+}
+
+// reloadOnce leaves a changed configuration to the OnChange function of live,
+// and applies an unchanged one here, so that the files it names are read
+// again.
+func (a *app) reloadOnce() error {
 	a.mu.Lock()
 	before := a.applies
 	a.mu.Unlock()
@@ -308,7 +344,7 @@ func (a *app) failed(err error) {
 	a.mu.Unlock()
 	a.logger.Error("configuration not reloaded; the previous one stays", slog.Any("error", err))
 	if a.control != nil {
-		a.control.rejectedRevision(0, err)
+		a.control.refused(release.Position{}, err)
 	}
 }
 
@@ -334,6 +370,10 @@ func (a *app) admin(service *srv.App, metrics http.Handler, allowRemote bool) ht
 		a.mu.Lock()
 		status := adminStatus{changes: a.changes, Status: a.gw.Status(), ReloadError: a.lastError}
 		a.mu.Unlock()
+		if a.control != nil && status.ReloadError == "" {
+			// The last good revision runs, and applied without an error.
+			status.ReloadError = a.control.rejection()
+		}
 		data, err := json.Marshal(status)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)

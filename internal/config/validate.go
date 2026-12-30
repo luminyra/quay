@@ -259,6 +259,11 @@ func validateControl(p *veto.Collector, c Control) {
 	if c.Node != "" && !nodeName.MatchString(c.Node) {
 		p.Addf("control.node", "must be letters, digits, '.', '_', ':' and '-', at most 128")
 	}
+	for i, name := range c.Variables {
+		if !variablePattern.MatchString(name) {
+			p.Addf(at("control.variables", i), "must be the name of an environment variable, or the start of one and *")
+		}
+	}
 	if c.TLS != nil && (c.TLS.CertFile == "") != (c.TLS.KeyFile == "") {
 		p.Addf("control.tls", "needs both cert_file and key_file, or neither")
 	}

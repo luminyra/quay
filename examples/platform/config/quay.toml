@@ -155,7 +155,7 @@ cluster = "lark-grpc"
 stream_timeout = "1h"
 plugins.auth.providers = ["ward"]
 
-# Stripe's events, from the fake or from stripe listen inside the network;
+# Stripe's events, from stripe listen inside the network;
 # till checks their signatures. quay answers to pay.localhost there too.
 [[routes]]
 name = "till-webhook"

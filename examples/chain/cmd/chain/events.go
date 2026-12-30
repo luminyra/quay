@@ -276,7 +276,7 @@ func (s *suite) events() {
 			return "", err
 		}
 		_, err = s.register(other, "oscar")
-		_, err2 := s.buy(s.ada, "usd-5", 5_000_000)
+		_, err2 := s.tellPaid(s.ada)
 		if err := errors.Join(err, err2, s.toldOnce(l, "user.created", eve), s.toldOnce(l, "payment.succeeded", s.ada.id)); err != nil {
 			return "", err
 		}

@@ -117,7 +117,7 @@ func (s *suite) faults() {
 		b, err := s.balance(s.ada)
 		return fmt.Sprintf("answers %v, %d MCU", codes, sum), errors.Join(err, same("sum", sum, int64(served*standard)), same("balance", b, balance{before.balance - sum, before.balance - sum, 0}))
 	})
-	s.check("bell is down: charged and paid; told once it is back", func() (string, error) {
+	s.check("bell is down: charged; told once it is back", func() (string, error) {
 		s.prefer(s.ada, map[string]any{})
 		// The mails of the charges before may still be on their way.
 		if err := eventually(s.ctx, 20*time.Second, s.told); err != nil {
@@ -135,51 +135,21 @@ func (s *suite) faults() {
 			return errors.Join(err, same("the request", a.status, 200))
 		})
 		c, err2 := s.agreed(s.ada, id)
-		_, err3 := s.buy(s.ada, "usd-5", 5_000_000)
+		_, err3 := s.tellPaid(s.ada)
 		if err := errors.Join(err, err2, err3, same("charge", c.Paid, standard), s.restart(s.ctx, "bell")); err != nil {
 			return "", err
 		}
 		used, paid := matching(told, "You used 0.0081"), matching(told, "Payment received")
 		return "a charge and a receipt, one mail each", errors.Join(s.mailed(s.ada, "You used 0.0081", used+1), s.mailed(s.ada, "Payment received", paid+1))
 	})
-	s.check("NATS is down: paid; events follow once it is back", func() (string, error) {
-		told, err := mails(s.ctx, s.ada.email)
-		if err != nil {
-			return "", err
-		}
+	s.check("NATS is down: requests are served and charged", func() (string, error) {
 		if _, err := s.compose("stop", "-t", "3", "nats"); err != nil {
 			return "", err
 		}
-		p, err := s.buy(s.ada, "usd-5", 5_000_000)
+		r := <-s.background(s.ada, false)
+		c, err := s.agreed(s.ada, r.id)
 		_, err2 := s.compose("start", "nats")
-		if err := errors.Join(err, err2); err != nil {
-			return "", err
-		}
-		return "", errors.Join(s.mailed(s.ada, "Payment received", matching(told, "Payment received")+1),
-			eventually(s.ctx, 20*time.Second, func() error { return s.recorded(p.str("id")) }))
-	})
-	s.check("quay is down when Stripe calls: till asks for itself", func() (string, error) {
-		p, err := s.order(s.ada, "usd-5")
-		before, err2 := s.balance(s.ada)
-		if err := errors.Join(err, err2, s.stop("quay", term), s.confirm(p, "pm_card_visa")); err != nil {
-			return "", err
-		}
-		time.Sleep(500 * time.Millisecond)
-		if err := s.restart(s.ctx, "quay"); err != nil {
-			return "", err
-		}
-		start := time.Now()
-		paid := func() error {
-			b, err := s.balance(s.ada)
-			return errors.Join(err, same("balance", b.balance, before.balance+5_000_000))
-		}
-		if err := eventually(s.ctx, 20*time.Second, paid); err != nil {
-			return "", err
-		}
-		took := time.Since(start)
-		h, body := s.stripeEvent("evt_late", "payment_intent.succeeded", p.str("stripePaymentIntentId"), s.secrets["STRIPE_HOOK"])
-		return "credited " + took.Round(100*time.Millisecond).String() + " later (poll_after is 5s here, 10m by default); the late webhook changes nothing",
-			errors.Join(s.status("the late webhook", 200, "POST", payURL+"/stripe/webhook", h, body), paid())
+		return "", errors.Join(r.err, same("the request", r.a.status, 200), err, err2, same("charge", c.Paid, standard))
 	})
 	s.check("the app is killed during a request", func() (string, error) {
 		s.a.set("slow")
@@ -399,12 +369,6 @@ func (s *suite) afterwards() {
 		return
 	}
 	s.check("the clock passes midnight, UTC", s.midnight)
-}
-
-// recorded fails unless mast has till's event of a payment, once.
-func (s *suite) recorded(payment string) error {
-	a, err := must(s.ctx, 200, "GET", local(portMastHTTP, "/v1/apps/"+s.app+"/events?env=prod&name=till.payment.succeeded&subject_id="+s.ada.id), bearer(s.secrets["MAST_KEY"]), nil)
-	return errors.Join(err, same("events at mast", strings.Count(string(a.body), payment) > 0, true))
 }
 
 // redeliver publishes again what till published, as JetStream may do with

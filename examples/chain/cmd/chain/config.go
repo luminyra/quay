@@ -119,7 +119,7 @@ cluster = "till"
 timeout = "30s"
 plugins.auth.providers = ["ward"]
 
-# till checks Stripe's signature.
+# till checks Stripe's signature. No Stripe is set up at it, so it takes none.
 [[routes]]
 name = "stripe-webhook"
 match = { hosts = ["pay.localhost"], path = "/stripe/webhook", methods = ["POST"] }
@@ -184,7 +184,8 @@ secret_keys = { "@APP_ID@" = "@APP_READ_KEY@" }
 events = { url = "nats://127.0.0.1:27042" }
 `,
 	// What till import moves into till's database once; operators would enter it
-	// in till's console.
+	// in till's console. There is no payment provider: that takes an account of
+	// one, also for its official test mode.
 	"till-setup.toml": `
 [[apps]]
 id = "@APP_ID@"
@@ -214,12 +215,6 @@ user_selectable = true
 
 [ward]
 secret_keys = { "@APP_ID@" = "@APP_READ_KEY@" }
-
-[stripe]
-base_url = "http://127.0.0.1:27161"
-secret_key = "sk_test_fake"
-webhook_secrets = ["@STRIPE_HOOK@"]
-api_version = "2026-11-17.clover"
 `,
 	"till.toml": `
 http = { addr = "127.0.0.1:27121" }
@@ -228,7 +223,7 @@ internal = { addr = "127.0.0.1:27123" }
 database = { url = "postgres://luminyra@127.0.0.1:27032/till?sslmode=disable", password = "@PG_PASSWORD@", max_open_conns = 20 }
 events = { enabled = true, nats = { url = "nats://127.0.0.1:27042" } }
 secrets = { key = "@TILL_SEAL@" }
-channels = { allow_networks = ["127.0.0.0/8"] } # the fake Stripe and the app
+channels = { allow_networks = ["127.0.0.0/8"] } # the app
 
 [auth]
 issuer = "@ISSUER@"
