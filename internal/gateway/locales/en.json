@@ -18,6 +18,7 @@
   "lane/INVALID_UPGRADE": "the upgrade protocol is invalid",
   "lane/UNREADABLE_BODY": "the request body could not be read",
   "lane/BODY_TOO_LARGE": "the request body is too large",
+  "lane/SLOW_BODY": "the request body did not arrive in time",
   "lane/NO_HEALTHY_UPSTREAM": "no healthy upstream",
   "lane/OVERFLOW": "too many requests in flight",
   "lane/CANCELED": "the client canceled the request",

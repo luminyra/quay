@@ -11,8 +11,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/luminyra/quay/internal/gateway"
+	"github.com/luminyra/quay/internal/testbackend"
 	"github.com/luminyra/resil"
 	"github.com/luminyra/seal"
 )
@@ -403,4 +405,117 @@ func echoTenant(t *testing.T) string {
 		_, _ = io.WriteString(w, "tenant="+r.Header.Get("X-Tenant"))
 	})
 	return address
+}
+
+// The breaker leaves out what the client caused: a deadline of its own, a slow
+// body. It still counts an upstream that hangs or says that it was too late.
+func TestCircuitBreakerIgnoresTheClient(t *testing.T) {
+	address, _ := backend(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		switch r.URL.Path {
+		case "/hang":
+			<-r.Context().Done()
+		case "/late":
+			w.Header().Set("Content-Type", "application/grpc")
+			w.Header().Set("Grpc-Status", "4")
+		}
+	})
+	start := func(t *testing.T) string {
+		return front(t, `
+clusters: [{name: web, endpoints: [{address: "`+address+`"}]}]
+routes:
+  - name: web
+    cluster: web
+    timeout: 300ms
+    plugins: {auth: {public: true}, circuit_breaker: {failures: 1, cooldown: 1h}}
+`)
+	}
+	for _, tc := range []struct {
+		name, path string
+		header     []string
+		body       bool // left unfinished
+		opens      bool
+	}{
+		{"client's gRPC deadline", "/hang", []string{"Content-Type", "application/grpc", "Grpc-Timeout", "1n"}, false, false},
+		{"upstream at the client's deadline", "/late", []string{"Content-Type", "application/grpc", "Grpc-Timeout", "1S"}, false, false},
+		{"slow body", "/", nil, true, false},
+		{"upstream's own deadline", "/late", []string{"Content-Type", "application/grpc"}, false, true},
+		{"upstream hangs", "/hang", nil, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			host := start(t)
+			c := dial(t, host)
+			c.send("POST %s HTTP/1.1\r\nHost: a\r\n", tc.path)
+			for i := 0; i < len(tc.header); i += 2 {
+				c.send("%s: %s\r\n", tc.header[i], tc.header[i+1])
+			}
+			if tc.body {
+				c.send("Content-Length: 20000\r\n\r\nx")
+			} else {
+				c.send("Content-Length: 0\r\n\r\n")
+			}
+			first := c.answer()
+			_ = first.Body.Close()
+			res, err := http.Get("http://" + host + "/")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = res.Body.Close()
+			if open := res.StatusCode == http.StatusServiceUnavailable; open != tc.opens {
+				t.Errorf("answered %s, then %s", first.Status, res.Status)
+			}
+		})
+	}
+}
+
+// The same for a route that turns HTTP into gRPC calls, whose deadlines are
+// quay's towards the backend.
+func TestCircuitBreakerTranscoded(t *testing.T) {
+	b, err := testbackend.Start("b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(b.Close)
+	for _, tc := range []struct {
+		name, header string
+		pause        time.Duration
+		opens        bool
+	}{
+		{"client's deadline", "Grpc-Timeout: 20m\r\n", 0, false},
+		{"client's deadline beyond the route's", "Grpc-Timeout: 1H\r\n", 0, true},
+		{"slow body", "", 400 * time.Millisecond, false},
+		{"upstream hangs", "", 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			host := front(t, `
+clusters: [{name: echo, protocol: h2c, endpoints: [{address: "`+b.Address+`"}]}]
+routes:
+  - name: echo
+    cluster: echo
+    timeout: 600ms
+    transcode: {services: [test.v1.Echo]}
+    plugins: {auth: {public: true}, circuit_breaker: {failures: 1, cooldown: 1h}}
+`)
+			body := `{"text":"hang"}` + strings.Repeat(" ", 20000)
+			c := dial(t, host)
+			c.send("POST /v1/echo HTTP/1.1\r\nHost: a\r\nContent-Type: application/json\r\nContent-Length: %d\r\n%s\r\n%s", len(body), tc.header, body[:len(body)-1])
+			time.Sleep(tc.pause)
+			c.send(" ")
+			first := c.answer()
+			_ = first.Body.Close()
+			if first.StatusCode != http.StatusGatewayTimeout {
+				t.Errorf("answered %s", first.Status)
+			}
+			res, err := http.Get("http://" + host + "/v1/echo/hi")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = res.Body.Close()
+			if open := res.StatusCode == http.StatusServiceUnavailable; open != tc.opens {
+				t.Errorf("answered %s, then %s", first.Status, res.Status)
+			}
+		})
+	}
 }

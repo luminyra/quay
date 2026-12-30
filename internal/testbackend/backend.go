@@ -122,7 +122,7 @@ type Backend struct {
 }
 
 // Start serves the test service on a loopback port. Text "sleep" delays the
-// reply, and "fail" answers UNAVAILABLE.
+// reply, "hang" never replies, and "fail" answers UNAVAILABLE.
 func Start(name string, opts ...grpc.ServerOption) (*Backend, error) {
 	return StartOn("127.0.0.1:0", name, opts...)
 }
@@ -149,6 +149,9 @@ func StartOn(address, name string, opts ...grpc.ServerOption) (*Backend, error) 
 				case <-ctx.Done():
 				case <-time.After(300 * time.Millisecond):
 				}
+			case "hang":
+				<-ctx.Done()
+				return nil, status.FromContextError(ctx.Err()).Err()
 			case "fail":
 				return nil, status.Error(codes.Unavailable, "asked to fail")
 			}

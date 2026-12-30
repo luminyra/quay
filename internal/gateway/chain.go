@@ -183,7 +183,7 @@ func (w *grpcWriter) WriteHeader(status int) {
 		code = trans.ResourceExhausted
 	case http.StatusServiceUnavailable, http.StatusBadGateway:
 		code = trans.Unavailable
-	case http.StatusGatewayTimeout:
+	case http.StatusGatewayTimeout, http.StatusRequestTimeout:
 		code = trans.DeadlineExceeded
 	case http.StatusNotFound:
 		code = trans.Unimplemented
