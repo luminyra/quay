@@ -180,7 +180,7 @@ func (s *suite) signUp(name, lang string) (*user, error) {
 	}); err != nil {
 		return nil, err
 	}
-	if _, err := must(s.ctx, 200, "POST", wardIssuer+"/v1/users:verifyEmail", h, map[string]string{"token": token}); err != nil {
+	if _, err := must(s.ctx, 200, "POST", wardIssuer+"/v1/users:verifyEmail", h, map[string]string{"token": token, "password": password}); err != nil {
 		return nil, err
 	}
 	if err := u.signIn(s.ctx); err != nil {
