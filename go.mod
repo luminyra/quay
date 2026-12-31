@@ -15,7 +15,7 @@ require (
 	github.com/luminyra/dove/nats v0.10.0
 	github.com/luminyra/glot v0.2.0
 	github.com/luminyra/ioc v0.4.1
-	github.com/luminyra/lane v0.7.2
+	github.com/luminyra/lane v0.8.0
 	github.com/luminyra/memo v0.9.4
 	github.com/luminyra/mint v0.2.1
 	github.com/luminyra/obs/otelmemo v0.4.1

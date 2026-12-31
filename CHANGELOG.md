@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-31
+
+Released as `v0.27.0`.
+
 ### Changed
 
 - A request body that arrives so slowly that the route's time runs out is answered with 408 instead of 504.
@@ -20,6 +24,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `GET /config` masks every setting that is a secret, `control.key` and the credentials in `shared_store.nats.url` among them, and the user and password of any address.
 - A gateway refuses published revisions that refer to variables when it cannot tell which variables the secrets in its own file refer to, and finds them also beside references without quotes.
 - `examples/platform` and `examples/chain` let only operators make weir keys of their own, and the chain grants weir's default application no models, so that users cannot call models past the app that charges for them.
+
+### Dependencies
+
+- Requires `lane v0.8.0`.
 
 ## [0.26.0] - 2026-12-31
 
