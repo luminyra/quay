@@ -510,18 +510,12 @@ func (s *suite) credit() {
 		if err := s.status("a key through quay", 403, "POST", modelsURL+"/weir/v1/me/keys", bearer(t), in); err != nil {
 			return "", err
 		}
-		// Whoever has such a key all the same, as from weir itself, gets no
-		// model for it.
-		a, err := must(s.ctx, 201, "POST", local(portWeir, "/weir/v1/me/keys"), bearer(t), in)
-		if err != nil {
+		// weir itself refuses it too: scribe's app is not one of its
+		// ward.self_service_apps.
+		if err := s.status("a key from weir", 403, "POST", local(portWeir, "/weir/v1/me/keys"), bearer(t), in); err != nil {
 			return "", err
 		}
-		n := s.a.count()
-		for _, model := range []string{"standard", "next"} {
-			ask := map[string]any{"model": model, "messages": []any{map[string]string{"role": "user", "content": "hello"}}}
-			err = errors.Join(err, s.status(model, 403, "POST", modelsURL+"/v1/chat/completions", bearer(a.str("key")), ask))
-		}
-		return "a key of their own: 403 at quay; with one from weir, both models: 403, none reached the vendor", errors.Join(err, same("requests to A", s.a.count(), n))
+		return "a key of their own: 403 at quay and at weir", nil
 	})
 	s.check("without credit a request is refused", func() (string, error) {
 		n := s.a.count()
