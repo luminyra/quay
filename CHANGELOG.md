@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.28.0] - 2027-01-01
+
+Released as `v0.28.0`.
+
 ### Added
 
 - A rollback takes `active`, the revision that is expected to be the active one, and importing or discarding the draft takes `draft_sha256`, both in the query. When someone else published or changed the draft meanwhile, they answer 409 with `ACTIVE_CHANGED` or `DRAFT_CHANGED` instead of undoing work that nobody reviewed. Without them, nothing changes.
