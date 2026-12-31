@@ -158,9 +158,12 @@ func maskAddress(s string) string {
 // bareQuery matches an address with a query and without a scheme.
 var bareQuery = regexp.MustCompile(`^[\w.\-\[\]:]+:\d+(/[^\s?]*)?\?\S+$`)
 
-// HoldsCredentials reports whether a value is an address with a user, a
-// password or a query.
-func HoldsCredentials(value string) bool { return maskAddress(value) != value }
+// HoldsCredentials reports whether the value of a variable is an address with a
+// user, a password or a query, or can be the part of one that has the user, such
+// as token@consul in http://${CONSUL}:8500. An e-mail address looks the same.
+func HoldsCredentials(value string) bool {
+	return maskAddress(value) != value || strings.Contains(value, "@") && !strings.ContainsAny(value, " \t\n")
+}
 
 // maskQuery masks the values of a query, but for placeholders such as {id}.
 func maskQuery(query string) string {

@@ -107,6 +107,17 @@ func TestRedactedAddresses(t *testing.T) {
 	}
 }
 
+func TestHoldsCredentials(t *testing.T) {
+	for value, want := range map[string]bool{
+		"token@consul": true, "https://user:pass@keys.test/": true, "keys.test:80?token=x": true,
+		"consul": false, "consul:8500": false, "https://keys.test/": false, "write to me @ home": false, "": false,
+	} {
+		if HoldsCredentials(value) != want {
+			t.Errorf("%q: %v", value, !want)
+		}
+	}
+}
+
 func TestRedactedHeaders(t *testing.T) {
 	cfg := Config{Routes: []Route{{
 		Match:          lane.Match{Headers: []lane.HeaderMatch{{Name: "X-Api-Key", Value: "hidden"}, {Name: "X-Canary", Value: "shown-1"}}},

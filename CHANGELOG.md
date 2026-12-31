@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.27.2] - 2027-01-01
+
+Released as `v0.27.2`.
+
+### Fixed
+
+- A published document may not refer to a variable that the gateway's own file uses and whose value has a user but neither a scheme nor a port, such as `token@consul`.
+
 ## [0.27.1] - 2027-01-01
 
 Released as `v0.27.1`.
