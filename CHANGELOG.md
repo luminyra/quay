@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.27.1] - 2027-01-01
+
+Released as `v0.27.1`.
+
+### Changed
+
+- A request whose method, host or announced trailer name is invalid is answered with 400, and one whose headers are larger than an HTTP/2 upstream accepts with 431, instead of 502.
+- Request trailers that HTTP forbids, and those with the name of a forwarding header or of one that the route's `request_headers` sets or removes, are not passed on.
+- `GET /config` also masks the values in the query of an address, and header rules whose name has `pass`, `credential`, `session` or `signature` in it.
+
+### Fixed
+
+- `circuit_breaker` and outlier ejection count a gRPC upstream again that gives up long before the deadline that the client set. For one that hangs, set `response_header_timeout`.
+- A slow upload or a stream that happens to be the probe of a `circuit_breaker` no longer keeps the route closed to others after `cooldown`.
+
+### Security
+
+- A request with trailers on a route with `retry` could crash the gateway when an attempt failed while the body was still arriving.
+- `circuit_breaker` and outlier ejection no longer count requests that fail for what the client did: an invalid method, host or trailer, headers too large for the upstream, or a body that it does not send or a response that it does not take in time.
+- A published revision may not refer to a variable that the gateway's own file uses for the user, password or query of an address.
+- The log of an `external_auth` service or API key store that cannot be reached leaves out its address, which may hold credentials.
+
+### Dependencies
+
+- Requires `lane v0.8.1` and `resil v0.8.3`.
+
 ## [0.27.0] - 2026-12-31
 
 Released as `v0.27.0`.

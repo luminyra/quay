@@ -293,7 +293,7 @@ Each connection is balanced over the cluster's endpoints, and another is tried w
 | `GET /livez`, `GET /readyz` | any | liveness; readiness, which fails while draining |
 | `GET /metrics` | any | Prometheus metrics |
 | `GET /status` | loopback | generation, `identity_signing`, clusters and endpoint health, transcode routes, last reload error, `changed` and `restart_required` field names when nonempty |
-| `GET /config` | loopback | the applied configuration, secrets masked, and so are the user and password of every address |
+| `GET /config` | loopback | the applied configuration, secrets masked, and so are the user, password and query values of every address |
 | `POST /reload` | loopback | reloads; 422 with the reason when the new configuration is rejected |
 | `POST /config/preview` | loopback, with `write_token` | checks a candidate TOML file (up to 1 MiB) and returns `changed` and `restart_required` without writing or applying it. Does not bind ports or test backend connectivity. |
 | `PUT /config` | loopback, with `write_token` | replaces the `-config` file with the body and applies it; 422 leaves the file as it was, 409 when there is no file |
@@ -596,7 +596,7 @@ A 2xx admits the request, and the answer's headers listed in `upstream_headers` 
 
 ### Circuit breaker
 
-A route's breaker opens when its upstream keeps failing: a 500, 502, 503 or 504, or a gRPC status `UNKNOWN`, `DEADLINE_EXCEEDED`, `INTERNAL`, `UNAVAILABLE` or `DATA_LOSS`. While open, requests get 503 without reaching the upstream, with the rest of the cooldown in `Retry-After`; after `cooldown` one probe decides. A client that leaves in the middle of a response counts for nothing, and neither does what a client brings about: a deadline that it set with `Grpc-Timeout` or `Connect-Timeout-Ms`, or a request body so slow that the route's time ran out, which is answered with 408. The breaker counts for each quay process on its own. Outlier ejection, on the [cluster](#clusters), removes single bad endpoints; the breaker stops a route whose whole upstream is failing.
+A route's breaker opens when its upstream keeps failing: a 500, 502, 503 or 504, or a gRPC status `UNKNOWN`, `DEADLINE_EXCEEDED`, `INTERNAL`, `UNAVAILABLE` or `DATA_LOSS`. While open, requests get 503 without reaching the upstream, with the rest of the cooldown in `Retry-After`; after `cooldown` one probe decides. A gRPC upstream that hangs counts with `response_header_timeout`; `stream_timeout` alone does not tell it from a stream that is only quiet. While a probe runs for longer than `cooldown`, others follow it. A client that leaves in the middle of a response counts for nothing, and neither does what a client brings about: a deadline that it set with `Grpc-Timeout` or `Connect-Timeout-Ms`, a request body so slow that the route's time or the upstream's patience ran out, a response that it does not take, or a request that is invalid or has headers too large for the upstream. The breaker counts for each quay process on its own. Outlier ejection, on the [cluster](#clusters), removes single bad endpoints; the breaker stops a route whose whole upstream is failing.
 
 ### Response cache
 

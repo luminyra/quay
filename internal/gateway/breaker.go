@@ -41,7 +41,7 @@ func breakerPolicy(g *Gateway, b *routeBuild) (trans.Middleware, error) {
 			sw := &statusWriter{ResponseWriter: w}
 			var body *timedBody
 			if transcodes && !isNativeGRPC(r.Header) && r.Body != nil {
-				body = &timedBody{ReadCloser: r.Body}
+				body = &timedBody{ReadCloser: r.Body, start: time.Now()}
 				r.Body = body
 			}
 			failed := true // unless next returns: it panics to abort a response
@@ -67,6 +67,7 @@ func breakerPolicy(g *Gateway, b *routeBuild) (trans.Middleware, error) {
 // deadline is quay's own to lane, and includes the time that the body takes.
 type timedBody struct {
 	io.ReadCloser
+	start  time.Time
 	waited atomic.Int64
 }
 
@@ -78,10 +79,11 @@ func (b *timedBody) Read(p []byte) (int, error) {
 }
 
 // late reports whether the client is why a call passed its deadline: it set
-// one shorter than the route's, or spent most of the time on sending the body.
+// one shorter than the route's, which may have passed by now, or spent most of
+// the time on sending the body.
 func (b *timedBody) late(h http.Header, timeout time.Duration) bool {
 	limit, ok := lane.ClientDeadline(h)
-	return ok && (timeout == 0 || limit < timeout) || timeout > 0 && b.waited.Load() > int64(timeout/2)
+	return ok && (timeout == 0 || limit < timeout) && time.Since(b.start) >= limit/2 || timeout > 0 && b.waited.Load() > int64(timeout/2)
 }
 
 // statusWriter notes how a request was answered.

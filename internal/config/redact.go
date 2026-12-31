@@ -3,6 +3,7 @@ package config
 import (
 	"net/url"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -118,24 +119,68 @@ func maskServers(s string) string {
 	return strings.Join(servers, ",")
 }
 
-// maskAddress masks the user and password of s if it is a URL that has them.
+// maskAddress masks the user and password of s, and the values of its query,
+// if it is an address that has them. The scheme may be missing before a port.
 func maskAddress(s string) string {
 	scheme, rest, ok := strings.Cut(s, "://")
-	if !ok || !strings.Contains(rest, "@") {
+	if !ok {
+		if at := strings.LastIndexByte(s, '@'); at >= 0 && s[0] != '/' && strings.Contains(s, ":") && !strings.ContainsAny(s, " \t\n") {
+			return masked + s[at:]
+		}
+		if bareQuery.MatchString(s) {
+			host, query, _ := strings.Cut(s, "?")
+			return host + "?" + maskQuery(query)
+		}
 		return s
+	}
+	s, query, ok := strings.Cut(s, "?")
+	if ok {
+		query = "?" + maskQuery(query)
+		rest, _, _ = strings.Cut(rest, "?")
+	}
+	if !strings.Contains(rest, "@") {
+		return s + query
 	}
 	u, err := url.Parse(s)
 	switch {
 	case err != nil:
 		return masked
 	case u.User == nil:
-		return s
+		return s + query
 	}
 	authority := rest
 	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
 		authority = rest[:i]
 	}
-	return scheme + "://" + masked + rest[strings.LastIndexByte(authority, '@'):]
+	return scheme + "://" + masked + rest[strings.LastIndexByte(authority, '@'):] + query
+}
+
+// bareQuery matches an address with a query and without a scheme.
+var bareQuery = regexp.MustCompile(`^[\w.\-\[\]:]+:\d+(/[^\s?]*)?\?\S+$`)
+
+// HoldsCredentials reports whether a value is an address with a user, a
+// password or a query.
+func HoldsCredentials(value string) bool { return maskAddress(value) != value }
+
+// maskQuery masks the values of a query, but for placeholders such as {id}.
+func maskQuery(query string) string {
+	query, fragment, cut := strings.Cut(query, "#")
+	pairs := strings.Split(query, "&")
+	for i, pair := range pairs {
+		name, value, ok := strings.Cut(pair, "=")
+		switch {
+		case strings.HasPrefix(value, "{") && strings.HasSuffix(value, "}"), pair == "":
+		case ok:
+			pairs[i] = name + "=" + masked
+		default:
+			pairs[i] = masked
+		}
+	}
+	query = strings.Join(pairs, "&")
+	if cut {
+		query += "#" + fragment
+	}
+	return query
 }
 
 func prune(v any) any {
@@ -158,6 +203,6 @@ func prune(v any) any {
 
 func sensitive(header string) bool {
 	h := strings.ToLower(header)
-	return slices.ContainsFunc([]string{"auth", "token", "key", "secret", "cookie", "password"},
+	return slices.ContainsFunc([]string{"auth", "token", "key", "secret", "cookie", "pass", "credential", "session", "signature"},
 		func(part string) bool { return strings.Contains(h, part) })
 }

@@ -15,13 +15,13 @@ require (
 	github.com/luminyra/dove/nats v0.10.0
 	github.com/luminyra/glot v0.2.0
 	github.com/luminyra/ioc v0.4.1
-	github.com/luminyra/lane v0.8.0
+	github.com/luminyra/lane v0.8.1
 	github.com/luminyra/memo v0.9.4
 	github.com/luminyra/mint v0.2.1
 	github.com/luminyra/obs/otelmemo v0.4.1
 	github.com/luminyra/obs/otelresil v0.3.1
 	github.com/luminyra/obs/telemetry v0.11.0
-	github.com/luminyra/resil v0.8.1
+	github.com/luminyra/resil v0.8.3
 	github.com/luminyra/resil/nats v0.1.2
 	github.com/luminyra/seal v0.11.0
 	github.com/luminyra/sl v0.7.1

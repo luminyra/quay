@@ -2,6 +2,7 @@ package gateway_test
 
 import (
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -62,6 +63,24 @@ routes:
 		if w := serve(g, "GET", target, "X-Token", "broken", "X-Role", "forged"); w.Code != 503 {
 			t.Errorf("%s: %d", target, w.Code)
 		}
+	}
+}
+
+// The address of the service may hold credentials, so it is not logged.
+func TestExternalAuthLogsNoAddress(t *testing.T) {
+	var log strings.Builder
+	g := apply(t, gateway.Options{Logger: slog.New(slog.NewTextHandler(&log, nil))}, `
+clusters: [{name: web, endpoints: [{address: "`+upstream(t)+`"}]}]
+routes:
+  - name: web
+    cluster: web
+    plugins: {auth: {public: true}, external_auth: {url: "http://hidden@127.0.0.1:1/?token=hidden"}}
+`)
+	if w := serve(g, "GET", "/"); w.Code != 503 {
+		t.Error(w.Code)
+	}
+	if got := log.String(); !strings.Contains(got, "external authorization") || strings.Contains(got, "hidden") {
+		t.Error(got)
 	}
 }
 

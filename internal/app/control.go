@@ -303,6 +303,11 @@ func (c *controlClient) checkVariables(doc release.Document) error {
 		file, err := os.ReadFile(c.file)
 		if err == nil {
 			secrets, err = config.SecretReferences(file)
+			for _, name := range config.References(file) {
+				if value, ok := c.lookup(name); ok && config.HoldsCredentials(value) {
+					secrets = append(secrets, name)
+				}
+			}
 		}
 		if err != nil {
 			return fmt.Errorf("it refers to %s, and this gateway's own file: %w", strings.Join(names, ", "), err)

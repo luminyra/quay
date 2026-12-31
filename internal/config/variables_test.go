@@ -77,7 +77,7 @@ allow_remote = ${REMOTE} # not ${UNUSED}
 [limits]
 max_requests = ${MAX_REQUESTS}
 [control]
-url = "${CONTROL_URL}"
+url = "https://${CONTROL_USER}:x@${CONTROL_HOST}/${PATH}?key=${CONTROL_QUERY}"
 key = "${NODE_KEY}"
 [[auth.providers]]
 name = "h"
@@ -87,7 +87,7 @@ hmac.keys = [{id = "a", secret = "${SIGNING}"}, {id = "b", secret = ${QUOTED}}, 
 		t.Fatal(err)
 	}
 	slices.Sort(got)
-	if strings.Join(got, " ") != "ADMIN_TOKEN CONSUL_TOKEN NODE_KEY QUOTED SIGNING STORE" {
+	if strings.Join(got, " ") != "ADMIN_TOKEN CONSUL_TOKEN CONTROL_QUERY CONTROL_USER NODE_KEY QUOTED SIGNING STORE" {
 		t.Errorf("SecretReferences = %v", got)
 	}
 	for _, unclear := range []string{"= broken", "${SECTION}\n[admin]\nwrite_token = \"${ADMIN_TOKEN}\"\n", "a = \"${OPEN\""} {

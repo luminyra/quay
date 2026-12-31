@@ -18,6 +18,8 @@
   "lane/INVALID_UPGRADE": "the upgrade protocol is invalid",
   "lane/UNREADABLE_BODY": "the request body could not be read",
   "lane/BODY_TOO_LARGE": "the request body is too large",
+  "lane/INVALID_REQUEST": "the method, the host or a trailer name is invalid",
+  "lane/HEADERS_TOO_LARGE": "the request headers are too large for the upstream",
   "lane/SLOW_BODY": "the request body did not arrive in time",
   "lane/NO_HEALTHY_UPSTREAM": "no healthy upstream",
   "lane/OVERFLOW": "too many requests in flight",

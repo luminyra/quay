@@ -3,9 +3,11 @@ package gateway
 import (
 	"cmp"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"time"
 
@@ -74,7 +76,7 @@ func externalAuthPolicy(g *Gateway, b *routeBuild) (trans.Middleware, error) {
 			res, err := g.authClient.Do(ask)
 			if err != nil {
 				if r.Context().Err() == nil {
-					g.logger.Warn("quay: external authorization", slog.String("route", b.route.Name), slog.Any("error", err))
+					g.logger.Warn("quay: external authorization", slog.String("route", b.route.Name), slog.Any("error", withoutAddress(err)))
 				}
 				reject(w, r, http.StatusServiceUnavailable, trans.Unavailable, msgAuthUnavailable)
 				return
@@ -104,6 +106,15 @@ func externalAuthPolicy(g *Gateway, b *routeBuild) (trans.Middleware, error) {
 			}
 		})
 	}, nil
+}
+
+// withoutAddress returns why a request failed without its address, which may
+// hold credentials.
+func withoutAddress(err error) error {
+	if e, ok := errors.AsType[*url.Error](err); ok {
+		return e.Err
+	}
+	return err
 }
 
 // newAuthClient returns the client of external authorization. It does not

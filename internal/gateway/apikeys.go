@@ -71,7 +71,7 @@ func (s *remoteAPIKeys) APIKey(ctx context.Context, id string) (*seal.APIKey, er
 	record, err := s.lookup(ctx, id)
 	if err != nil && !errors.Is(err, seal.ErrUnauthenticated) {
 		s.logger.WarnContext(ctx, "quay: API key store", slog.String("provider", s.provider),
-			slog.String("key.id", id), slog.Any("error", err))
+			slog.String("key.id", id), slog.Any("error", withoutAddress(err)))
 	}
 	return record, err
 }

@@ -85,9 +85,10 @@ func SecretReferences(file []byte) ([]string, error) {
 		return nil, fmt.Errorf("cannot tell which variables its secrets refer to; put quotes around references that stand for text: %w", err)
 	}
 	var secrets []string
-	collectSecrets(reflect.TypeFor[Config](), doc, false, func(value string) {
+	collectSecrets(reflect.TypeFor[Config](), doc, false, func(value, shown string) {
 		for i, name := range names {
-			if strings.Contains(value, strconv.Itoa(first+i)) && !slices.Contains(secrets, name) {
+			number := strconv.Itoa(first + i)
+			if strings.Count(value, number) > strings.Count(shown, number) && !slices.Contains(secrets, name) {
 				secrets = append(secrets, name)
 			}
 		}
@@ -95,7 +96,9 @@ func SecretReferences(file []byte) ([]string, error) {
 	return secrets, nil
 }
 
-func collectSecrets(t reflect.Type, v any, secret bool, found func(string)) {
+// collectSecrets calls found with each value in v, of type t, that holds a
+// secret, and what of it is none.
+func collectSecrets(t reflect.Type, v any, secret bool, found func(value, shown string)) {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
@@ -124,7 +127,9 @@ func collectSecrets(t reflect.Type, v any, secret bool, found func(string)) {
 		}
 	default:
 		if secret || holdsSecrets(t) {
-			found(fmt.Sprint(v))
+			found(fmt.Sprint(v), "")
+		} else if s, ok := v.(string); ok {
+			found(s, maskAddress(s))
 		}
 	}
 }

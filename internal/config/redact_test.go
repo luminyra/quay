@@ -89,9 +89,17 @@ func TestRedactedAddresses(t *testing.T) {
 		}
 	}
 	for in, want := range map[string]string{
-		"https://keys.test/{id}/@me":         "https://keys.test/{id}/@me",
-		"https://user:hidden@keys.test/{id}": "https://***@keys.test/{id}",
-		"https://user:hid/den@keys.test/":    "***",
+		"https://keys.test/{id}/@me":                    "https://keys.test/{id}/@me",
+		"https://user:hidden@keys.test/{id}":            "https://***@keys.test/{id}",
+		"https://user:hid/den@keys.test/":               "***",
+		"https://a.test/check?token=hidden&id={id}#top": "https://a.test/check?token=***&id={id}#top",
+		"https://u:hidden@a.test/c?hidden":              "https://***@a.test/c?***",
+		"https://a.test/?next=x@y":                      "https://a.test/?next=***",
+		"user:hidden@consul:8500":                       "***@consul:8500",
+		"hidden@consul:8500":                            "***@consul:8500",
+		"consul:8500?token=hidden":                      "consul:8500?token=***",
+		"ops@example.com":                               "ops@example.com",
+		"/{id}:x/@me":                                   "/{id}:x/@me",
 	} {
 		if got := maskAddress(in); got != want {
 			t.Errorf("%s: %s", in, got)
@@ -102,7 +110,7 @@ func TestRedactedAddresses(t *testing.T) {
 func TestRedactedHeaders(t *testing.T) {
 	cfg := Config{Routes: []Route{{
 		Match:          lane.Match{Headers: []lane.HeaderMatch{{Name: "X-Api-Key", Value: "hidden"}, {Name: "X-Canary", Value: "shown-1"}}},
-		RequestHeaders: lane.HeaderRules{Set: map[string]string{"Authorization": "hidden", "X-Region": "shown-2"}, Add: map[string]string{"Cookie": "hidden"}},
+		RequestHeaders: lane.HeaderRules{Set: map[string]string{"Authorization": "hidden", "X-Region": "shown-2"}, Add: map[string]string{"Cookie": "hidden", "X-Pass": "hidden", "X-Upstream-Credential": "hidden", "X-Session": "hidden", "X-Signature": "hidden"}},
 	}}}
 	out, err := cfg.Redacted()
 	if err != nil {

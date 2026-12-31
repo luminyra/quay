@@ -503,6 +503,7 @@ func TestControlVariables(t *testing.T) {
 		{"a list", `variables = ["APP_*"]`, "APP_NAME", "app", ""},
 		{"not on the list", `variables = ["APP_*"]`, "OTHER", "", "control.variables does not allow"},
 		{"bare references in the file", "[limits]\nmax_requests = ${MANY}", "NODE_KEY", "", "quay's own"},
+		{"an address with a password in the file", "", "ADDRESS", "", "quay's own"},
 		{"an unclear file", "[limits]\n${LIMITS}", "GREETING", "", "put quotes around"},
 		{"an own setting on the list", `variables = ["*"]`, "NODE_KEY", "", "quay's own"},
 	} {
@@ -511,6 +512,8 @@ func TestControlVariables(t *testing.T) {
 			cp.publish(strings.Replace(managedDoc(backend.URL, "/zero"), "${GREETING}", "", 1))
 			file := nodeFile(cp.server.URL, filepath.Join(t.TempDir(), "revision.toml"))
 			file = strings.Replace(file, `key = "`+nodeKey+`"`, `key = "${NODE_KEY}"`, 1) + tc.variables + "\n"
+			vars["ADDRESS"] = strings.Replace(cp.server.URL, "://", "://gw:pass@", 1)
+			file = strings.Replace(file, cp.server.URL, "${ADDRESS}", 1)
 			q := startTOML(t, file, vars)
 			cp.publish(doc(tc.refers))
 			if tc.refusal != "" {

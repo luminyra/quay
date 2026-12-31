@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -408,7 +409,8 @@ func echoTenant(t *testing.T) string {
 }
 
 // The breaker leaves out what the client caused: a deadline of its own, a slow
-// body. It still counts an upstream that hangs or says that it was too late.
+// body, a request that cannot be passed on. It still counts an upstream that
+// hangs or says too early that it was too late.
 func TestCircuitBreakerIgnoresTheClient(t *testing.T) {
 	address, _ := backend(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
@@ -416,6 +418,9 @@ func TestCircuitBreakerIgnoresTheClient(t *testing.T) {
 		case "/hang":
 			<-r.Context().Done()
 		case "/late":
+			if r.Header.Get("Grpc-Timeout") == "1S" {
+				time.Sleep(700 * time.Millisecond)
+			}
 			w.Header().Set("Content-Type", "application/grpc")
 			w.Header().Set("Grpc-Status", "4")
 		}
@@ -427,6 +432,7 @@ routes:
   - name: web
     cluster: web
     timeout: 300ms
+    stream_timeout: 2s
     plugins: {auth: {public: true}, circuit_breaker: {failures: 1, cooldown: 1h}}
 `)
 	}
@@ -439,6 +445,9 @@ routes:
 		{"client's gRPC deadline", "/hang", []string{"Content-Type", "application/grpc", "Grpc-Timeout", "1n"}, false, false},
 		{"upstream at the client's deadline", "/late", []string{"Content-Type", "application/grpc", "Grpc-Timeout", "1S"}, false, false},
 		{"slow body", "/", nil, true, false},
+		{"invalid trailer name", "/", []string{"Trailer", "a b", "Transfer-Encoding", "chunked"}, false, false},
+		{"upstream long before the client's deadline", "/late", []string{"Content-Type", "application/grpc", "Grpc-Timeout", "1H"}, false, true},
+		{"quiet stream", "/hang", []string{"Content-Type", "application/grpc", "Grpc-Timeout", "1H"}, false, false},
 		{"upstream's own deadline", "/late", []string{"Content-Type", "application/grpc"}, false, true},
 		{"upstream hangs", "/hang", nil, false, true},
 	} {
@@ -450,9 +459,12 @@ routes:
 			for i := 0; i < len(tc.header); i += 2 {
 				c.send("%s: %s\r\n", tc.header[i], tc.header[i+1])
 			}
-			if tc.body {
+			switch {
+			case tc.body:
 				c.send("Content-Length: 20000\r\n\r\nx")
-			} else {
+			case slices.Contains(tc.header, "chunked"):
+				c.send("\r\n0\r\n\r\n")
+			default:
 				c.send("Content-Length: 0\r\n\r\n")
 			}
 			first := c.answer()
