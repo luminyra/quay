@@ -39,6 +39,8 @@ type Store interface {
 	// Transactional command writes
 	SaveResource(ctx context.Context, r *domain.DraftResource) (domain.Item, error)
 	RemoveResource(ctx context.Context, r *domain.DraftResource) error
+	// LockDraft holds the draft as it is until the transaction ends; it can still be read.
+	LockDraft(ctx context.Context) error
 	ReplaceDraft(ctx context.Context, actor string, rs []domain.Resource) error
 	LockState(ctx context.Context) (int64, error)
 	InsertRevision(ctx context.Context, actor, message string, rs []domain.Resource, document []byte, restored int64) (domain.Revision, error)

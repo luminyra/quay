@@ -198,11 +198,17 @@ func (s *Store) stale(ctx context.Context, r *domain.DraftResource) error {
 	}
 }
 
-// ReplaceDraft makes rs the whole draft, in the transaction of ctx. Others
-// who write to the draft wait for its end, so that two who replace it at once
-// do so one after the other; who reads it does not wait.
+// LockDraft has others who write to the draft wait for the end of the
+// transaction of ctx; who reads it does not wait.
+func (s *Store) LockDraft(ctx context.Context) error {
+	_, err := s.db.Exec(ctx, "LOCK TABLE quay_resources IN SHARE ROW EXCLUSIVE MODE")
+	return err
+}
+
+// ReplaceDraft makes rs the whole draft, in the transaction of ctx. It locks
+// the draft, so that two who replace it at once do so one after the other.
 func (s *Store) ReplaceDraft(ctx context.Context, actor string, rs []domain.Resource) error {
-	if _, err := s.db.Exec(ctx, "LOCK TABLE quay_resources IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+	if err := s.LockDraft(ctx); err != nil {
 		return err
 	}
 	old, err := s.Draft(ctx)

@@ -85,11 +85,12 @@ var (
 	ErrNothingPublished = portcontrol.WrapError(domain.ErrNothingPublished)
 	ErrMethodNotAllowed = portcontrol.WrapError(domain.ErrMethodNotAllowed)
 
-	ErrExists       = portcontrol.WrapError(domain.ErrExists)
-	ErrStale        = portcontrol.WrapError(domain.ErrStale)
-	ErrNoChanges    = portcontrol.WrapError(domain.ErrNoChanges)
-	ErrDraftChanged = portcontrol.WrapError(domain.ErrDraftChanged)
-	ErrDirty        = portcontrol.WrapError(domain.ErrDirty)
+	ErrExists        = portcontrol.WrapError(domain.ErrExists)
+	ErrStale         = portcontrol.WrapError(domain.ErrStale)
+	ErrNoChanges     = portcontrol.WrapError(domain.ErrNoChanges)
+	ErrDraftChanged  = portcontrol.WrapError(domain.ErrDraftChanged)
+	ErrActiveChanged = portcontrol.WrapError(domain.ErrActiveChanged)
+	ErrDirty         = portcontrol.WrapError(domain.ErrDirty)
 
 	ErrBodyTooLarge    = portcontrol.WrapError(domain.ErrBodyTooLarge)
 	ErrRejected        = portcontrol.WrapError(domain.ErrRejected)

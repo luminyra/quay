@@ -19,6 +19,9 @@ type Rollback struct {
 	// Message describes the new revision; empty says which it restores.
 	Message string
 	Force   bool
+	// Active, when set, is the active revision that the caller compared
+	// Number with; when another is active by now, the rollback is refused.
+	Active int64
 }
 
 type rollback struct {
@@ -30,6 +33,9 @@ func (h rollback) Handle(ctx context.Context, c Rollback) (domain.Revision, erro
 	active, err := h.store.LockState(ctx)
 	if err != nil {
 		return domain.Revision{}, err
+	}
+	if c.Active != 0 && c.Active != active {
+		return domain.Revision{}, domain.ErrActiveChanged.With(fmt.Sprintf("revision %d is the active one, not %d; review the rollback again", active, c.Active), "active", strconv.FormatInt(active, 10))
 	}
 	target, err := h.store.Revision(ctx, c.Number)
 	if err != nil {

@@ -1029,14 +1029,14 @@ JSON over HTTP under `/v1/`, with `Authorization: Bearer` and a ward access toke
 | `PUT /v1/resources/{kind}/{name}` | editor | `{spec, version}`: creates it with version 0, or replaces the version read; 409 when it changed meanwhile |
 | `DELETE /v1/resources/{kind}/{name}?version=` | editor | removes it from the draft |
 | `GET /v1/draft` | viewer | `{base, sha256, changes, diff, problems}` against the active revision |
-| `POST /v1/draft/import` | editor | a TOML document becomes the draft |
-| `POST /v1/draft/discard` | editor | the draft becomes the active revision again |
+| `POST /v1/draft/import?draft_sha256=` | editor | a TOML document becomes the draft; with `draft_sha256`, only if the draft is still the one with this digest |
+| `POST /v1/draft/discard?draft_sha256=` | editor | the draft becomes the active revision again; with `draft_sha256`, only if it is still the one with this digest |
 | `GET /v1/export?revision=` | viewer | the draft, or a revision, as TOML |
 | `POST /v1/revisions` | publisher | `{message, draft_sha256}`: publishes the draft, if it is still the one whose digest the publisher reviewed |
 | `GET /v1/revisions?before=&limit=` | viewer | revisions, newest first, with `active` and `next` |
 | `GET /v1/revisions/{n}` | viewer | a revision with its document and resources |
 | `GET /v1/revisions/{n}/diff?against=` | viewer | its changes against `against`, the previous revision by default |
-| `POST /v1/revisions/{n}/rollback` | publisher | `{message, force}`: publishes revision `n`'s content again, without the keys revoked since, which `kept_out` lists as `{provider, type, id, subject, expires_at}`; `expires_at` is set on a key that stays with an expiry it was given since |
+| `POST /v1/revisions/{n}/rollback?active=` | publisher | `{message, force}`: publishes revision `n`'s content again, with `active` only if that revision is still the active one, without the keys revoked since, which `kept_out` lists as `{provider, type, id, subject, expires_at}`; `expires_at` is set on a key that stays with an expiry it was given since |
 | `POST /v1/history` | publisher | `{message}`: begins a new epoch and answers `{epoch, revision}`, for after the database was restored |
 | `GET /v1/nodes` | viewer | the gateways: `current`, `behind`, `failing` (rejected the active revision) or `offline` (not heard from for twice the long poll and 30 seconds) |
 | `DELETE /v1/nodes/{name}` | publisher | forgets a gateway, which reappears when it next asks |
@@ -1101,6 +1101,7 @@ Act on the `reason`, which does not change; `detail` is for people, in English, 
 | `RESOURCE_STALE` | 409 | `ABORTED` | the resource changed since it was read | `kind`, `name` |
 | `NO_CHANGES` | 409 | `FAILED_PRECONDITION` | the draft, or the revision to go back to, is the active one | `revision` on a rollback |
 | `DRAFT_CHANGED` | 409 | `ABORTED` | the draft is not the one that was reviewed | |
+| `ACTIVE_CHANGED` | 409 | `ABORTED` | a rollback names another `active` revision than the one that is | `active` |
 | `UNPUBLISHED_CHANGES` | 409 | `FAILED_PRECONDITION` | a rollback without `force` would discard changes to the draft | |
 | `BODY_TOO_LARGE` | 413 | `RESOURCE_EXHAUSTED` | the body is larger than 1 MiB | `limit` |
 | `CONFIGURATION_REJECTED` | 422 | `INVALID_ARGUMENT` | a gateway would refuse the configuration | |

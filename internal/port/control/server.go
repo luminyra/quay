@@ -359,7 +359,7 @@ func (s *Server) draft(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) discard(w http.ResponseWriter, r *http.Request) error {
-	if _, err := s.cmd.DiscardDraft.Handle(r.Context(), appcontrol.DiscardDraft{Acting: acting(r)}); err != nil {
+	if _, err := s.cmd.DiscardDraft.Handle(r.Context(), appcontrol.DiscardDraft{Acting: acting(r), Reviewed: r.URL.Query().Get("draft_sha256")}); err != nil {
 		return err
 	}
 	return s.draft(w, r)
@@ -374,7 +374,7 @@ func (s *Server) importDraft(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.cmd.ImportDraft.Handle(r.Context(), appcontrol.ImportDraft{Acting: acting(r), Resources: rs}); err != nil {
+	if _, err := s.cmd.ImportDraft.Handle(r.Context(), appcontrol.ImportDraft{Acting: acting(r), Resources: rs, Reviewed: r.URL.Query().Get("draft_sha256")}); err != nil {
 		return err
 	}
 	return s.draft(w, r)
@@ -503,11 +503,19 @@ func (s *Server) rollback(w http.ResponseWriter, r *http.Request) error {
 	if err := Decode(r, &in); err != nil {
 		return err
 	}
+	// In the query, as control planes from before it refuse unknown fields.
+	var active int64
+	if q := r.URL.Query().Get("active"); q != "" {
+		if active, err = strconv.ParseInt(q, 10, 64); err != nil || active <= 0 {
+			return domain.InvalidParameter("active", "must be a revision number")
+		}
+	}
 	rev, err := s.cmd.Rollback.Handle(r.Context(), appcontrol.Rollback{
 		Acting:  acting(r),
 		Number:  n,
 		Message: in.Message,
 		Force:   in.Force,
+		Active:  active,
 	})
 	if err != nil {
 		return err

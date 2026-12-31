@@ -375,6 +375,31 @@ func TestAPI(t *testing.T) {
 		t.Errorf("draft after rollback = %+v", draft)
 	}
 
+	// A rollback that was reviewed against another revision than the active one,
+	// and a draft that is not the one to replace, stay as they are.
+	for query, status := range map[string]int{"active=2": http.StatusConflict, "active=0": http.StatusBadRequest, "active=x": http.StatusBadRequest} {
+		r := h.want(h.call(RolePublisher, http.MethodPost, "/v1/revisions/2/rollback?"+query, map[string]any{}), status)
+		if status == http.StatusConflict && !strings.Contains(string(r.body), `"reason":"ACTIVE_CHANGED"`) {
+			t.Errorf("rollback with %s = %s", query, r.body)
+		}
+	}
+	seen := draft.SHA256
+	h.want(h.call(RoleEditor, http.MethodPut, "/v1/resources/cluster/late", map[string]any{"spec": map[string]any{"name": "late"}}), http.StatusCreated)
+	for path, body := range map[string]any{"/v1/draft/discard": nil, "/v1/draft/import": imported} {
+		if r := h.want(h.call(RoleEditor, http.MethodPost, path+"?draft_sha256="+seen, body), http.StatusConflict); !strings.Contains(string(r.body), `"reason":"DRAFT_CHANGED"`) {
+			t.Errorf("%s of a changed draft = %s", path, r.body)
+		}
+	}
+	h.want(h.call(RoleViewer, http.MethodGet, "/v1/draft", nil), http.StatusOK).json(t, &draft)
+	if len(draft.Changes) != 1 || draft.Changes[0].Name != "late" {
+		t.Errorf("the draft after refusals = %+v", draft)
+	}
+	h.want(h.call(RoleEditor, http.MethodPost, "/v1/draft/import?draft_sha256="+draft.SHA256, imported), http.StatusOK).json(t, &draft)
+	h.want(h.call(RoleEditor, http.MethodPost, "/v1/draft/discard?draft_sha256="+draft.SHA256, nil), http.StatusOK).json(t, &draft)
+	if len(draft.Changes) != 0 || draft.SHA256 != seen {
+		t.Errorf("draft after discard = %+v", draft)
+	}
+
 	// Gateways and the audit log.
 	var nodes struct {
 		Items []NodeView `json:"items"`

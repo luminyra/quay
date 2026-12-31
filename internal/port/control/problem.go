@@ -75,7 +75,7 @@ func classify(e *domain.Error) (trans.Code, int) {
 		return trans.Unimplemented, http.StatusMethodNotAllowed
 	case domain.ErrExists.Reason:
 		code = trans.AlreadyExists
-	case domain.ErrStale.Reason, domain.ErrDraftChanged.Reason:
+	case domain.ErrStale.Reason, domain.ErrDraftChanged.Reason, domain.ErrActiveChanged.Reason:
 		code = trans.Aborted
 	case domain.ErrNoChanges.Reason, domain.ErrDirty.Reason:
 		return trans.FailedPrecondition, http.StatusConflict

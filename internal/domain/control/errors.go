@@ -47,6 +47,9 @@ var (
 	ErrNoChanges = refusal("NO_CHANGES", "the draft has no changes to publish")
 	// ErrDraftChanged: the draft is not the one the caller reviewed.
 	ErrDraftChanged = refusal("DRAFT_CHANGED", "the draft changed since it was reviewed; review it again")
+	// ErrActiveChanged: another revision is active than the one the caller
+	// compared with.
+	ErrActiveChanged = refusal("ACTIVE_CHANGED", "another revision was published since; review the rollback again")
 	// ErrDirty: rolling back would discard changes to the draft.
 	ErrDirty = refusal("UNPUBLISHED_CHANGES", "the draft has unpublished changes; publish or discard them first")
 
